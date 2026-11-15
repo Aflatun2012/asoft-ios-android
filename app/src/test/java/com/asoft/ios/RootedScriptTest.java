@@ -1,0 +1,565 @@
+package com.asoft.ios;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.regex.Pattern;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+/**
+ * The root script and the session scripts as they are in the APK: LF text that nothing in names the other app, and,
+ * where a POSIX shell is on the machine, the real script run against a folder that stands for / (ONEIOS_TEST_ROOT: only
+ * the stage checks run, never as root, and no session is started), its answers read back through the parsers the screen
+ * uses. Without a shell those tests are skipped, as the script tests of the app they were adapted from were.
+ */
+public class RootedScriptTest {
+    private static File assetsDir() {
+        for (String p : new String[] {"src/main/assets/rooted", "app/src/main/assets/rooted"}) {
+            File f = new File(p);
+            if (f.isDirectory()) {
+                return f;
+            }
+        }
+        throw new IllegalStateException("assets/rooted not found from " + new File(".").getAbsolutePath());
+    }
+
+    private static final String[] SCRIPTS = {"oneios_root.sh", "oneios_switch.sh", "oneios_return.sh"};
+
+    private static byte[] script(String name) throws IOException {
+        return Files.readAllBytes(new File(assetsDir(), name).toPath());
+    }
+
+    // -- no shell needed
+
+    @Test
+    public void theScriptsAreLfTextForAndroidsShell() throws IOException {
+        for (String n : SCRIPTS) {
+            byte[] b = script(n);
+            for (byte x : b) {
+                assertTrue(n + " has a CR: a CRLF checkout cannot run under Android's sh", x != '\r');
+            }
+            assertNull(n, RootedRoot.scriptProblem(b));
+            assertTrue(n, b.length < 200_000);
+        }
+    }
+
+    @Test
+    public void aCrlfScriptIsRefusedAndNeverPinned() {
+        byte[] crlf = "#!/system/bin/sh\r\necho hi\r\n".getBytes(StandardCharsets.UTF_8);
+        assertNotNull(RootedRoot.scriptProblem(crlf));
+        assertTrue(RootedRoot.scriptProblem(crlf).contains("CRLF"));
+        try {
+            new RootedRoot(crlf, Arrays.asList("su", "-c"), RootedLauncher.Layout.PHONE);
+            org.junit.Assert.fail();
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("CR"));
+        }
+        assertNotNull(RootedRoot.scriptProblem("echo no shebang, but long enough\n".getBytes(StandardCharsets.UTF_8)));
+        assertNotNull(RootedRoot.scriptProblem(new byte[3]));
+    }
+
+    @Test
+    public void nothingInTheAppNamesTheOtherAppsPackageOrItsParts() throws IOException {
+        List<File> files = new ArrayList<>();
+        for (File f : assetsDir().listFiles()) {
+            files.add(f);
+        }
+        File java = new File(assetsDir(), "../../java/com/asoft/ios");
+        for (File f : java.listFiles()) {
+            if (f.getName().startsWith("Rooted") || f.getName().equals("RootDetect.java") || f.getName().equals("HomeLine.java")
+                    || f.getName().equals("MainActivity.java")) {
+                files.add(f);
+            }
+        }
+        files.add(new File(assetsDir(), "../../AndroidManifest.xml"));
+        // the credit comments say "OneOS" in prose (ROOTED-MODE-CREDITS.md); the package, its app's parts and its boot screen are not named
+        Pattern bad = Pattern.compile("fahadali|com\\.fahadali|oneos_boot|OneOSBootStatus|boot_status\\.sh|oneos_root\\.sh|oneos_switch\\.sh"
+                + "|guest_prepare|OneOS app|OneOS's app|OneOS app's");
+        for (File f : files) {
+            String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            assertFalse(f.getName() + " names the other app", bad.matcher(text).find());
+        }
+    }
+
+    @Test
+    public void theRootScriptHasNoVerbThatDeletesOrChecksHardware() throws IOException {
+        String t = new String(script("oneios_root.sh"), StandardCharsets.UTF_8);
+        assertFalse(t.contains("do_remove"));
+        assertFalse(t.contains("rm -rf \"$STAGE\""));
+        assertFalse(t.contains("do_check"));
+        assertFalse(t.contains("OneOSBootStatus"));
+        assertTrue(t.contains("logfile) do_logfile"));
+        assertTrue(t.contains("Adapted for ASoftware iOS's rooted mode from OneOS"));
+    }
+
+    @Test
+    public void theGateTheScriptChecksIsTheOneTheAppShows() throws IOException {
+        String t = new String(script("oneios_switch.sh"), StandardCharsets.UTF_8);
+        assertTrue(t.contains("SM-S928*) [ \"$P_DEVICE\" = e3q ] && [ \"$P_SOC\" = SM8650 ]"));
+        assertTrue(t.contains("SM-S938*) [ \"$P_DEVICE\" = pa3q ] && [ \"$P_SOC\" = SM8750 ]"));
+        assertNull(RootedDevice.problem(new RootedDevice.Phone("SM-S938B", "pa3q", "SM8750")));
+        assertNull(RootedDevice.problem(new RootedDevice.Phone("SM-S928B", "e3q", "SM8650")));
+    }
+
+    // -- a shell, and a folder that stands for /
+
+    private static final List<String> SH = Arrays.asList("sh", "-c");
+    private Path root;
+    private Path runtimeDir;
+    /** The shell can tell an ELF file with mode 0755 is executable (Git's on Windows guesses by "#!" and ".exe" only). */
+    private boolean elfRuns;
+
+    private static boolean shellThere() {
+        try {
+            Process p = new ProcessBuilder("sh", "-c", "echo ok").redirectErrorStream(true).start();
+            String out = new String(RootedRoot.readAll(p.getInputStream()), StandardCharsets.UTF_8).trim();
+            return p.waitFor() == 0 && out.equals("ok");
+        } catch (IOException | InterruptedException e) {
+            return false;
+        }
+    }
+
+    /** The path as a POSIX shell takes it ("C:\x" is "/c/x" in Git's). */
+    private static String sh(Path p) {
+        String s = p.toAbsolutePath().toString().replace('\\', '/');
+        if (s.matches("^[A-Za-z]:/.*")) {
+            s = "/" + Character.toLowerCase(s.charAt(0)) + s.substring(2);
+        }
+        return s;
+    }
+
+    @Before
+    public void fakePhone() throws Exception {
+        root = null;
+        if (!shellThere()) {
+            return;
+        }
+        root = Files.createTempDirectory("rooted-test");
+        runtimeDir = Files.createTempDirectory("rooted-runtime");
+        Path probe = root.resolve("probe");
+        Files.write(probe, elfHeader(0));
+        elfRuns = new ProcessBuilder("sh", "-c", "chmod 0755 " + q(sh(probe)) + " && [ -x " + q(sh(probe)) + " ]").start().waitFor() == 0;
+        Files.delete(probe);
+    }
+
+    private static byte[] elfHeader(int tag) {
+        byte[] elf = new byte[64];
+        byte[] magic = {0x7f, 'E', 'L', 'F', 2, 1, 1};
+        System.arraycopy(magic, 0, elf, 0, magic.length);
+        elf[18] = (byte) 0xb7;
+        elf[63] = (byte) tag;
+        return elf;
+    }
+
+    @After
+    public void cleanUp() throws IOException {
+        for (Path d : new Path[] {root, runtimeDir}) {
+            if (d != null && Files.exists(d)) {
+                try (java.util.stream.Stream<Path> s = Files.walk(d)) {
+                    s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                }
+            }
+        }
+    }
+
+    private static String q(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    private RootedShell.End lastEnd;
+
+    /** The real oneios_root.sh against the folder that stands for /: what the app's launcher would have exec'd. */
+    private RootedRoot.Runner direct() {
+        final String script = sh(new File(assetsDir(), "oneios_root.sh").toPath());
+        return (verb, args, feed, silence) -> {
+            StringBuilder c = new StringBuilder("ONEIOS_TEST_ROOT=").append(q(sh(root))).append(" sh ").append(q(script)).append(' ')
+                    .append(verb.word);
+            for (String a : args) {
+                c.append(' ').append(q(a));
+            }
+            RootedReply reply = new RootedReply();
+            RootedShell.End end = new RootedShell(c.toString(), SH).run(feed, reply::accept, () -> 60_000, 120_000);
+            lastEnd = end;
+            return new RootedRoot.Result(reply, end);
+        };
+    }
+
+    private void stage() throws IOException {
+        Path s = root.resolve("data/local/tmp/oneios");
+        Files.createDirectories(s);
+        run("chmod 700 " + q(sh(s)));
+    }
+
+    private static void run(String cmd) throws IOException {
+        try {
+            Process p = new ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start();
+            byte[] out = RootedRoot.readAll(p.getInputStream());
+            assertEquals(new String(out, StandardCharsets.UTF_8), 0, p.waitFor());
+        } catch (InterruptedException e) {
+            throw new IOException(e);
+        }
+    }
+
+    private RootedStatus status() {
+        RootedRoot.Result r = direct().run(RootedLauncher.Verb.STATUS, new ArrayList<String>(), null, 60_000);
+        assertTrue(String.valueOf(r.problem()), r.ok());
+        return RootedStatus.parse(r.reply.results);
+    }
+
+    private static String sha(byte[] b) {
+        return RootedRoot.sha256(b);
+    }
+
+    /** A runtime folder in the shape OneiOS's package tool writes: made-up bytes, an ELF-looking xnuhost. */
+    private RootedRuntime.Manifest makeRuntime(String version) throws Exception {
+        Files.createDirectories(runtimeDir.resolve("bin"));
+        // where the shell cannot see that an ELF file is executable the stand-in starts with "#!": staging works, the
+        // preflight's arm64 check (which wants the ELF header) is what those machines cannot run
+        byte[] elf = elfRuns ? elfHeader(version.length()) : ("#!/bin/sh\n# " + version + "\n").getBytes(StandardCharsets.UTF_8);
+        byte[] notice = ("runtime " + version + " (made up for the test)\n").getBytes(StandardCharsets.UTF_8);
+        Files.write(runtimeDir.resolve("bin/xnuhost"), elf);
+        Files.write(runtimeDir.resolve("NOTICE"), notice);
+        String json = RootedRuntimeTest.manifest("", RootedRuntimeTest.file("NOTICE", notice.length, sha(notice), "0644") + ","
+                + RootedRuntimeTest.file("bin/xnuhost", elf.length, sha(elf), "0755")).replace("0.1.30-s25", version);
+        Files.write(runtimeDir.resolve("runtime.json"), json.getBytes(StandardCharsets.UTF_8));
+        return RootedRuntime.parse(json);
+    }
+
+    private RootedRuntime.Source source() {
+        return new RootedRuntime.Source() {
+            @Override
+            public InputStream open(RootedRuntime.File f) throws IOException {
+                return new ByteArrayInputStream(Files.readAllBytes(runtimeDir.resolve(f.path)));
+            }
+
+            @Override
+            public byte[] script(String name) throws IOException {
+                return RootedScriptTest.script(name);
+            }
+        };
+    }
+
+    private static final RootedRuntime.Listener QUIET = new RootedRuntime.Listener() {
+        @Override
+        public void step(String text) {}
+
+        @Override
+        public void bytes(long done, long total) {}
+
+        @Override
+        public boolean stopped() {
+            return false;
+        }
+    };
+
+    @Test
+    public void theScriptsAreSyntaxCheckedByTheShell() throws IOException {
+        assumeTrue(root != null);
+        for (String n : SCRIPTS) {
+            run("sh -n " + q(sh(new File(assetsDir(), n).toPath())));
+        }
+    }
+
+    @Test
+    public void aPhoneWithoutAStageAnswersWithoutMakingOne() throws IOException {
+        assumeTrue(root != null);
+        RootedStatus s = status();
+        assertTrue(s.answered);
+        assertFalse(s.staged);
+        assertFalse(Files.exists(root.resolve("data/local/tmp/oneios")));
+    }
+
+    @Test
+    public void aStageWithNothingStagedSaysWhatIsMissing() throws IOException {
+        assumeTrue(root != null);
+        stage();
+        RootedStatus s = status();
+        assertTrue(s.staged);
+        assertNull(s.runtime);
+        assertNull(s.image);
+        assertFalse(s.sessionOpen);
+        assertFalse(s.ready);
+        assertEquals("OneiOS is not set up on this phone yet", s.notReady);
+    }
+
+    @Test
+    public void theRuntimeIsStagedThroughTheScriptAndThenSaysWhatIsStillMissing() throws Exception {
+        assumeTrue(root != null);
+        stage();
+        RootedRuntime.Manifest m = makeRuntime("0.1.30-s25");
+        RootedRuntime.stage(m, source(), direct(), QUIET);
+        RootedStatus s = status();
+        assertNotNull(s.runtime);
+        assertEquals("0.1.30-s25", s.runtime.version);
+        assertEquals("1", s.runtime.sessionAbi);
+        assertEquals("bin/xnuhost", s.runtime.xnuhost);
+        assertFalse(s.runtime.placeholder);
+        // the session scripts of the app are in the stage, so the script's own preflight now speaks: no image set
+        assertTrue(Files.exists(root.resolve("data/local/tmp/oneios/oneios_switch.sh")));
+        assertTrue(Files.exists(root.resolve("data/local/tmp/oneios/oneios_return.sh")));
+        assertFalse(s.ready);
+        if (elfRuns) {
+            assertTrue(s.notReady, s.notReady.startsWith("no iOS image set is staged"));
+        } else {
+            assertEquals("xnuhost is not an arm64 program", s.notReady);
+        }
+        assertFalse(s.notReady, s.notReady.toLowerCase().contains("oneos"));
+    }
+
+    /** A made-up image set through the script's own verbs: the facts the real one has (manifest.json, a big file, a seed). */
+    private void stageImage() throws Exception {
+        RootedRoot.Runner r = direct();
+        assertTrue(r.run(RootedLauncher.Verb.BEGIN, Arrays.asList("image"), null, 60_000).ok());
+        byte[][] files = {"{\"format\":1}".getBytes(StandardCharsets.UTF_8), new byte[100_000], "seed".getBytes(StandardCharsets.UTF_8)};
+        String[] names = {"manifest.json", "os.img", "data.seed"};
+        for (int i = 0; i < files.length; i++) {
+            final byte[] b = files[i];
+            RootedRoot.Result x = r.run(RootedLauncher.Verb.RECEIVE,
+                    Arrays.asList("image", names[i], Integer.toString(b.length), sha(b), "0644"), out -> out.write(b), 60_000);
+            assertTrue(names[i] + ": " + x.problem(), x.ok());
+        }
+        RootedRoot.Result f = r.run(RootedLauncher.Verb.FINISH, Arrays.asList("image", "3", "1", "27.0.1", "24A446"), null, 60_000);
+        assertTrue(String.valueOf(f.problem()), f.ok());
+    }
+
+    @Test
+    public void anImageSetAndGuestDataAlreadyOnThePhoneAreAdoptedAsTheyAre() throws Exception {
+        assumeTrue(root != null);
+        stage();
+        Path stage = root.resolve("data/local/tmp/oneios");
+        RootedRuntime.stage(makeRuntime("0.1.29-s25"), source(), direct(), QUIET);
+        stageImage();
+        // the guest's data (the 16 GiB Data store of the real one): never touched
+        Files.createDirectories(stage.resolve("data"));
+        Files.write(stage.resolve("data/data.img"), "the guest's data".getBytes(StandardCharsets.UTF_8));
+        run("chmod 700 " + q(sh(stage.resolve("data"))));
+
+        RootedStatus before = status();
+        assertNotNull(before.image);
+        assertEquals("27.0.1", before.image.version);
+        assertEquals("24A446", before.image.build);
+        if (elfRuns) {
+            assertTrue(before.notReady, before.ready);
+        }
+
+        long mtime = Files.getLastModifiedTime(stage.resolve("image/os.img")).toMillis();
+        Object fileKey = Files.readAttributes(stage.resolve("image/os.img"), java.nio.file.attribute.BasicFileAttributes.class).fileKey();
+        // a newer runtime replaces the runtime only
+        RootedRuntime.stage(makeRuntime("0.1.30-s25"), source(), direct(), QUIET);
+        RootedStatus after = status();
+        assertEquals("0.1.30-s25", after.runtime.version);
+        assertNotNull(after.image);
+        assertEquals(before.image.bytes, after.image.bytes);
+        assertEquals(mtime, Files.getLastModifiedTime(stage.resolve("image/os.img")).toMillis());
+        assertEquals(fileKey, Files.readAttributes(stage.resolve("image/os.img"), java.nio.file.attribute.BasicFileAttributes.class).fileKey());
+        assertEquals("the guest's data", new String(Files.readAllBytes(stage.resolve("data/data.img")), StandardCharsets.UTF_8));
+        if (elfRuns) {
+            assertTrue(after.notReady, after.ready);
+        }
+    }
+
+    @Test
+    public void aSwitchWithoutTheTickOrOnAFakeRootStartsNothing() throws Exception {
+        assumeTrue(root != null);
+        stage();
+        RootedRuntime.stage(makeRuntime("0.1.30-s25"), source(), direct(), QUIET);
+        stageImage();
+        RootedRoot.Result noTick = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "0"), null, 60_000);
+        assertFalse(noTick.ok());
+        assertEquals("the experimental tick was not given", noTick.reply.refused);
+        RootedRoot.Result fake = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1"), null, 60_000);
+        assertFalse(fake.ok());
+        if (elfRuns) {
+            assertTrue(fake.reply.refused, fake.reply.refused.contains("nothing was started"));
+        } else {
+            assertEquals("xnuhost is not an arm64 program", fake.reply.refused);
+        }
+        assertFalse(Files.exists(root.resolve("data/local/tmp/oneios/switch.log")));
+    }
+
+    @Test
+    public void aReturnWithoutASessionDoesNothing() throws Exception {
+        assumeTrue(root != null);
+        stage();
+        RootedRuntime.stage(makeRuntime("0.1.30-s25"), source(), direct(), QUIET);
+        RootedRoot.Result r = direct().run(RootedLauncher.Verb.RETURN, new ArrayList<String>(), null, 60_000);
+        assertTrue(String.valueOf(r.problem()), r.ok());
+        assertEquals("return nothing", r.reply.ok);
+    }
+
+    @Test
+    public void theLastSessionsOutcomeAndLogsAreReadBack() throws Exception {
+        assumeTrue(root != null);
+        stage();
+        Path stage = root.resolve("data/local/tmp/oneios");
+        Files.write(stage.resolve("return.outcome"), "inplace 1763160000 5b1a3c9e\n".getBytes(StandardCharsets.UTF_8));
+        Files.createDirectories(stage.resolve("session"));
+        Files.createDirectories(stage.resolve("logs"));
+        run("chmod 700 " + q(sh(stage.resolve("session"))) + " " + q(sh(stage.resolve("logs"))));
+        String log = "[   0.010] xnuhost I xnuhost: session ABI 1\n[   9.000] guest panic(cpu 1 caller 0xfffffff00b322674): Kernel data abort\n"
+                + "[   9.500] xnuhost I stopping: the guest panicked (reason 3, code 0)\n[   9.600] xnuhost I exit 4\n";
+        Files.write(stage.resolve("session/xnuhost.log"), log.getBytes(StandardCharsets.UTF_8));
+        Files.write(stage.resolve("logs/xnuhost-41.log"), "[   0.010] xnuhost I xnuhost: session ABI 1\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(stage.resolve("switch.log"), "=== rooted-mode switch 2026-11-15 ===\n".getBytes(StandardCharsets.UTF_8));
+
+        RootedStatus s = status();
+        assertEquals("inplace", s.lastReturn);
+        assertEquals(1763160000L, s.lastReturnAt);
+
+        RootedRoot.Result r = direct().run(RootedLauncher.Verb.LOGS, new ArrayList<String>(), null, 60_000);
+        assertTrue(String.valueOf(r.problem()), r.ok());
+        List<RootedLogs.Entry> logs = RootedLogs.parse(r.reply.results, r.reply.rows);
+        List<String> ids = new ArrayList<>();
+        for (RootedLogs.Entry e : logs) {
+            ids.add(e.id);
+        }
+        assertEquals(Arrays.asList("session", "xnuhost-41", "switch"), ids);
+        assertEquals("iOS stopped: kernel panic: Kernel data abort", RootedLogs.ending(logs.get(0).lines));
+        assertTrue(logs.get(0).size > 100);
+
+        RootedRoot.Result c = direct().run(RootedLauncher.Verb.LOGFILE, Arrays.asList("session", "0", "4096"), null, 60_000);
+        assertTrue(String.valueOf(c.problem()), c.ok());
+        RootedLogs.Chunk chunk = RootedLogs.chunk(c.reply.results, c.reply.rows);
+        assertNotNull(chunk);
+        assertEquals(4, chunk.lines.size());
+        assertTrue(chunk.lines.get(0).contains("session ABI 1"));
+    }
+
+    // -- the launcher, through the shell
+
+    @Test
+    public void theLauncherInstallsThePinnedScriptAndRunsItsVerbs() throws Exception {
+        assumeTrue(root != null);
+        String id = shellOut("id -u") + ":" + shellOut("id -g");
+        assumeTrue("chown to oneself must work here", chownWorks(id));
+        Files.createDirectories(root.resolve("data/local/tmp"));
+        Files.createDirectories(root.resolve("proc/1"));
+        Files.createDirectories(root.resolve("proc/self"));
+        byte[] mi = "1 0 0:1 / / rw - rootfs rootfs rw\n".getBytes(StandardCharsets.UTF_8);
+        Files.write(root.resolve("proc/1/mountinfo"), mi);
+        Files.write(root.resolve("proc/self/mountinfo"), mi);
+        String stagePath = sh(root.resolve("data/local/tmp/oneios"));
+        RootedLauncher.Layout layout = new RootedLauncher.Layout(stagePath, "/bin/sh", sh(root.resolve("proc")), shellOut("id -u"), id);
+        byte[] script = script("oneios_root.sh");
+        RootedRoot launcher = new RootedRoot(script, Arrays.asList("sh", "-c"), layout);
+        // the fake root's environment for the script the launcher exec's
+        RootedRoot.Runner viaLauncher = (verb, args, feed, silence) -> {
+            // a file, not an argument: a Windows command line mangles a script's quotes on the way to sh
+            String text = "export ONEIOS_TEST_ROOT=" + q(sh(root)) + "\n" + RootedLauncher.launcher(verb, args, launcher.scriptSha256(),
+                    script.length, layout);
+            Path file = root.resolve("launcher-" + System.nanoTime() + ".sh");
+            try {
+                Files.write(file, text.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+            RootedReply reply = new RootedReply();
+            RootedShell.End end = new RootedShell("sh " + q(sh(file)), SH).run(verb.stdin == RootedLauncher.Stdin.SCRIPT ? out -> out.write(script) : feed,
+                    reply::accept, () -> 60_000, 120_000);
+            return new RootedRoot.Result(reply, end);
+        };
+        // no stage at all: the answer is made up without making one
+        RootedRoot.Result none = viaLauncher.run(RootedLauncher.Verb.STATUS, new ArrayList<String>(), null, 0);
+        assertTrue(String.valueOf(none.problem()), none.ok());
+        assertEquals(Arrays.asList("stage none"), none.reply.results);
+        assertFalse(Files.exists(root.resolve("data/local/tmp/oneios")));
+        // begin installs the script (the stage and its bin are made root's), the script then runs
+        RootedRoot.Result begin = viaLauncher.run(RootedLauncher.Verb.BEGIN, Arrays.asList("runtime"), null, 0);
+        assertTrue(String.valueOf(begin.problem()), begin.ok());
+        File installed = root.resolve("data/local/tmp/oneios/bin/oneios_root.sh").toFile();
+        assertTrue(installed.isFile());
+        assertEquals(launcher.scriptSha256(), sha(Files.readAllBytes(installed.toPath())));
+        // a verb that may not install refuses when the script on the phone is not the app's
+        Files.write(installed.toPath(), "#!/system/bin/sh\necho @@OK pretend\n".getBytes(StandardCharsets.UTF_8));
+        RootedRoot.Result swapped = viaLauncher.run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1"), null, 0);
+        assertFalse(swapped.ok());
+        assertTrue(swapped.reply.refused, swapped.reply.refused.contains("root script is not in the stage, or it changed"));
+        // status may install it again
+        RootedRoot.Result again = viaLauncher.run(RootedLauncher.Verb.STATUS, new ArrayList<String>(), null, 0);
+        assertTrue(String.valueOf(again.problem()), again.ok());
+        assertEquals(launcher.scriptSha256(), sha(Files.readAllBytes(installed.toPath())));
+    }
+
+    private static String shellOut(String cmd) throws IOException {
+        try {
+            Process p = new ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start();
+            String o = new String(RootedRoot.readAll(p.getInputStream()), StandardCharsets.UTF_8).trim();
+            p.waitFor();
+            return o;
+        } catch (InterruptedException e) {
+            throw new IOException(e);
+        }
+    }
+
+    private boolean chownWorks(String owner) throws IOException {
+        Path probe = Files.createTempDirectory(root, "own");
+        try {
+            Process p = new ProcessBuilder("sh", "-c", "chown " + owner + " " + q(sh(probe)) + " && chmod 0700 " + q(sh(probe))).start();
+            p.getInputStream().close();
+            return p.waitFor() == 0;
+        } catch (InterruptedException e) {
+            return false;
+        }
+    }
+
+    // -- the runner itself
+
+    @Test
+    public void theShellFeedsStdinAndReadsLinesAndTheExitCode() {
+        assumeTrue(root != null);
+        List<String> lines = new ArrayList<>();
+        RootedShell.End end = new RootedShell("cat; echo '@@OK done'", SH).run(out -> out.write("@@RESULT fed 1\nplain\n".getBytes(StandardCharsets.UTF_8)),
+                lines::add, () -> 20_000, 60_000);
+        assertEquals(Integer.valueOf(0), end.exitCode);
+        assertEquals(Arrays.asList("@@RESULT fed 1", "plain", "@@OK done"), lines);
+        assertEquals(21, end.written);
+        assertNull(end.error);
+        assertFalse(end.killed);
+    }
+
+    @Test
+    public void aFeedThatFailsEndsTheShellSoRootNeverTakesAShortFileForAWholeOne() {
+        assumeTrue(root != null);
+        RootedShell.End end = new RootedShell("exec sleep 30", SH).run(out -> {
+            out.write("partial".getBytes(StandardCharsets.UTF_8));
+            throw new IOException("the asset ended");
+        }, line -> {}, () -> 20_000, 60_000);
+        assertNull(end.exitCode);
+        assertTrue(end.killed);
+        assertNotNull(end.error);
+        assertTrue(end.error, end.error.contains("the asset ended"));
+    }
+
+    @Test
+    public void aShellThatSaysNothingForTooLongIsEnded() {
+        assumeTrue(root != null);
+        RootedShell.End end = new RootedShell("exec sleep 3", SH).run(null, l -> {}, () -> 600, 60_000);
+        assertTrue(end.killed);
+        assertNull(end.exitCode);
+    }
+
+    @Test
+    public void aCancelledShellNeverStarts() {
+        RootedShell s = new RootedShell("echo '@@OK never'", SH);
+        s.cancel();
+        RootedShell.End end = s.run(null, l -> org.junit.Assert.fail("it ran"), () -> 1000, 1000);
+        assertTrue(end.cancelled);
+        assertNull(end.exitCode);
+    }
+}

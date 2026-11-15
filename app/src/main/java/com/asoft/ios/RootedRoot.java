@@ -1,0 +1,186 @@
+package com.asoft.ios;
+
+import android.content.Context;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
+
+/**
+ * Runs the root script's verbs: each as `su -c <launcher>` (RootedLauncher) with the script's hash, and the answer
+ * read back as a [RootedReply]. The script is the copy inside the app (assets/rooted/oneios_root.sh), taken
+ * whole and refused when it is not plain LF text: a script that was checked out with CRLF line endings cannot run
+ * under Android's sh, and no hash made of those bytes should make it look pinned.
+ */
+final class RootedRoot {
+    /** What stages and starts things: the phone's root, or a fake in the tests. */
+    interface Runner {
+        Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Feed data, long silenceMs);
+    }
+
+    static final class Result {
+        final RootedReply reply;
+        final RootedShell.End end;
+
+        Result(RootedReply reply, RootedShell.End end) {
+            this.reply = reply;
+            this.end = end;
+        }
+
+        boolean ok() {
+            return end.error == null && reply.succeeded(end.exitCode);
+        }
+
+        /** One line why the verb did not work; null when it did. */
+        String problem() {
+            if (ok()) {
+                return null;
+            }
+            if (end.error != null) {
+                return end.error;
+            }
+            if (end.cancelled) {
+                return "stopped";
+            }
+            if (end.killed && reply.refused == null) {
+                return "root did not answer in time";
+            }
+            String p = reply.problem(end.exitCode);
+            if (p == null) {
+                return "no answer from root";
+            }
+            // su itself (not our script) said something: show it
+            if (reply.ok == null && reply.refused == null && reply.failed == null && !end.stderr.trim().isEmpty()) {
+                return p + " (" + end.stderr.trim().split("\n")[0] + ")";
+            }
+            return p;
+        }
+    }
+
+    static final long DEFAULT_SILENCE_MS = 120_000, TOTAL_MS = 30 * 60_000L;
+
+    private final byte[] script;
+    private final String sha256;
+    private final List<String> launch;
+    private final RootedLauncher.Layout layout;
+    private final Set<RootedShell> running = ConcurrentHashMap.newKeySet();
+    private volatile boolean cancelled;
+
+    RootedRoot(byte[] script, List<String> launch, RootedLauncher.Layout layout) {
+        String why = scriptProblem(script);
+        if (why != null) {
+            throw new IllegalArgumentException(why);
+        }
+        this.script = script;
+        this.sha256 = sha256(script);
+        this.launch = launch;
+        this.layout = layout;
+    }
+
+    /** The app's own copy of the script, run through `su -c`. */
+    static RootedRoot of(Context c) throws IOException {
+        try (InputStream in = c.getAssets().open(RootedLauncher.ASSET)) {
+            return new RootedRoot(readAll(in), Arrays.asList("su", "-c"), RootedLauncher.Layout.PHONE);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] b = new byte[1 << 14];
+        int n;
+        while ((n = in.read(b)) > 0) {
+            out.write(b, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    /** null when @bytes is a shell script that can be pinned: LF text for Android's sh, one MiB at most. */
+    static String scriptProblem(byte[] bytes) {
+        if (bytes.length < 16 || bytes.length > 1_048_576) {
+            return "the root script in the app has " + bytes.length + " bytes";
+        }
+        for (byte b : bytes) {
+            if (b == '\r') {
+                return "the root script in the app has CR line endings (a CRLF checkout): Android's sh cannot run it";
+            }
+        }
+        String head = new String(bytes, 0, Math.min(bytes.length, 20), java.nio.charset.StandardCharsets.ISO_8859_1);
+        if (!head.startsWith("#!/system/bin/sh\n")) {
+            return "the root script in the app does not start with #!/system/bin/sh";
+        }
+        return null;
+    }
+
+    static String sha256(byte[] b) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(b);
+            StringBuilder s = new StringBuilder();
+            for (byte x : d) {
+                s.append(String.format("%02x", x & 0xff));
+            }
+            return s.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    String scriptSha256() {
+        return sha256;
+    }
+
+    Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Feed data, long silenceMs) {
+        String command = RootedLauncher.launcher(verb, args, sha256, script.length, layout);
+        RootedShell.Feed input;
+        switch (verb.stdin) {
+            case SCRIPT:
+                input = out -> out.write(script);
+                break;
+            case DATA:
+                if (data == null) {
+                    throw new IllegalArgumentException(verb.word + " needs its data");
+                }
+                input = data;
+                break;
+            default:
+                input = null;
+                break;
+        }
+        RootedShell sh = new RootedShell(command, launch);
+        running.add(sh);
+        RootedReply reply = new RootedReply();
+        try {
+            if (cancelled) {
+                sh.cancel();
+            }
+            RootedShell.End end = sh.run(input, reply::accept, () -> silenceMs, TOTAL_MS);
+            return new Result(reply, end);
+        } finally {
+            running.remove(sh);
+        }
+    }
+
+    Runner runner() {
+        return this::run;
+    }
+
+    /** Ends the verbs that run now, and refuses the next ones until [reset]. */
+    void cancel() {
+        cancelled = true;
+        for (RootedShell s : new ArrayList<>(running)) {
+            s.cancel();
+        }
+    }
+
+    void reset() {
+        cancelled = false;
+    }
+}

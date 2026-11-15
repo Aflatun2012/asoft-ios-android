@@ -1,0 +1,144 @@
+# Rooted mode: where its parts come from
+
+Facts for the credit and the licence notices of the rooted mode (iOS 27 on the phone's own kernel). They are not the
+public wording; that is the project owner's. Written 2026-11-16 from the two upstream clones on this PC, read only.
+
+## 1. Taken or adapted from OneOS
+
+OneOS: https://github.com/akshaynexus/OneOS (a fork of github.com/fahadalijaved/OneOS), branch `s25-ultra`, commit
+`e21f95cef488352b4f4df4b18db9b6d58ebc47fe`. Its own code is Apache License 2.0, "Copyright 2026 The OneOS Authors"
+(its `LICENSE`, `NOTICE`; a copy of the licence text is `licenses/OneOS-Apache-2.0.txt` here). Upstream paths are
+relative to the repository's root; blob ids are `git rev-parse e21f95c:<path>`.
+
+### Shell files: carried over, then edited
+
+They go to the phone unchanged by the app (the app pins the SHA-256 of the copy inside the APK). Each file starts with a
+notice saying where it comes from, under which licence, and what was changed.
+
+| Here (`app/src/main/assets/rooted/`) | Upstream path | Blob | What was changed |
+| --- | --- | --- | --- |
+| `oneios_root.sh` | `app-android/app/src/full/assets/root/oneios_root.sh` | 487ee0f96a | header rewritten; the verbs `remove`, `check`, `uncheck`, `checkfile` and the hardware-check code removed (nothing here deletes the stage); `script` takes only the two session scripts (the boot-screen files left out); the switch's log line names this mode |
+| `oneios_switch.sh` | `switcher/assets/oneios_switch.sh` | 650ea1bbff | header rewritten; the boot screen (`boot_status.sh`, its renderer, its icon, the `--bootui` feeder, `display_up`) left out, its hooks are no-ops; texts that named the other app reworded; comments that named its other scripts reworded |
+| `oneios_return.sh` | `switcher/assets/oneios_return.sh` | a107eeac2e | header rewritten (its sentence about the structure of `return_to_oneui.sh` removed, see 3); the boot-screen end-of-session code removed; one comment reworded |
+
+The file names, `/data/local/tmp/oneios` and the verbs are kept as they are on purpose: they are OneiOS's stage layout, and
+the phone already has a stage made with them.
+
+### Java files: written here from the Kotlin, the same rules
+
+No Kotlin file is in the repository; these are Java rewrites of what the upstream file does (the launcher's text and its
+argument rules, the reading of the script's answers, the order of the staging verbs). Treat them as derivative works.
+
+| Here (`app/src/main/java/com/asoft/ios/`) | Upstream path (under `app-android/`) | Blob |
+| --- | --- | --- |
+| `RootedLauncher.java` (the `su -c` launcher text and the verbs' argument rules) | `core/root/src/main/kotlin/com/fahadali/oneos/core/root/OneiosRoot.kt` (`OneiosRoot`) | 51e0b70e8a |
+| `RootedStatus.java` | same file (`OneiosStatus`) | 51e0b70e8a |
+| `RootedShell.java` (`su -c` with a fed stdin, watchdog) | `core/root/src/main/kotlin/.../core/root/RootShell.kt` | 84982a8fb1 |
+| `RootedReply.java` (`@@STEP/@@INFO/@@RESULT/@@OK/@@REFUSED/@@FAILED`) | `core/root/src/main/kotlin/.../core/root/RootScript.kt` (`RootReply`) | 197bf25302 |
+| `RootedGrant.java` (`su -c id`) | `core/root/src/main/kotlin/.../core/root/SuProbe.kt`, `core/model/src/main/kotlin/.../core/model/Root.kt` (`RootRules.parseIdOutput`) | 7cadc700e5, ec26258081 |
+| `RootDetect.java` (`su` files and root-manager apps, nothing run as root; the manager package list) | `core/root/src/main/kotlin/.../core/root/RootProbe.kt`, `Root.kt` (`RootRules.MANAGER_PACKAGES`) | 6c2f20e453, ec26258081 |
+| `RootedRuntime.java` (manifest rules, order of the staging verbs) | `core/model/src/main/kotlin/.../core/model/Oneios.kt` (`OneiosManifests`), `core/root/src/main/kotlin/.../core/root/OneiosImport.kt` (the order: begin, scripts, manifest, files, finish), `app/src/full/kotlin/.../session/OneiosJob.kt` (the order of root calls for a switch: scripts, then `switch <versionCode> 1`) | ed1002e1a5, e9426cd505, f0ff6c6146 |
+| `RootedDevice.java` (which phones) | the same three ids as the gate in `oneios_switch.sh` and `OneiosSystem.PROFILE_IDS` in `Oneios.kt` | |
+| `RootedLogs.java` (`ending`) | the stage markers and the `why_ended` rule of `oneios_switch.sh` (`log_scan`) | 650ea1bbff |
+
+Not taken from OneOS: its UI (screens, layouts, strings, colours, icons), its onboarding, its boot screen, the Android
+guest systems and everything that stages or switches them, the hardware checks screen, the logs screen's code, the
+download of the runtime from GitHub releases, the image import (`.tar.zst` reading), its tests. Ideas that were only
+read (the `ONEIOS_TEST_ROOT` fake-root approach of its script tests) are in `RootedScriptTest`, which is new code.
+
+### OneOS's NOTICE (verbatim, for the notice a distribution of the adapted files has to carry)
+
+```
+OneOS
+Copyright 2026 The OneOS Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE),
+except for the parts below, which keep their own terms.
+
+OneOS is built on OneLineage by WeWaffles (https://github.com/WeWaffles/OneLineage).
+The session scripts in switcher/assets/ started from OneLineage's scripts.
+OneLineage has no license; WeWaffles gave written permission to publish OneOS
+on top of it with full credit. That permission is not a license to reuse the
+OneLineage-derived parts elsewhere.
+
+The guest images OneOS runs are built with MysticGSI
+(https://github.com/MysticGSI/mysticgsi), Copyright 2024-2026 The MysticGSI
+Authors, Apache License 2.0, which includes work from the TrebleDroid project by
+Pierre-Hugues Husson and contributors. MysticGSI is not part of this repository.
+
+The app uses the OneUIProject libraries (SESL, oneui-design, oneui-icons, MIT
+License) and other open-source libraries listed with their licenses in
+CREDITS.md.
+
+Galaxy and One UI are trademarks of Samsung Electronics; Android and Pixel of
+Google LLC; ColorOS of OPPO. OneOS is not affiliated with any of them.
+```
+
+Apache-2.0 section 4 for the adapted files: the licence text is in `licenses/`, the changes are stated in each file's
+header, and the attribution notice above is in this file. For the APK (binary form) the notice has to be shipped with it or
+shown by the app (4(d)); neither is done yet.
+
+## 2. OneLineage: the problem with two of the three scripts (needs the owner's decision)
+
+- OneOS's NOTICE (above) and its `CREDITS.md` say its session scripts started from OneLineage's (WeWaffles), which has no
+  licence, and that WeWaffles' written permission (2026-10-24) is to publish OneOS and "not a license to reuse the
+  OneLineage-derived parts elsewhere". `CREDITS.md` lists four OneLineage-derived files: `guest_prepare.sh`,
+  `guest_start.sh`, `oneos_switch.sh`, `return_to_oneui.sh`. The three files taken here are not in that table.
+- `oneios_switch.sh` and `oneios_return.sh` were written by "Akshay CM" (git author, 2026-11-10, commit `2c9a205` and later).
+  Upstream's `oneios_switch.sh` header says it is "Modelled on oneos_switch.sh" (kept out of our copy). Upstream's
+  `oneios_return.sh` header said "In place (the structure of return_to_oneui.sh, docs/inplace-return.md, shorter: ...)"
+  (removed from our copy). Both name a OneLineage-derived file as their model.
+- Measured by the same trimmed-line comparison (lines of 40 or more characters, comments left out, each distinct line
+  once): `oneios_return.sh` and `return_to_oneui.sh` share 34 of 239 lines, `oneios_switch.sh` and `oneos_switch.sh` 20 of 473;
+  the other two pairs 2 each. The lines are in
+  `side-session-notes/local_753f24c8-83dd-49a5-b333-c0001e1400b2/rooted-mode-shared-lines-with-onelineage-derived-scripts.txt`
+  (outside the repository). Most are shell idioms of a few words (`case "$(stat -c '%u %A' "$1" ...`, `setprop ctl.start ...`,
+  the same busybox and resetprop path lists, the same failsafe sentences). Whether that is copying in a legal sense is not
+  decided here.
+- OneiOS's own planning document says the same of OneOS (`docs/plan.md`, section 7): reusing OneOS script text in an app
+  needs the permission OneOS obtained; writing scripts from OneOS's documented design does not.
+- So: either WeWaffles' permission is asked to cover this app too, or `oneios_return.sh` (the larger overlap) and the shared
+  lines of `oneios_switch.sh` are rewritten from OneiOS's documented design (`oneos/interface.md`). `oneios_root.sh` is not in this question: it is OneOS's own (Apache-2.0), derived from its
+  `oneos_root.sh`, which is not in the OneLineage table.
+
+## 3. OneiOS
+
+OneiOS: https://github.com/akshaynexus/OneiOS, clone `D:\asoft-android\oneios-src`, branch `s25-port` at
+`4c2b05f43539e54dee120356e0d067d6e135eb47` (on `c2d281a69b`, upstream main at the time; the branch carries local, unpushed
+S25 work). The runtime package used for testing is `oneios-runtime-0.1.30-s25` (17 files, 16,280,290 bytes) built from it.
+
+Taken from OneiOS: **no source file**. What this app relies on from it:
+
+- the runtime package, as an input of the build (`-PoneiosRuntime=<folder>`), never in git; it ends up in the APK's
+  `assets/rooted-runtime/` only in a build made with that option;
+- the contract: session ABI 1, the `runtime.json` / `manifest.json` formats, the stage layout under `/data/local/tmp/oneios`
+  (`runtime/`, `image/`, `data/`, `session/`, `control/`, `logs/`), `oneos/interface.md`.
+
+What OneiOS's repository says about its licence:
+
+- There is no `LICENSE`, `COPYING` or `NOTICE` file at its top level (top level: `CLAUDE.md README.md docs drivers
+  external kernel oneos profiles runtime scripts tools userland`). The README and `CLAUDE.md` say nothing about a licence.
+- `docs/plan.md` section 7 says: UniXNU is BSD-2-Clause-Patent, DroidVM GPL-3.0, OneOS Apache-2.0 "with OneLineage-derived
+  scripts under WeWaffles' terms", "this repository MIT".
+- `docs/releases.md` lists `NOTICE` and `LICENSE` among the files of a release ("licences; with a kernel, the APSL
+  notice"), but neither is in the repository.
+- `tools/oneios-tool/**/Cargo.toml` say `license = "MIT"`.
+- `kernel/NOTICE.kernel` (a kernel built from it): XNU under the Apple Public Source License 2.0 (a modified version),
+  UniXNU patches BSD-2-Clause-Patent, libfirehose_kernel Apache-2.0, libpthread/libplatform headers APSL-2.0.
+  `kernel/README.md`: the kernel built today may not be released (it links Apple's corecrypto under its Internal Use
+  License). The runtime package has `"kernel": null`; the kernel is part of the image set, which is not in this app.
+- `docs/references.md` names what its host side is built from: drm2kgsl from virglrenderer (MIT), crosvm as a reference
+  (BSD-3-Clause), UniXNU and Droid-VM sources (BSD-2-Clause-Patent; DroidVM's app is GPL-3.0 and "not pinned").
+  What exactly is linked into `xnuhost` and the other binaries of the runtime package was not audited here.
+- The runtime package has its own `NOTICE` (547 bytes): "OneiOS runtime 0.1.30-s25 (https://github.com/akshaynexus/OneiOS)" and
+  a list of the local changes. The packages in use are local builds with changes that are not upstream.
+
+So the only licence statement for the repository itself is a sentence in a planning document. Before an APK that
+carries the runtime package is published, that has to be settled with its author (a licence file, or written permission),
+and the package's NOTICE and the components' notices have to travel with it.
+
+## 4. Not licensing, but not ours
+
+- Apple's files (the image set, `kernel.kc`, anything from an IPSW) are not in git, not in the APK and not in the runtime
+  package. The mode adopts an image set that is already on the phone.
+- "iOS", "iPhone", "Galaxy", "One UI", "Samsung", "Android" are others' trademarks.

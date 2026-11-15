@@ -71,6 +71,14 @@ public class MainActivity extends Activity {
     private final Panel p26 = new Panel(Guest.IOS26), p16 = new Panel(Guest.IOS16), pWatch = new Panel(Guest.WATCH);
     private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, hostedRenderValue, updateValue, logsValue, footer, engineLog;
     private LinearLayout updateBar, advanced;
+    /** The rooted mode's entry (RootedActivity): only on a phone where root was found; home never asks root for anything. */
+    private LinearLayout rootedPanel;
+    private DeviceView rootedDevice;
+    private View rootedDot;
+    private TextView rootedStatus, rootedDetail;
+    private boolean rootFound;
+    /** The start-up question is asked once in the app's life (RootedAsk) and, in any case, once per process. */
+    private static boolean rootedAsked;
     private TextView updateText, updateNote, updateGet, updateDismiss;
     /**
      * The clock check again every 10 s while this screen shows: at onResume the phone has just
@@ -423,6 +431,15 @@ public class MainActivity extends Activity {
 
         // iOS 27 (the hosted mode, dev build on the S25 Ultra only) goes first: it is the one that runs on the phone itself
         boolean hostedFirst = buildHostedPanel();
+        // the rooted mode's entry under it (hidden unless root was found): the 12 dp gap sits on the side that has a
+        // neighbour, so the stack keeps its spacing with either panel, both or none
+        LinearLayout.LayoutParams rlp0 = new LinearLayout.LayoutParams(-1, -2);
+        if (hostedFirst) {
+            rlp0.topMargin = dp(12);
+        } else {
+            rlp0.bottomMargin = dp(12);
+        }
+        box.addView(buildRootedPanel(), rlp0);
         box.addView(buildPanel(p26, "iOS 26", DeviceView.ISLAND, new int[] {0xff5a9bff, 0xff4a5df0, 0xff5b36cf}),
                 hostedFirst ? top(new LinearLayout.LayoutParams(-1, -2), dp(12)) : new LinearLayout.LayoutParams(-1, -2));
         box.addView(buildPanel(p16, "iOS 16", DeviceView.HOME, new int[] {0xff5ad1c8, 0xff2f8fe0, 0xff3a56c9}),
@@ -512,7 +529,9 @@ public class MainActivity extends Activity {
             registerReceiver(powerChanged, f);
         }
         shown = "";
+        rootFound = RootDetect.detect(this).found() || new RootedPrefs(this).grantedBefore();
         follow.run();
+        askRootedOnce();
         showUpdate();
         UpdateCheck.check(this, this::showUpdate);
         powerWarn.postDelayed(powerRecheck, 3_000);
@@ -1647,6 +1666,104 @@ public class MainActivity extends Activity {
         }, "wadb-test").start();
     }
 
+    /**
+     * The rooted mode's entry, in the look of the systems' panels: iOS 27's device, a line for what the mode's screen last
+     * read (never a root command from here), and one button. Not there at all without root; with root on a phone the mode
+     * is not offered on it says so.
+     */
+    private LinearLayout buildRootedPanel() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setGravity(Gravity.CENTER_VERTICAL);
+        root.setPadding(dp(18), dp(18), dp(12), dp(18));
+        root.setBackground(surface(26));
+        rootedPanel = root;
+        rootedDevice = new DeviceView(this, DeviceView.ISLAND, RootedActivity.TINT);
+        rootedDevice.setOnClickListener(v -> openRooted());
+        root.addView(rootedDevice, new LinearLayout.LayoutParams(dp(80), dp(164)));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
+        clp.leftMargin = dp(18);
+        root.addView(col, clp);
+        TextView title = text(col, "iOS 27", 21, TEXT);
+        title.setTypeface(MEDIUM);
+        TextView kind = text(col, "Rooted mode, experimental", 13, FAINT);
+        kind.setPadding(0, dp(1), 0, 0);
+
+        LinearLayout st = new LinearLayout(this);
+        st.setOrientation(LinearLayout.HORIZONTAL);
+        st.setGravity(Gravity.CENTER_VERTICAL);
+        rootedDot = new View(this);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dlp.rightMargin = dp(8);
+        st.addView(rootedDot, dlp);
+        rootedStatus = text(st, "", 14.5f, DIM);
+        LinearLayout.LayoutParams stlp = top(new LinearLayout.LayoutParams(-1, -2), dp(8));
+        stlp.rightMargin = dp(8);
+        col.addView(st, stlp);
+
+        rootedDetail = text(col, "", 12.5f, DIM);
+        rootedDetail.setLineSpacing(dp(1.5f), 1f);
+        LinearLayout.LayoutParams dtl = top(new LinearLayout.LayoutParams(-1, -2), dp(8));
+        dtl.rightMargin = dp(8);
+        rootedDetail.setLayoutParams(dtl);
+
+        TextView open = capsule("Open", v -> openRooted());
+        fill(open, false);
+        col.addView(open, top(new LinearLayout.LayoutParams(-2, -2), dp(14)));
+        root.setVisibility(View.GONE);
+        return root;
+    }
+
+    private void openRooted() {
+        startActivity(new Intent(this, RootedActivity.class));
+    }
+
+    /** Shows or hides the entry and words it from what the mode's screen last kept (RootedPrefs). */
+    private void refreshRooted() {
+        rootedPanel.setVisibility(rootFound ? View.VISIBLE : View.GONE);
+        if (!rootFound) {
+            return;
+        }
+        RootedPrefs p = new RootedPrefs(this);
+        int s = RootedDevice.supported(RootedDevice.here()) ? p.homeState() : HomeLine.UNSUPPORTED;
+        rootedStatus.setText(HomeLine.state(s));
+        String d = s == HomeLine.UNSUPPORTED || s == HomeLine.UNKNOWN ? "" : p.homeDetail();
+        rootedDetail.setText(d.isEmpty() ? HomeLine.detail(s, null) : d);
+        int color = s == HomeLine.READY ? GREEN : s == HomeLine.OPEN || s == HomeLine.TROUBLE ? ORANGE : FAINT;
+        Ui.dot(this, rootedDot, color);
+        rootedDevice.show(null, s == HomeLine.READY || s == HomeLine.OPEN || s == HomeLine.TROUBLE, s == HomeLine.OPEN);
+    }
+
+    /**
+     * The one question at the start: this phone has root, try the rooted mode? Once in the app's life (RootedAsk), only
+     * where the mode is offered, and with the warnings in it: the mode's own screen repeats them before anything happens.
+     */
+    private void askRootedOnce() {
+        if (rootedAsked) {
+            return;
+        }
+        RootedPrefs p = new RootedPrefs(this);
+        if (!RootedAsk.due(rootFound, RootedDevice.supported(RootedDevice.here()), p)) {
+            return;
+        }
+        rootedAsked = true;
+        RootedAsk.shown(p);
+        new AlertDialog.Builder(this)
+                .setTitle("Try the rooted mode?")
+                .setMessage("This phone has root, so iOS 27 can run on its own kernel, not in an emulator. It is experimental:\n\n"
+                        + "• Android stops while iOS runs: no calls, SMS, alarms or notifications, emergency calls included.\n"
+                        + "• The way back is Volume Up + Volume Down held for 3 seconds.\n"
+                        + "• The phone gets hot, and it can end in a restart.\n"
+                        + "• Tested on the Galaxy S25 Ultra only.\n\n"
+                        + "Nothing starts from here: the mode's screen shows all of this again, and root is asked for there.")
+                .setPositiveButton("Take a look", (d, w) -> openRooted())
+                .setNegativeButton("Not now", null)
+                .show();
+    }
+
     /** The works report's line under each system that has an offer (WorksReport.refresh works them out off the UI thread). */
     private void showWorks() {
         WorksReport.refresh(this, () -> {
@@ -1661,6 +1778,7 @@ public class MainActivity extends Activity {
         refresh26();
         refreshWatch();
         refresh16();
+        refreshRooted();
         showWorks();
         if (Guest.turningOff()) {
             Panel c = Guest.os(this) == Guest.WATCH ? pWatch : Guest.os(this) == Guest.IOS26 ? p26 : p16;

@@ -12,6 +12,15 @@
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <queries>
+        <!-- the root managers' apps (RootDetect): whether root is on the phone, found without asking for it -->
+        <package android:name="me.weishu.kernelsu" />
+        <package android:name="com.rifsxd.ksunext" />
+        <package android:name="com.sukisu.ultra" />
+        <package android:name="app.kitsusu.manager" />
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="io.github.vvb2060.magisk" />
+        <package android:name="io.github.huskydg.magisk" />
+        <package android:name="me.bmax.apatch" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -38,6 +47,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- the rooted mode (iOS 27 on the phone's own kernel); exported in the debug build only: adb opens it in tests -->
+        <activity
+            android:name=".RootedActivity"
+            android:exported="${testExported}" />
 
         <activity
             android:name=".SetupActivity"

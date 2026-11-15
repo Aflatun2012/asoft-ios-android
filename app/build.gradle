@@ -81,6 +81,28 @@ android {
     }
 }
 
+// The OneiOS runtime package for the rooted mode (xnuhost and the tools it starts: a folder with its runtime.json) is an
+// input of the build and never part of the repository: -PoneiosRuntime=<folder> (or ONEIOS_RUNTIME_DIR) copies it into
+// the APK's assets as rooted-runtime/. Without it the APK carries none, and the mode adopts the runtime already staged
+// on the phone. Nothing from Apple is in it.
+def oneiosRuntime = project.findProperty('oneiosRuntime') ?: System.getenv('ONEIOS_RUNTIME_DIR')
+def rootedRuntimeOut = layout.buildDirectory.dir('generated/rooted-runtime')
+def bundleRootedRuntime = tasks.register('bundleRootedRuntime', Sync) {
+    // Sync, so a build without the folder also removes what an earlier build left
+    into rootedRuntimeOut.map { it.dir('rooted-runtime') }
+    includeEmptyDirs = false
+    if (oneiosRuntime) {
+        from(oneiosRuntime)
+        doFirst {
+            if (!file("${oneiosRuntime}/runtime.json").isFile()) {
+                throw new GradleException("oneiosRuntime ${oneiosRuntime} has no runtime.json")
+            }
+        }
+    }
+}
+android.sourceSets.main.assets.srcDir(rootedRuntimeOut)
+tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach { dependsOn bundleRootedRuntime }
+
 dependencies {
     // TLS 1.3 with exported keying material, for the pairing with Wireless debugging (AdbTls); Apache-2.0
     implementation 'org.conscrypt:conscrypt-android:2.5.3'

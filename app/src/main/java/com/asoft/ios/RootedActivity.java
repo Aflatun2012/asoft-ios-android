@@ -1,0 +1,523 @@
+package com.asoft.ios;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The rooted mode: iOS 27 on this phone's own kernel (OneiOS's xnuhost), reached from its entry on home. One page at
+ * a time, in the home screen's look: the warnings first (nothing has touched root yet), then the root grant (the
+ * one moment the root manager asks), then what the root script says is on the phone and a Start that asks once
+ * more, and, once a session has ended, how it ended and its logs. Phones the mode is not offered on get one page that says so.
+ */
+public class RootedActivity extends Activity {
+    /** The device drawing's colours on home and here: iOS 27's own. */
+    static final int[] TINT = {0xffff9a5c, 0xffe84a8a, 0xff7a4ad8};
+
+    private LinearLayout box;
+    private RootedPrefs prefs;
+    private int versionCode;
+    private boolean warningsAgain;
+    private String shownKey = "";
+    private ProgressBar bar;
+    private TextView barText;
+    private final RootedJob.Listener listener = this::render;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        DevNight.apply(this);
+        prefs = new RootedPrefs(this);
+        try {
+            versionCode = (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            versionCode = 1;
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setFitsSystemWindows(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 32));
+        scroll.addView(box);
+        setContentView(scroll);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        RootedJob.listen(listener);
+        render(RootedJob.state());
+        RootedJob.State s = RootedJob.state();
+        // root was allowed here before: its manager remembers, so what is staged is read without a page of asking
+        if (RootedDevice.supported(RootedDevice.here()) && prefs.warningsRead() >= versionCode && prefs.grantedBefore()
+                && s.status == null && !s.busy() && s.message == null) {
+            RootedJob.check(this);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        RootedJob.unlisten(listener);
+        super.onPause();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (RootedJob.state().openLog != null) {
+            RootedJob.closeLog();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    // -- the pieces
+
+    private int dp(float v) {
+        return Ui.dp(this, v);
+    }
+
+    private TextView text(String s, float sp, int color) {
+        return Ui.text(this, box, s, sp, color);
+    }
+
+    private LinearLayout group(int topDp) {
+        LinearLayout g = new LinearLayout(this);
+        g.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xff19191c, 0xff111113});
+        d.setCornerRadius(dp(22));
+        d.setStroke(Math.max(1, dp(0.75f)), Ui.LINE);
+        g.setBackground(d);
+        g.setClipToOutline(true);
+        box.addView(g, Ui.top(dp(topDp)));
+        return g;
+    }
+
+    /** A row of a group: @title, with @sub under it when there is one, and @value on the right; @click makes it a button. */
+    private void row(LinearLayout g, String title, String sub, String value, View.OnClickListener click) {
+        if (g.getChildCount() > 0) {
+            View line = new View(this);
+            line.setBackgroundColor(Ui.LINE);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.75f)));
+            lp.leftMargin = dp(18);
+            g.addView(line, lp);
+        }
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(18), dp(13), dp(16), dp(13));
+        r.setMinimumHeight(dp(52));
+        if (click != null) {
+            android.util.TypedValue tv = new android.util.TypedValue();
+            getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
+            r.setBackgroundResource(tv.resourceId);
+            r.setOnClickListener(click);
+        }
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        r.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView t = Ui.text(this, col, title, 15.5f, Ui.TEXT);
+        if (!sub.isEmpty()) {
+            TextView s = Ui.text(this, col, sub, 13, Ui.DIM);
+            s.setLineSpacing(dp(1.5f), 1f);
+            s.setPadding(0, dp(3), 0, 0);
+        }
+        if (!value.isEmpty()) {
+            TextView v = Ui.text(this, r, value, 14.5f, Ui.DIM);
+            v.setGravity(Gravity.END);
+            v.setMaxWidth(dp(190));
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-2, -2);
+            vlp.leftMargin = dp(12);
+            v.setLayoutParams(vlp);
+        }
+        if (click != null) {
+            TextView chev = Ui.text(this, r, "›", 19, Ui.FAINT);
+            chev.setPadding(dp(8), 0, 0, dp(2));
+        }
+        g.addView(r);
+        t.setTypeface(Ui.MEDIUM);
+    }
+
+    private TextView banner(int bg, int color, String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(14);
+        t.setTextColor(color);
+        t.setLineSpacing(dp(1.5f), 1f);
+        t.setPadding(dp(16), dp(12), dp(16), dp(12));
+        t.setBackground(Ui.round(this, bg, 18));
+        box.addView(t, Ui.top(dp(14)));
+        return t;
+    }
+
+    private TextView note(String s, int color) {
+        TextView t = text(s, 13.5f, color);
+        t.setLineSpacing(dp(1.5f), 1f);
+        t.setPadding(dp(4), dp(12), dp(4), 0);
+        return t;
+    }
+
+    private void header() {
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(Ui.link(this, "‹ Home", Ui.LINK, v -> finish()));
+        box.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        TextView t = text("iOS 27", 25, Ui.TEXT);
+        t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        t.setLetterSpacing(-0.01f);
+        t.setPadding(dp(4), dp(6), 0, 0);
+        TextView sub = text("Rooted mode, experimental: iOS runs on this phone's own kernel, not in an emulator.", 13.5f, Ui.DIM);
+        sub.setPadding(dp(4), dp(4), dp(4), 0);
+        sub.setLineSpacing(dp(1.5f), 1f);
+    }
+
+    private void actions(View... views) {
+        LinearLayout a = new LinearLayout(this);
+        a.setOrientation(LinearLayout.HORIZONTAL);
+        a.setGravity(Gravity.CENTER_VERTICAL);
+        for (View v : views) {
+            a.addView(v, new LinearLayout.LayoutParams(-2, -2));
+        }
+        box.addView(a, Ui.top(dp(18)));
+    }
+
+    // -- the pages
+
+    private void render(RootedJob.State s) {
+        String key = pageKey(s);
+        if (key.equals(shownKey)) {
+            progress(s);
+            return;
+        }
+        shownKey = key;
+        bar = null;
+        barText = null;
+        box.removeAllViews();
+        header();
+        String unsupported = RootedDevice.problem(RootedDevice.here());
+        if (unsupported != null) {
+            unsupportedPage(unsupported);
+        } else if (s.openLog != null) {
+            logPage(s);
+        } else if (warningsAgain || prefs.warningsRead() < versionCode) {
+            warningsPage();
+        } else if (s.status == null) {
+            rootPage(s);
+        } else {
+            statePage(s);
+        }
+        progress(s);
+    }
+
+    /** What decides the page; the byte counts do not (they only move the bar). */
+    private String pageKey(RootedJob.State s) {
+        return s.phase + "|" + (s.status != null ? System.identityHashCode(s.status) : 0) + "|"
+                + (s.grant != null ? s.grant.state.name() : "-") + "|" + s.message + "|" + s.failed + "|" + s.openLog + "|"
+                + (s.logs == null ? -1 : System.identityHashCode(s.logs)) + "|" + warningsAgain + "|" + prefs.warningsRead()
+                + "|" + (s.openLines == null ? -1 : s.openLines.size());
+    }
+
+    private void progress(RootedJob.State s) {
+        if (bar != null && s.total > 0) {
+            bar.setMax(1000);
+            bar.setProgress((int) (s.done * 1000 / s.total));
+            barText.setText(bytes(s.done) + " of " + bytes(s.total));
+        }
+    }
+
+    private void busyLine(RootedJob.State s) {
+        TextView t = text(s.message == null ? "Working…" : s.message, 14.5f, Ui.TEXT);
+        t.setPadding(dp(4), dp(18), dp(4), 0);
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setProgressTintList(ColorStateList.valueOf(Ui.LINK));
+        bar.setIndeterminate(s.total <= 0);
+        box.addView(bar, Ui.top(dp(10)));
+        barText = text("", 12.5f, Ui.FAINT);
+        barText.setPadding(dp(4), dp(6), 0, 0);
+    }
+
+    private void unsupportedPage(String why) {
+        banner(0xff1b1b1f, Ui.TEXT, "Not supported on this phone yet.");
+        note(why, Ui.DIM);
+        note("The rooted mode needs the runtime's profile of the phone: the clocks, the panel, the touch and the heat limits are "
+                + "different on every model. Nothing was changed on this phone.", Ui.DIM);
+    }
+
+    private static final String[][] WARNINGS = {
+        {"Experimental", "This has run on the Galaxy S25 Ultra only. It can crash, freeze, or end in a restart of the phone."},
+        {"Needs root", "Root is asked for when you continue, never before. Your root manager shows its own question."},
+        {"Android stops while iOS runs", "No calls, SMS, alarms or notifications from Android, emergency calls included. "
+                + "Android's apps are closed without saving."},
+        {"The way back", "Hold Volume Up and Volume Down together for 3 seconds. It works whatever iOS does. "
+                + "If Android cannot be brought back in place, the phone restarts."},
+        {"A dark screen at first", "From the switch until iOS draws its first picture the screen is dark: a minute or more, "
+                + "longer the first time (iOS makes its data then)."},
+        {"Heat", "The phone gets hot and slows itself down while iOS runs, and iOS may show its own cool-down screen. "
+                + "The start is refused on a battery under 30% off the charger, or a warm one."},
+        {"One phone", "Tested on the Galaxy S25 Ultra only. The Galaxy S24 Ultra has a profile in the runtime that nobody has run here."},
+    };
+
+    private void warningsPage() {
+        banner(0xff241b0b, Ui.ORANGE, "Read this first. iOS 27 here is not an app of Android's: it takes the phone over.");
+        LinearLayout g = group(14);
+        for (String[] w : WARNINGS) {
+            row(g, w[0], w[1], "", null);
+        }
+        TextView go = Ui.capsule(this, "I understand, continue", false, v -> {
+            prefs.setWarningsRead(versionCode);
+            warningsAgain = false;
+            shownKey = "";
+            render(RootedJob.state());
+            RootedJob.State s = RootedJob.state();
+            if (prefs.grantedBefore() && s.status == null && !s.busy()) {
+                RootedJob.check(this);
+            }
+        });
+        actions(go, Ui.link(this, "Not now", Ui.DIM, v -> finish()));
+    }
+
+    private void rootPage(RootedJob.State s) {
+        TextView t = text("Root access", 20, Ui.TEXT);
+        t.setTypeface(Ui.MEDIUM);
+        t.setPadding(dp(4), dp(22), 0, 0);
+        note("Your root manager asks now, once. The app runs one command as root (the id of the user) to see that it is allowed; "
+                + "after that it only runs its own script, pinned by its SHA-256, in /data/local/tmp/oneios.", Ui.DIM);
+        if (s.busy()) {
+            busyLine(s);
+            return;
+        }
+        if (s.message != null) {
+            note(s.message, s.failed ? Ui.RED : Ui.DIM);
+        }
+        actions(Ui.capsule(this, s.failed ? "Ask again" : "Allow root", false, v -> RootedJob.grant(this)),
+                Ui.link(this, "Read the warnings again", Ui.LINK, v -> {
+                    warningsAgain = true;
+                    render(RootedJob.state());
+                }));
+    }
+
+    private void statePage(RootedJob.State s) {
+        final RootedStatus st = s.status;
+        final boolean ready = st.ready && !st.sessionOpen;
+        // the device and the state, as the home screen draws them
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(dp(18), dp(18), dp(12), dp(18));
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xff19191c, 0xff111113});
+        d.setCornerRadius(dp(26));
+        d.setStroke(Math.max(1, dp(0.75f)), Ui.LINE);
+        hero.setBackground(d);
+        DeviceView dev = new DeviceView(this, DeviceView.ISLAND, TINT);
+        dev.show(null, st.image != null, st.sessionOpen);
+        hero.addView(dev, new LinearLayout.LayoutParams(dp(80), dp(164)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1f);
+        clp.leftMargin = dp(18);
+        hero.addView(col, clp);
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(this);
+        Ui.dot(this, dot, st.sessionOpen ? Ui.ORANGE : ready ? Ui.GREEN : Ui.FAINT);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dlp.rightMargin = dp(8);
+        line.addView(dot, dlp);
+        Ui.text(this, line, st.sessionOpen ? "A session is open" : ready ? "Ready to start" : "Not ready", 17, Ui.TEXT)
+                .setTypeface(Ui.MEDIUM);
+        col.addView(line);
+        TextView why = Ui.text(this, col, st.sessionOpen ? "iOS runs now, or a session did not return. Hold Volume Up and Volume Down "
+                + "for 3 seconds, or go back from here."
+                : ready ? "The image set and the runtime are staged, and the root script's own checks pass."
+                : (st.notReady == null ? "Not set up." : st.notReady), 13, Ui.DIM);
+        why.setLineSpacing(dp(1.5f), 1f);
+        why.setPadding(0, dp(8), dp(8), 0);
+        box.addView(hero, Ui.top(dp(16)));
+
+        if (s.busy()) {
+            busyLine(s);
+        } else {
+            if (s.message != null) {
+                TextView m = note(s.message, s.failed ? Ui.RED : Ui.DIM);
+                m.setPadding(dp(4), dp(12), dp(4), 0);
+            }
+            View primary = null;
+            if (st.sessionOpen) {
+                primary = Ui.capsule(this, "Back to Android", false, v -> askBack());
+            } else if (ready) {
+                primary = Ui.capsule(this, "Start iOS 27", false, v -> askStart());
+            }
+            RootedRuntime.Manifest bundled = RootedRuntime.bundled(this);
+            boolean offerRuntime = bundled != null && !st.sessionOpen
+                    && (st.runtime == null || !st.runtime.version.equals(bundled.version));
+            if (primary != null) {
+                actions(primary, Ui.link(this, "Check again", Ui.LINK, v -> RootedJob.check(this)));
+            } else {
+                actions(Ui.capsule(this, "Check again", true, v -> RootedJob.check(this)));
+            }
+            if (offerRuntime) {
+                TextView l = Ui.link(this, "Put the runtime " + bundled.version + " on the phone", Ui.LINK, v -> askRuntime(bundled));
+                l.setPadding(dp(4), dp(10), dp(8), dp(2));
+                box.addView(l, new LinearLayout.LayoutParams(-2, -2));
+            }
+        }
+
+        TextView h = text("On this phone", 13, Ui.DIM);
+        h.setTypeface(Ui.MEDIUM);
+        h.setPadding(dp(18), dp(26), dp(18), dp(10));
+        LinearLayout g = group(0);
+        RootedDevice.Phone ph = RootedDevice.here();
+        row(g, "Phone", "", ph.model + " (" + ph.soc + ")", null);
+        row(g, "Root", "", "Allowed", null);
+        row(g, "iOS image set", st.image == null ? "Built from Apple's own files, so it cannot come with this app. It goes to "
+                + RootedLauncher.STAGE + "/image." : "", st.image == null ? "Not staged"
+                : "iOS " + st.image.version + " (" + st.image.build + ")" + (st.image.bytes > 0 ? ", " + bytes(st.image.bytes) : ""), null);
+        row(g, "Runtime (xnuhost)", st.runtime == null && RootedRuntime.bundled(this) == null
+                ? "This build carries no runtime package; the folder " + RootedLauncher.STAGE + "/runtime is used as it is."
+                : "", st.runtime == null ? "Not staged" : st.runtime.version + (st.runtime.placeholder ? " (placeholder)" : ""), null);
+        row(g, "Session", "", st.sessionOpen ? "Open" + (st.sessionState == null ? "" : " (" + st.sessionState + ")") : "None", null);
+
+        lastSession(s, st);
+
+        TextView again = Ui.link(this, "Read the warnings again", Ui.LINK, v -> {
+            warningsAgain = true;
+            render(RootedJob.state());
+        });
+        box.addView(again, Ui.top(dp(20)));
+    }
+
+    /** How the last session ended and its logs: the second half of the page, once there has been one. */
+    private void lastSession(RootedJob.State s, RootedStatus st) {
+        if (st.lastReturn == null && (s.logs == null || s.logs.isEmpty())) {
+            return;
+        }
+        TextView h = text("The last session", 13, Ui.DIM);
+        h.setTypeface(Ui.MEDIUM);
+        h.setPadding(dp(18), dp(26), dp(18), dp(10));
+        LinearLayout g = group(0);
+        if (st.lastReturn != null) {
+            row(g, RootedLogs.returnWords(st.lastReturn),
+                    st.lastReturn.equals("failsafe") && st.lastReturnDetail != null ? st.lastReturnDetail : "",
+                    st.lastReturnAt > 0 ? when(st.lastReturnAt) : "", null);
+        }
+        String ending = "";
+        if (s.logs != null) {
+            for (RootedLogs.Entry e : s.logs) {
+                if (e.id.equals("session") || ending.isEmpty() && e.id.startsWith("xnuhost-")) {
+                    ending = RootedLogs.ending(e.lines);
+                    if (e.id.equals("session")) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (!ending.isEmpty()) {
+            row(g, ending, "", "", null);
+        }
+        if (s.logs != null) {
+            for (final RootedLogs.Entry e : s.logs) {
+                row(g, e.title(), "", bytes(e.size) + (e.mtimeSec > 0 ? "  ·  " + when(e.mtimeSec) : ""),
+                        v -> RootedJob.openLog(this, e.id));
+            }
+        } else {
+            row(g, "Session logs", "", "Read", v -> RootedJob.readLogs(this));
+        }
+    }
+
+    private void logPage(RootedJob.State s) {
+        TextView t = text(RootedLogs.title(s.openLog), 20, Ui.TEXT);
+        t.setTypeface(Ui.MEDIUM);
+        t.setPadding(dp(4), dp(20), 0, 0);
+        final List<String> lines = s.openLines == null ? new ArrayList<String>() : s.openLines;
+        final String all = String.join("\n", lines);
+        LinearLayout a = new LinearLayout(this);
+        a.setOrientation(LinearLayout.HORIZONTAL);
+        a.setPadding(-dp(14), dp(8), 0, dp(4));
+        a.addView(Ui.link(this, "Share as a file", Ui.LINK, v -> CrashReport.shareFile(this, RootedLogs.title(s.openLog), all)));
+        a.addView(Ui.link(this, "Close", Ui.LINK, v -> RootedJob.closeLog()));
+        box.addView(a);
+        if (s.busy()) {
+            busyLine(s);
+            return;
+        }
+        TextView body = text(all.isEmpty() ? "(empty)" : all, 11, 0xffcfcfcf);
+        body.setTypeface(Typeface.MONOSPACE);
+        body.setTextIsSelectable(true);
+        body.setPadding(dp(12), dp(10), dp(12), dp(10));
+        body.setBackground(Ui.round(this, 0xff111113, 12));
+        body.setLayoutParams(Ui.top(dp(8)));
+    }
+
+    // -- what asks first
+
+    private void askStart() {
+        new AlertDialog.Builder(this)
+                .setTitle("Start iOS 27?")
+                .setMessage("Android's framework stops now. Calls, SMS, alarms and notifications stop with it, emergency calls "
+                        + "included, and Android's apps close without saving.\n\n"
+                        + "The screen is dark for a minute or more. To come back, hold Volume Up and Volume Down together for "
+                        + "3 seconds; if Android cannot be brought back in place, the phone restarts.\n\n"
+                        + "Experimental. The phone gets hot. Tested on the Galaxy S25 Ultra only.")
+                .setPositiveButton("Start iOS 27", (d, w) -> RootedJob.startIos(this, versionCode))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void askBack() {
+        new AlertDialog.Builder(this)
+                .setTitle("Go back to Android?")
+                .setMessage("This asks the session script to return to Android now. If it cannot be done in place, the phone restarts.")
+                .setPositiveButton("Go back", (d, w) -> RootedJob.back(this))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void askRuntime(RootedRuntime.Manifest m) {
+        new AlertDialog.Builder(this)
+                .setTitle("Put the runtime " + m.version + " on the phone?")
+                .setMessage("It replaces only the runtime (xnuhost and its tools, " + bytes(m.bytes()) + ") in "
+                        + RootedLauncher.STAGE + "/runtime. The iOS image set and the data of iOS are not touched. "
+                        + "Root checks every file before anything is replaced.")
+                .setPositiveButton("Put it there", (d, w) -> RootedJob.stageRuntime(this))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // -- words
+
+    private static String bytes(long b) {
+        if (b < 1024) {
+            return b + " B";
+        }
+        double v = b / 1024.0;
+        String[] u = {"KB", "MB", "GB", "TB"};
+        int i = 0;
+        while (v >= 1000 && i < u.length - 1) {
+            v /= 1024;
+            i++;
+        }
+        return String.format(Locale.ROOT, v >= 100 ? "%.0f %s" : "%.1f %s", v, u[i]);
+    }
+
+    private static String when(long epochSec) {
+        return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(epochSec * 1000));
+    }
+}
