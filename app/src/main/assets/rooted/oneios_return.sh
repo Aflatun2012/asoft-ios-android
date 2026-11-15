@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Adapted for ASoftware iOS's rooted mode from OneOS (https://github.com/akshaynexus/OneOS, branch
 # s25-ultra, switcher/assets/oneios_return.sh), Copyright 2026 The OneOS Authors, Apache License 2.0
-# (https://www.apache.org/licenses/LICENSE-2.0). Changed: the boot screen (a OneOS feature) is left out, texts name this app's rooted mode. See ROOTED-MODE-CREDITS.md.
+# (https://www.apache.org/licenses/LICENSE-2.0). Changed: OneOS's boot screen is replaced by this app's own (RootedBootScreen), texts name this app's rooted mode. See ROOTED-MODE-CREDITS.md.
 #
 # Back to One UI from a OneiOS session (oneios_switch.sh).
 #
@@ -117,6 +117,7 @@ sync_bounded() {
     while [ $sn -lt 25 ] && [ -d "$P/$sb" ]; do sleep 0.2; sn=$((sn + 1)); done
 }
 do_reboot() { # <reason word>
+    bootscreen_end
     sync_bounded
     setprop sys.powerctl "reboot,$1"
     sleep 20
@@ -156,6 +157,17 @@ is_ours() { # <pid> <script and mode words>
     # stood still on this line with a black screen). cat ends on the error.
     case "$(cat "$P/$1/cmdline" 2>/dev/null | tr '\0' ' ')" in *"$2"*) return 0 ;; esac
     return 1
+}
+# The switch's boot screen (RootedBootScreen, a root process of its own), where it is still up: iOS never
+# drew, or ended before it did. It ends itself when a return begins or iOS draws; this is the second way,
+# the stop file and then its pid, only while that pid is still the boot screen. surfaceflinger drops a dead
+# client's layer. Nothing of the return waits for it.
+bootscreen_end() {
+    true 2>/dev/null > "$CTL/bootscreen.stop"
+    for bp in $(cat "$CTL/bootscreen.pid" 2>/dev/null); do
+        is_ours "$bp" RootedBootScreen && kill -9 "$bp" 2>/dev/null
+    done
+    return 0
 }
 # Ends one of oneios_switch.sh's helpers by its pid file.
 end_helper() { # <pid file> <mode word>
@@ -435,6 +447,7 @@ end_display() {
     return 0
 }
 end_display
+bootscreen_end
 
 # One UI's panel brightness from the switch's baseline: xnuhost is gone by here,
 # so nothing writes the node any more. Only a backlight node, only a number;

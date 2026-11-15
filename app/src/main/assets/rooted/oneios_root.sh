@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Adapted for ASoftware iOS's rooted mode from OneOS (https://github.com/akshaynexus/OneOS, branch
 # s25-ultra, app-android/app/src/full/assets/root/oneios_root.sh), Copyright 2026 The OneOS Authors, Apache License 2.0
-# (https://www.apache.org/licenses/LICENSE-2.0). Changed: the verbs remove, check, uncheck and checkfile and the boot screen files are left out, texts name this app's rooted mode. See ROOTED-MODE-CREDITS.md.
+# (https://www.apache.org/licenses/LICENSE-2.0). Changed: the verbs remove, check, uncheck and checkfile are left out, OneOS's boot screen files are replaced by one pointer file, texts name this app's rooted mode. See ROOTED-MODE-CREDITS.md.
 #
 # OneiOS root script: every change the app makes as root for the iOS 27
 # (OneiOS) system is one of the verbs below, and nothing else.
@@ -19,7 +19,8 @@
 #                               stdin: exactly <bytes> bytes of <path>
 #                               (mode 0644 or 0755)
 #   script <name> <bytes> <sha256>
-#                               stdin: oneios_switch.sh or oneios_return.sh
+#                               stdin: oneios_switch.sh or oneios_return.sh, or rooted_boot.path
+#                               (the path of the app's apk, one line, for the boot screen)
 #   finish runtime <files> <version> <sessionAbi> <xnuhost> <imageFormats> <placeholder>
 #   finish image <files> <format> <version> <build>
 #                               <files> received files (the manifest included)
@@ -243,6 +244,8 @@ do_script() {
     [ $# -eq 3 ] || usage "script <name> <bytes> <sha256>"
     case "$1" in
         oneios_switch.sh|oneios_return.sh) to="$STAGE/$1"; mode=0700 ;;
+        # the boot screen's one input: where the app's apk is (bin/ is read-only in the session's namespace, like the scripts)
+        rooted_boot.path) to="$STAGE/bin/$1"; mode=0644 ;;
         *) usage "script: '$1'" ;;
     esac
     is_dec "$2" && [ "$2" -ge 1 ] && [ "$2" -le $SCRIPT_MAX ] || usage "script: size '$2'"
@@ -252,6 +255,14 @@ do_script() {
     [ -d "${to%/*}" ] && mine "${to%/*}" || refuse "${to%/*} is missing or not root's"
     [ ! -L "$to" ] || refuse "$to is a link"
     take "$to" "$2" "$3" "$mode"
+    if [ "$1" = rooted_boot.path ]; then
+        # one line, a plain path of an apk of this app: the switch runs a class out of it as root
+        case "$(head -n 1 "$to" 2>/dev/null)" in
+            *..*|*[!A-Za-z0-9._/=~+-]*) rm -f "$to"; refuse "script: rooted_boot.path is not a plain path" ;;
+            /data/app/*/com.asoft.ios*/base.apk) ;;
+            *) rm -f "$to"; refuse "script: rooted_boot.path is not the path of this app's apk" ;;
+        esac
+    fi
     say "@@OK script $1"
 }
 

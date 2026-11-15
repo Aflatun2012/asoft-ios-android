@@ -267,8 +267,8 @@ public class RootedActivity extends Activity {
                 + "Android's apps are closed without saving."},
         {"The way back", "Hold Volume Up and Volume Down together for 3 seconds. It works whatever iOS does. "
                 + "If Android cannot be brought back in place, the phone restarts."},
-        {"A dark screen at first", "From the switch until iOS draws its first picture the screen is dark: a minute or more, "
-                + "longer the first time (iOS makes its data then)."},
+        {"A minute or more before iOS", "From the switch until iOS draws its first picture the display shows ASoftware's boot "
+                + "screen and how far the boot has got (it is dark if that cannot be drawn). Longer the first time: iOS makes its data then."},
         {"Heat", "The phone gets hot and slows itself down while iOS runs, and iOS may show its own cool-down screen. "
                 + "The start is refused on a battery under 30% off the charger, or a warm one."},
         {"One phone", "Tested on the Galaxy S25 Ultra only. The Galaxy S24 Ultra has a profile in the runtime that nobody has run here."},
@@ -473,8 +473,8 @@ public class RootedActivity extends Activity {
                 .setTitle("Start iOS 27?")
                 .setMessage("Android's framework stops now. Calls, SMS, alarms and notifications stop with it, emergency calls "
                         + "included, and Android's apps close without saving.\n\n"
-                        + "The screen is dark for a minute or more. To come back, hold Volume Up and Volume Down together for "
-                        + "3 seconds; if Android cannot be brought back in place, the phone restarts.\n\n"
+                        + "The display shows the boot screen for a minute or more (dark if it cannot be drawn). To come back, hold "
+                        + "Volume Up and Volume Down together for 3 seconds; if Android cannot be brought back in place, the phone restarts.\n\n"
                         + "Experimental. The phone gets hot. Tested on the Galaxy S25 Ultra only.")
                 .setPositiveButton("Start iOS 27", (d, w) -> RootedJob.startIos(this, versionCode))
                 .setNegativeButton("Cancel", null)

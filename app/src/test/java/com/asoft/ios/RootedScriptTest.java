@@ -441,6 +441,103 @@ public class RootedScriptTest {
         assertTrue(chunk.lines.get(0).contains("session ABI 1"));
     }
 
+    // -- the boot screen
+
+    @Test
+    public void theLogoIsAWebpWithAlphaAndSmall() throws IOException {
+        byte[] b = Files.readAllBytes(new File(assetsDir(), "bootlogo.webp").toPath());
+        assertEquals("RIFF", new String(b, 0, 4, StandardCharsets.US_ASCII));
+        assertEquals("WEBP", new String(b, 8, 4, StandardCharsets.US_ASCII));
+        assertEquals("VP8X", new String(b, 12, 4, StandardCharsets.US_ASCII));
+        assertTrue("alpha flag", (b[20] & 0x10) != 0);
+        assertTrue("size " + b.length, b.length > 1000 && b.length < 200_000);
+        assertEquals(600, 1 + ((b[24] & 0xff) | (b[25] & 0xff) << 8 | (b[26] & 0xff) << 16));
+    }
+
+    @Test
+    public void theRendererTheScriptStartsIsInTheApp() throws IOException {
+        String switchSh = new String(script("oneios_switch.sh"), StandardCharsets.UTF_8);
+        String cls = RootedBootScreen.class.getName();
+        assertEquals("com.asoft.ios.RootedBootScreen", cls);
+        assertTrue(switchSh.contains(cls));
+        assertTrue(switchSh.contains("app_process /system/bin") || switchSh.contains("\"$ap\" /system/bin"));
+        // the renderer reads its logo from this entry of the apk, which the build puts there
+        assertEquals("assets/rooted/bootlogo.webp", RootedBootScreen.LOGO);
+        assertTrue(new File(assetsDir(), "bootlogo.webp").isFile());
+    }
+
+    @Test
+    public void theRootScriptTakesTheApkPathOfThisAppAndNothingElse() throws Exception {
+        assumeTrue(root != null);
+        stage();
+        Path bin = root.resolve("data/local/tmp/oneios/bin");
+        Files.createDirectories(bin);
+        run("chmod 700 " + q(sh(bin)));
+        RootedRoot.Runner r = direct();
+        String good = "/data/app/~~Zx9-aB_cD==/com.asoft.ios.dev-qW3rT_yU==/base.apk\n";
+        RootedRoot.Result ok = stagePath(r, good);
+        assertTrue(String.valueOf(ok.problem()), ok.ok());
+        assertEquals(good, new String(Files.readAllBytes(bin.resolve("rooted_boot.path")), StandardCharsets.UTF_8));
+        for (String bad : new String[] {"/data/app/x/com.evil.app/base.apk\n", "/data/local/tmp/com.asoft.ios/base.apk\n",
+            "/data/app/../../tmp/com.asoft.ios/base.apk\n", "/data/app/a b/com.asoft.ios/base.apk\n", "/data/app/x/com.asoft.ios/base.apk;reboot\n",
+            "\n"}) {
+            RootedRoot.Result no = stagePath(r, bad);
+            assertFalse(bad, no.ok());
+            assertNotNull(no.reply.refused);
+            assertFalse("a refused path is not left in the stage: " + bad, Files.exists(bin.resolve("rooted_boot.path")));
+            // put the good one back for the next try
+            assertTrue(stagePath(r, good).ok());
+        }
+    }
+
+    /** A script body run from a file: a Windows command line mangles a script's quotes on the way to sh. */
+    private String runScript(String body) throws IOException {
+        Path f = root.resolve("run-" + System.nanoTime() + ".sh");
+        Files.write(f, body.getBytes(StandardCharsets.UTF_8));
+        return shellOut("sh " + q(sh(f)));
+    }
+
+    private static RootedRoot.Result stagePath(RootedRoot.Runner r, String content) {
+        final byte[] b = content.getBytes(StandardCharsets.UTF_8);
+        return r.run(RootedLauncher.Verb.SCRIPT, Arrays.asList("rooted_boot.path", Integer.toString(Math.max(1, b.length)), sha(b)),
+                out -> out.write(b), 60_000);
+    }
+
+    /** bootscreen_begin as the switch script has it, in a shell, with a stage that cannot start anything: every way out is a line and a 0. */
+    @Test
+    public void theSwitchStartsNoBootScreenFromAnythingButAnApkOfThisApp() throws Exception {
+        assumeTrue(root != null);
+        String text = new String(script("oneios_switch.sh"), StandardCharsets.UTF_8);
+        int from = text.indexOf("bootscreen_begin() {");
+        int to = text.indexOf("\n}\n", from) + 3;
+        assertTrue(from > 0 && to > from);
+        Path fn = root.resolve("bootscreen_begin.sh");
+        Files.write(fn, text.substring(from, to).getBytes(StandardCharsets.UTF_8));
+        Path stage = root.resolve("stage");
+        Files.createDirectories(stage.resolve("bin"));
+        Files.createDirectories(stage.resolve("control"));
+        String env = "STAGE=" + q(sh(stage)) + "; CTL=" + q(sh(stage.resolve("control"))) + "; BB=/nonexistent/busybox; "
+                + "root_only() { return 0; }; . " + q(sh(fn)) + "; bootscreen_begin; echo \"rc=$?\"";
+        // no pointer file
+        String none = runScript(env);
+        assertTrue(none, none.contains("is not staged or not root's"));
+        assertTrue(none, none.endsWith("rc=0"));
+        for (String[] c : new String[][] {
+            {"/data/app/x/com.evil.app/base.apk", "is not an apk of this app"},
+            {"/data/app/../etc/com.asoft.ios/base.apk", "is not a plain path"},
+            {"/data/app/x/com.asoft.ios/base.apk", "is not there"},   // the right shape, no such file on this machine
+        }) {
+            Files.write(stage.resolve("bin/rooted_boot.path"), (c[0] + "\n").getBytes(StandardCharsets.UTF_8));
+            String out = runScript(env);
+            assertTrue(out, out.contains(c[1]));
+            assertTrue(out, out.endsWith("rc=0"));
+        }
+        assertFalse("nothing was started or written for a refusal", Files.exists(stage.resolve("control/bootscreen.pid")));
+        // and where it is switched off
+        String off = runScript("ONEIOS_BOOTSCREEN=0; " + env);
+        assertTrue(off, off.contains("Boot screen: off"));
+    }
+
     // -- the launcher, through the shell
 
     @Test

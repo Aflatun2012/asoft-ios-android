@@ -17,9 +17,9 @@ notice saying where it comes from, under which licence, and what was changed.
 
 | Here (`app/src/main/assets/rooted/`) | Upstream path | Blob | What was changed |
 | --- | --- | --- | --- |
-| `oneios_root.sh` | `app-android/app/src/full/assets/root/oneios_root.sh` | 487ee0f96a | header rewritten; the verbs `remove`, `check`, `uncheck`, `checkfile` and the hardware-check code removed (nothing here deletes the stage); `script` takes only the two session scripts (the boot-screen files left out); the switch's log line names this mode |
-| `oneios_switch.sh` | `switcher/assets/oneios_switch.sh` | 650ea1bbff | header rewritten; the boot screen (`boot_status.sh`, its renderer, its icon, the `--bootui` feeder, `display_up`) left out, its hooks are no-ops; texts that named the other app reworded; comments that named its other scripts reworded |
-| `oneios_return.sh` | `switcher/assets/oneios_return.sh` | a107eeac2e | header rewritten (its sentence about the structure of `return_to_oneui.sh` removed, see 3); the boot-screen end-of-session code removed; one comment reworded |
+| `oneios_root.sh` | `app-android/app/src/full/assets/root/oneios_root.sh` | 487ee0f96a | header rewritten; the verbs `remove`, `check`, `uncheck`, `checkfile` and the hardware-check code removed (nothing here deletes the stage); `script` takes the two session scripts and one new pointer file, `rooted_boot.path` (OneOS's three boot-screen files are not taken); the switch's log line names this mode |
+| `oneios_switch.sh` | `switcher/assets/oneios_switch.sh` | 650ea1bbff | header rewritten; OneOS's boot screen (`boot_status.sh`, its renderer, its icon, the `--bootui` feeder, `display_up`) removed and replaced by `bootscreen_begin`, which starts this app's own `RootedBootScreen` (below); texts that named the other app reworded; comments that named its other scripts reworded |
+| `oneios_return.sh` | `switcher/assets/oneios_return.sh` | a107eeac2e | header rewritten (its sentence about the structure of `return_to_oneui.sh` removed, see 2); the boot-screen end-of-session code removed and replaced by `bootscreen_end` (ends this app's own boot screen); one comment reworded |
 
 The file names, `/data/local/tmp/oneios` and the verbs are kept as they are on purpose: they are OneiOS's stage layout, and
 the phone already has a stage made with them.
@@ -39,9 +39,21 @@ argument rules, the reading of the script's answers, the order of the staging ve
 | `RootDetect.java` (`su` files and root-manager apps, nothing run as root; the manager package list) | `core/root/src/main/kotlin/.../core/root/RootProbe.kt`, `Root.kt` (`RootRules.MANAGER_PACKAGES`) | 6c2f20e453, ec26258081 |
 | `RootedRuntime.java` (manifest rules, order of the staging verbs) | `core/model/src/main/kotlin/.../core/model/Oneios.kt` (`OneiosManifests`), `core/root/src/main/kotlin/.../core/root/OneiosImport.kt` (the order: begin, scripts, manifest, files, finish), `app/src/full/kotlin/.../session/OneiosJob.kt` (the order of root calls for a switch: scripts, then `switch <versionCode> 1`) | ed1002e1a5, e9426cd505, f0ff6c6146 |
 | `RootedDevice.java` (which phones) | the same three ids as the gate in `oneios_switch.sh` and `OneiosSystem.PROFILE_IDS` in `Oneios.kt` | |
-| `RootedLogs.java` (`ending`) | the stage markers and the `why_ended` rule of `oneios_switch.sh` (`log_scan`) | 650ea1bbff |
+| `RootedLogs.java` (`ending`), `RootedBootStage.java` | the stage markers and the `why_ended` rule of `oneios_switch.sh` (`log_scan`), as Java | 650ea1bbff |
+| `RootedBootScreen.java` (the boot screen, below) | `switcher/patches/OneOSBootStatus.java`, read for the technique only; and OneiOS's `runtime/display/java/OneiOSDisplay.java` (blob 819c66a083, MIT per its SPDX header) | 3afeaf8d12 |
 
-Not taken from OneOS: its UI (screens, layouts, strings, colours, icons), its onboarding, its boot screen, the Android
+`RootedBootScreen` is this app's own boot screen (the ASoftware logo on black, how far iOS's boot has got, the way back), run as
+root by the switch script with `app_process` and the app's APK as its class path, in the place of OneOS's boot screen
+(`OneOSBootStatus.dex`, `boot_status.sh`, its icon: not taken). Its technique is the one both references use and nothing else
+was copied: a `SurfaceControl` layer made by reflection (`Builder.setBLASTLayer`), buffers from a `BLASTBufferQueue`, drawn with
+`lockCanvas`, placed under the display helper's layer (`z` 2,000,000,000 against `Integer.MAX_VALUE - 1`) and the display's
+size read from `DisplayManagerGlobal` or, once the helper has set the projection, from the active physical mode. The
+two references were written for the same phone and their techniques were run there; this class was not.
+
+`app/src/main/assets/rooted/bootlogo.webp` is the ASoftware logo (600x600, 39,420 bytes, white writing with alpha), fetched
+on 2026-11-16 from https://asoftware.com.tr/assets/v3/img/logo.webp at the owner's request. It is the owner's own.
+
+Not taken from OneOS: its UI (screens, layouts, strings, colours, icons), its onboarding, its boot screen files and icon, the Android
 guest systems and everything that stages or switches them, the hardware checks screen, the logs screen's code, the
 download of the runtime from GitHub releases, the image import (`.tar.zst` reading), its tests. Ideas that were only
 read (the `ONEIOS_TEST_ROOT` fake-root approach of its script tests) are in `RootedScriptTest`, which is new code.
@@ -107,7 +119,7 @@ OneiOS: https://github.com/akshaynexus/OneiOS, clone `D:\asoft-android\oneios-sr
 `4c2b05f43539e54dee120356e0d067d6e135eb47` (on `c2d281a69b`, upstream main at the time; the branch carries local, unpushed
 S25 work). The runtime package used for testing is `oneios-runtime-0.1.30-s25` (17 files, 16,280,290 bytes) built from it.
 
-Taken from OneiOS: **no source file**. What this app relies on from it:
+Taken from OneiOS: **no source file** (its display helper was read for a technique, see 1). What this app relies on from it:
 
 - the runtime package, as an input of the build (`-PoneiosRuntime=<folder>`), never in git; it ends up in the APK's
   `assets/rooted-runtime/` only in a build made with that option;
@@ -118,6 +130,9 @@ What OneiOS's repository says about its licence:
 
 - There is no `LICENSE`, `COPYING` or `NOTICE` file at its top level (top level: `CLAUDE.md README.md docs drivers
   external kernel oneos profiles runtime scripts tools userland`). The README and `CLAUDE.md` say nothing about a licence.
+- Its source files carry their own SPDX headers: 190 files outside `external/` and the XNU tree, of which in `runtime/`,
+  `tools/`, `scripts/` and `oneos/` 117 say `SPDX-License-Identifier: MIT` and 10 `BSD-2-Clause-Patent`
+  (`runtime/display/java/OneiOSDisplay.java` is MIT). So the files are licensed, one by one, even where the repository has no licence file.
 - `docs/plan.md` section 7 says: UniXNU is BSD-2-Clause-Patent, DroidVM GPL-3.0, OneOS Apache-2.0 "with OneLineage-derived
   scripts under WeWaffles' terms", "this repository MIT".
 - `docs/releases.md` lists `NOTICE` and `LICENSE` among the files of a release ("licences; with a kernel, the APSL

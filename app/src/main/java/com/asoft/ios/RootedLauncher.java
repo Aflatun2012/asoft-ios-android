@@ -25,6 +25,10 @@ final class RootedLauncher {
     /** The session scripts root stages beside the runtime and the image set (assets/rooted). */
     static final List<String> SESSION_SCRIPTS = Arrays.asList("oneios_switch.sh", "oneios_return.sh");
 
+    /** The boot screen's one input, staged with them: one line, the path of this app's apk (RootedBootScreen runs out of it). */
+    static final String BOOT_PATH = "rooted_boot.path";
+    static final List<String> SESSION_FILES = Arrays.asList("oneios_switch.sh", "oneios_return.sh", BOOT_PATH);
+
     enum Stdin { NONE, SCRIPT, DATA }
 
     enum Verb {
@@ -149,7 +153,7 @@ final class RootedLauncher {
                 break;
             case SCRIPT:
                 need(verb, args, 3, p);
-                if (args.size() > 0 && !SESSION_SCRIPTS.contains(args.get(0))) {
+                if (args.size() > 0 && !SESSION_FILES.contains(args.get(0))) {
                     p.add("script: '" + cut(args.get(0)) + "' is not a session script");
                 }
                 arg(verb, args, 1, DEC, "a size", p);

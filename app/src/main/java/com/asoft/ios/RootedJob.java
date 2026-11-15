@@ -292,8 +292,14 @@ final class RootedJob {
                 must(root, RootedLauncher.Verb.SCRIPT, Arrays.asList(name, Integer.toString(b.length), RootedRoot.sha256(b)),
                         out -> out.write(data), 120_000);
             }
+            // The boot screen's input: where this APK is. Optional: a refusal only means a dark display meanwhile.
+            final byte[] path = (app.getPackageCodePath() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            RootedRoot.Result bp = root.run(RootedLauncher.Verb.SCRIPT,
+                    Arrays.asList(RootedLauncher.BOOT_PATH, Integer.toString(path.length), RootedRoot.sha256(path)),
+                    out -> out.write(path), 120_000);
             must(root, RootedLauncher.Verb.SWITCH, Arrays.asList(Integer.toString(versionCode), "1"), null, 180_000);
-            return "Switching to iOS 27. The screen goes dark; it stays dark for a minute or more.";
+            return "Switching to iOS 27. The boot screen comes up, then iOS: a minute or more."
+                    + (bp.ok() ? "" : " (No boot screen: " + bp.problem() + ".)");
         });
     }
 

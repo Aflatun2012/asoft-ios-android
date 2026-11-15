@@ -1,0 +1,131 @@
+package com.asoft.ios;
+
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * How far iOS's boot has got, read from xnuhost's log, for the boot screen's line (RootedBootScreen) and its tests:
+ * the nine markers of the session log (xnuhost loads the kernel, enters it, the kernel starts, the root volume
+ * mounts, a new Data volume is made, launchd is loaded and runs, backboardd and SpringBoard start) and the tenth, the
+ * guest's first frame, and how xnuhost ended when it did. The same rules as the switch script's `log_scan` (the
+ * stage only ever goes up; a new "session ABI" line begins a boot again). Pure (RootedBootStageTest).
+ */
+final class RootedBootStage {
+    private RootedBootStage() {}
+
+    static final int LAST = 10;
+
+    static final class Scan {
+        /** 0 = nothing yet, else 1 to [LAST]. */
+        int stage;
+        /** A boot began in the lines (xnuhost started the guest again in place). */
+        boolean newBoot;
+        /** The kernel panic's text, the reason xnuhost gave for stopping, its exit code and its last error line; "" = none. */
+        String panic = "", why = "", code = "", error = "";
+
+        /** "Kernel panic: ...", "iOS stopped: ..." and the like; "" while nothing ended. */
+        String ending() {
+            if (!panic.isEmpty()) {
+                return "Kernel panic: " + panic;
+            }
+            if (!why.isEmpty()) {
+                return "iOS stopped: " + why + (code.isEmpty() ? "" : " (xnuhost exit " + code + ")");
+            }
+            if (!code.isEmpty()) {
+                return "xnuhost ended with exit " + code + (error.isEmpty() ? "" : ": " + error);
+            }
+            return "";
+        }
+    }
+
+    private static final Pattern STAMP = Pattern.compile("^\\[ *[0-9]+\\.[0-9]{3}\\] ");
+    private static final Pattern PANIC = Pattern.compile("^panic\\(cpu [0-9]+ caller 0x[0-9a-f]+\\): (.*)$");
+    private static final Pattern WHY_TAIL = Pattern.compile(" \\(reason [0-9]+, code [0-9]+\\)$");
+
+    /** @lines new lines of the log; @stage the stage so far. */
+    static Scan scan(List<String> lines, int stage) {
+        Scan s = new Scan();
+        s.stage = stage;
+        for (String raw : lines) {
+            String line = STAMP.matcher(raw).replaceFirst("");
+            if (line.startsWith("guest ")) {
+                String t = line.substring(6).replaceFirst("^ +", "");
+                if (t.startsWith("Darwin Kernel Version")) {
+                    up(s, 3);
+                } else if (t.startsWith("BSD root: ")) {
+                    up(s, 4);
+                } else if (t.startsWith("OneiOS Data: first start") || t.startsWith("OneiOS Data: unpacking the seed")) {
+                    up(s, 5);
+                } else if (t.startsWith("load_init_program: attempting to load")) {
+                    up(s, 6);
+                } else if (t.startsWith("com.apple.xpc.launchd|")) {
+                    up(s, 7);
+                } else {
+                    Matcher m = PANIC.matcher(t);
+                    if (s.panic.isEmpty() && m.matches()) {
+                        s.panic = m.group(1);
+                    }
+                }
+                if (t.contains("backboardd[")) {
+                    up(s, 8);
+                }
+                if (t.contains("SpringBoard[") || t.contains("crashed: SpringBoard.")) {
+                    up(s, 9);
+                }
+            } else if (line.startsWith("xnuhost I ")) {
+                String t = line.substring(10);
+                if (t.startsWith("xnuhost: session ABI ")) {
+                    s.stage = 1;
+                    s.newBoot = true;
+                    s.panic = s.why = s.code = s.error = "";
+                } else if (t.startsWith("cpu0: entering the kernel at ")) {
+                    up(s, 2);
+                } else if (t.startsWith("guest ready: first frame")) {
+                    up(s, 10);
+                } else if (t.startsWith("stopping: ")) {
+                    s.why = WHY_TAIL.matcher(t.substring(10)).replaceFirst("");
+                } else if (t.matches("^exit [0-9]+$")) {
+                    s.code = t.substring(5);
+                }
+            } else if (line.startsWith("xnuhost E ")) {
+                s.error = line.substring(10);
+            }
+        }
+        return s;
+    }
+
+    private static void up(Scan s, int n) {
+        if (n > s.stage) {
+            s.stage = n;
+        }
+    }
+
+    /** The words for a stage. */
+    static String text(int stage) {
+        switch (stage) {
+            case 1:
+                return "xnuhost is loading the kernel";
+            case 2:
+                return "Entering the kernel";
+            case 3:
+                return "Kernel started";
+            case 4:
+                return "Root volume mounted";
+            case 5:
+                return "Making iOS's data: the first start takes a few minutes";
+            case 6:
+                return "Loading launchd";
+            case 7:
+                return "launchd is running";
+            case 8:
+                return "backboardd started";
+            case 9:
+                return "SpringBoard started";
+            case 10:
+                return "iOS is up: waiting for its first frame";
+            default:
+                return "Stopping Android's framework";
+        }
+    }
+}

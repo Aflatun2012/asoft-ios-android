@@ -71,6 +71,10 @@ public class RootedLauncherTest {
         // the boot screen's files belonged to another app: not taken here
         assertFalse(problems(RootedLauncher.Verb.SCRIPT, "boot_status.sh", "2000", SHA).isEmpty());
         assertFalse(problems(RootedLauncher.Verb.SCRIPT, "oneios_root.sh", "2000", SHA).isEmpty());
+        // the app's own boot screen has one input: where its apk is
+        assertTrue(problems(RootedLauncher.Verb.SCRIPT, "rooted_boot.path", "80", SHA).isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SCRIPT, "rooted_boot.dex", "80", SHA).isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SCRIPT, "../rooted_boot.path", "80", SHA).isEmpty());
     }
 
     @Test

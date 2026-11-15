@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Adapted for ASoftware iOS's rooted mode from OneOS (https://github.com/akshaynexus/OneOS, branch
 # s25-ultra, switcher/assets/oneios_switch.sh), Copyright 2026 The OneOS Authors, Apache License 2.0
-# (https://www.apache.org/licenses/LICENSE-2.0). Changed: the boot screen (a OneOS feature) is left out, texts name this app's rooted mode. See ROOTED-MODE-CREDITS.md.
+# (https://www.apache.org/licenses/LICENSE-2.0). Changed: OneOS's boot screen is replaced by this app's own (RootedBootScreen), texts name this app's rooted mode. See ROOTED-MODE-CREDITS.md.
 #
 # The OneiOS session: One UI's framework stops and xnuhost (XNU as a process,
 # from the OneiOS runtime package) starts with the staged iOS image set. The
@@ -29,8 +29,11 @@
 # and, with USB debugging on, the USB watcher's repairs (sys.usb.config, adbd
 # and the gadget's UDC, each only back to One UI's own value).
 #
-# The screen stays dark from the stop of One UI's framework until the guest
-# draws its first frame; this script shows nothing of its own meanwhile.
+# From the stop of One UI's framework until the guest draws its first frame the
+# display shows the app's boot screen (RootedBootScreen, a class of the app's
+# APK run as root by app_process: the ASoftware logo, how far iOS's boot has got
+# and the way back). It is optional: where it cannot be started the display is
+# dark meanwhile, and the switch and the way back are the same.
 #
 # The ways back to One UI, none of which needs anything from the guest:
 #   1  Volume Up + Volume Down held 3 s: one reader per key device (--keys) and
@@ -159,15 +162,34 @@ end_display() {
     done
     return 0
 }
-# --- NO BOOT SCREEN ---------------------------------------------------------
-# These stay as no-ops so the steps below read as they did where a boot screen
-# was drawn: from the stop of One UI's framework until the guest's first frame
-# the display is dark.
-BOOTUI="$CTL/bootui"
-bootui() { return 0; }
-plain() { printf '%s' "$1" | LC_ALL=C tr -c ' -~' ' ' | cut -c1-"${2:-200}"; }
-screen() { return 0; }
-bootui_begin() { echo "Boot screen: none (the screen stays dark until iOS draws its first frame)"; return 0; }
+# --- THE BOOT SCREEN --------------------------------------------------------
+# Started before One UI's windows go, so that it is up when they do. It is a root
+# process of its own (CLASSPATH=<the app's apk> app_process /system/bin
+# com.asoft.ios.RootedBootScreen), which reads xnuhost's log and control/ by itself,
+# leaves when the display helper's layer (above it) shows iOS, and is ended by the
+# return (oneios_return.sh). The apk's path is the app's to give (bin/rooted_boot.path,
+# staged with the session scripts); it is used only where it names an apk of this app.
+# Nothing here may stop the switch: every failure is a line and a return 0.
+bootscreen_begin() {
+    [ "${ONEIOS_BOOTSCREEN:-1}" != 0 ] || { echo "Boot screen: off (ONEIOS_BOOTSCREEN=0)"; return 0; }
+    bf="$STAGE/bin/rooted_boot.path"
+    { [ -f "$bf" ] && root_only "$bf"; } || { echo "Boot screen: $bf is not staged or not root's; the display stays dark until iOS draws"; return 0; }
+    apk=$(head -n 1 "$bf" 2>/dev/null | tr -d '\r')
+    case "$apk" in
+        *..*|*[!A-Za-z0-9._/=~+-]*) echo "Boot screen: '$apk' is not a plain path; the display stays dark until iOS draws"; return 0 ;;
+        /data/app/*/com.asoft.ios*/base.apk) ;;
+        *) echo "Boot screen: '$apk' is not an apk of this app; the display stays dark until iOS draws"; return 0 ;;
+    esac
+    { [ -f "$apk" ] && [ ! -L "$apk" ]; } || { echo "Boot screen: $apk is not there; the display stays dark until iOS draws"; return 0; }
+    ap=$(command -v app_process 2>/dev/null)
+    [ -n "$ap" ] || { echo "Boot screen: no app_process; the display stays dark until iOS draws"; return 0; }
+    rm -f "$CTL/bootscreen.stop"
+    CLASSPATH="$apk" "$BB" setsid "$ap" /system/bin com.asoft.ios.RootedBootScreen "$apk" "$STAGE" "${ONEIOS_BOOTSCREEN_MAX:-1800}" \
+        </dev/null >>"$CTL/bootscreen.log" 2>&1 &
+    echo $! > "$CTL/bootscreen.pid"
+    echo "Boot screen: started (pid $!, log $CTL/bootscreen.log)"
+    return 0
+}
 # xnuhost's log from byte $1 on (1 MiB at most): how far the boot got ($2 is the
 # stage so far) and what ended it. The stage markers are the nine of the rooted
 # mode's session log (RootedLogs; OneiOS's oneos/interface.md section 8), with
@@ -801,10 +823,6 @@ case "$MODE" in
         SCREEN=""
         go() {
             echo "$(date '+%F %T') watcher: $*; returning to One UI"
-            # The boot screen, while it is still up, says so (and why, in
-            # $SCREEN) until the return ends it.
-            screen title 'Returning to One UI'
-            [ -z "$SCREEN" ] || screen status "$SCREEN"
             # The guest's picture goes first: nothing of the return waits for it.
             end_display
             # Not exec: a return script that cannot be run (gone, damaged) or
@@ -1074,7 +1092,7 @@ end_for_return() { # <step>: the switch ends; the return (already under way, or 
 return_asked && end_for_return "One UI's framework was stopped"
 
 echo "=== [3/5] $(date +%T) Stopping the One UI framework ==="
-bootui_begin
+bootscreen_begin
 # The watchdog device(s) One UI's system_server keeps open, before it stops
 # (recorded for the feeder).
 for p in $(pidof system_server); do
@@ -1125,7 +1143,6 @@ echo "One UI's zygote: $(getprop init.svc.zygote); system_server: $(pidof system
 return_asked && end_for_return "xnuhost was started"
 
 echo "=== [4/5] $(date +%T) Starting xnuhost ==="
-screen status "Starting xnuhost"
 # A new mount namespace made from init's; --inner binds the stage over /data
 # there and execs xnuhost, so the pid it writes is xnuhost's own.
 "$BB" setsid "$BB" unshare -m /system/bin/sh "$SELF" --inner </dev/null >>"$SESSION/xnuhost.log" 2>&1 &
@@ -1144,7 +1161,6 @@ XP=$(cat "$SESSION/xnuhost.pid" 2>/dev/null)
 XNS=$(readlink "/proc/$XP/ns/mnt" 2>/dev/null)
 if [ -z "$XP" ] || [ -z "$XNS" ] || [ "$XNS" = "$INIT_NS" ]; then
     echo "!!! xnuhost did not start after $((n / 5)) s (pid '${XP}', namespace '${XNS}'); the last lines of $SESSION/xnuhost.log: $(tail -n 6 "$SESSION/xnuhost.log" | tr '\n' '|')"
-    screen status "xnuhost did not start: $(grep . "$SESSION/xnuhost.log" 2>/dev/null | tail -n 1)"
     echo failed > "$CTL/state"
     # One UI's framework is down: never left so. The return, from here (the
     # watcher returns too on this state, or may have ended already; the return
