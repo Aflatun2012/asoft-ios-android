@@ -160,14 +160,15 @@ public class SetupService extends Service {
         c.startService(new Intent(c, SetupService.class).setAction("pause"));
     }
 
+    /** Cancel of whatever the service ran last (State.target): for the running service, which knows its own target. */
     static void cancel(Context c) {
         c.startService(new Intent(c, SetupService.class).setAction("cancel"));
     }
 
     /**
-     * Cancel of @target's setup. The service's state says which target ran last, and a fresh process says "ios16": a
-     * Cancel of a stopped run (nothing in the service) names its target, so that it deletes that setup's work and not
-     * another's.
+     * Cancel of @target's setup ("ios16", "a26" or "hosted27"). The service's state says which target ran last, and a
+     * fresh process says "ios16": a Cancel of a stopped run (nothing in the service) names its target, so that it
+     * deletes that setup's work and not another's (SetupCancel).
      */
     static void cancel(Context c, String target) {
         c.startService(new Intent(c, SetupService.class).setAction("cancel").putExtra("what", target));
@@ -251,8 +252,7 @@ public class SetupService extends Service {
                 pause = false;
                 if (worker == null) {
                     // (a Cancel that names its target, cancel(c, target), is for that setup, whatever the service ran last)
-                    String named = intent == null ? null : intent.getStringExtra("what");
-                    String target = named != null ? named : state.target;
+                    String target = SetupCancel.target(intent == null ? null : intent.getStringExtra("what"), state.target);
                     new Thread(() -> {
                         cancelWork(this, target);
                         state.step = "";
@@ -661,22 +661,33 @@ public class SetupService extends Service {
     }
 
     /**
+     * What a Cancel deletes for @target's setup: iOS 27's own (PhoneSetupHosted.cancel), else SetupCancel.work: iOS 16's
+     * work folder, or iOS 26 / watchOS' through cancelA26. A target that is none of the three deletes nothing.
+     */
+    private static void cancelWork(Context c, String target) {
+        if (HOSTED27.equals(target)) {
+            PhoneSetupHosted.cancel(c);
+            return;
+        }
+        File ios16 = PhoneSetup.work(c);
+        File a26 = PhoneSetup26.work(c);
+        File w = SetupCancel.work(target, ios16, a26);
+        if (w == null) {
+            return;
+        }
+        if (w == a26) {
+            cancelA26(c);
+        } else {
+            Installer.deleteTree(w);
+        }
+    }
+
+    /**
      * The download of @target reports under the step that runs (iOS 26 / watchOS and the hosted setup have a download
      * inside their own steps); iOS 16's is its one "ipsw" step.
      */
     static boolean keepsStep(String target) {
         return "a26".equals(target) || HOSTED27.equals(target);
-    }
-
-    /** What a Cancel deletes for @target's setup (iOS 16: its work folder; iOS 26 / watchOS: cancelA26; iOS 27: PhoneSetupHosted.cancel). */
-    private static void cancelWork(Context c, String target) {
-        if (HOSTED27.equals(target)) {
-            PhoneSetupHosted.cancel(c);
-        } else if ("a26".equals(target)) {
-            cancelA26(c);
-        } else {
-            Installer.deleteTree(PhoneSetup.work(c));
-        }
     }
 
     /**
