@@ -14,3 +14,10 @@ target_link_libraries(gpucheck dl)
 # segments and IM4P payloads, and hole punching behind a decrypt
 add_library(unpack SHARED unpack.c lzfse/lzfse_decode.c lzfse/lzfse_decode_base.c lzfse/lzfse_fse.c lzfse/lzvn_decode_base.c)
 target_compile_options(unpack PRIVATE -O3 -Wall -Wno-unused-variable -Wno-unused-function)
+
+# iOS 27's screen (HostedScreen.java, the hosted XNU mode): xnuhost's display.sock on a Surface, with the ring of
+# own AHardwareBuffers (xhscreen.c). xhd.c / xhd.h are OneiOS's runtime/display/src as they are (SPDX: MIT);
+# xhscreen.c is adapted from the same folder's jni.c. Looks up the newer ASurfaceControl calls at run time.
+add_library(xhscreen SHARED xhscreen.c xhd.c)
+target_compile_options(xhscreen PRIVATE -O2 -Wall -Wextra)
+target_link_libraries(xhscreen android nativewindow log)

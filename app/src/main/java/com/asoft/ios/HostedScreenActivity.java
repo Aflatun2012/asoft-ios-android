@@ -1,0 +1,238 @@
+package com.asoft.ios;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import android.widget.TextView;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.IOException;
+
+/**
+ * iOS 27's screen (the hosted XNU mode): a full-screen view of xnuhost's frames that sends the touches and the volume
+ * keys back, over the session's sockets (HostedScreenView). Only a viewer: the guest belongs to HostedService, so
+ * closing this and opening it again (or the system recreating it) reconnects, and a start is never made from here.
+ *
+ * iOS powers its display off by itself (the lock screen's idle sleep): xnuhost writes session/display-power ("1" / "0")
+ * from the guest kernel's power line. While it is 0 a cover lies over the screen; a tap on it presses Home, which wakes
+ * iOS's display (the side key does not: iOS takes the buttons device as a keyboard, and its lock button path never sees
+ * the Power usage). Until the guest's first frame (session/ready) the cover says it is starting.
+ */
+public class HostedScreenActivity extends Activity {
+    private static final String TAG = "hosted";
+    private static final long POLL_MS = 300, HOME_HOLD_MS = 100, GONE_MS = 4000;
+    private static final String COVER_OFF_TEXT = "iOS's screen is off\n\ntap to wake";
+    private static final String COVER_STARTING_TEXT = "starting iOS 27\n\nthe first picture comes after about a minute";
+    private static final int COVER_NONE = 0, COVER_STARTING = 1, COVER_OFF = 2;
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private HostedScreenView screenView;
+    private TextView cover;
+    private int coverState = COVER_NONE;
+    private File session;
+    /** Uptime (ms) when the guest was first seen gone; 0 while it runs. */
+    private long goneSince;
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            if (screenView == null) {
+                return;
+            }
+            pollCover();
+            pollGuest();
+            ui.postDelayed(this, POLL_MS);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // A start while the phone sleeps wakes the screen: a top app behind a dark screen is frozen (its child
+        // processes stop in do_freezer_trap), and the guest is the app's own child.
+        setTurnScreenOn(true);
+        setShowWhenLocked(true);
+        if (!HostedService.running()) {
+            // a restore from Recents after the guest ended: nothing to show, and nothing to start from here
+            Toast.makeText(this, "iOS 27 is not running", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        session = HostedRun.session(HostedRun.root(this));
+        screenView = new HostedScreenView(this, session);
+        cover = makeCover();
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(screenView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.addView(cover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(frame);
+        applySystemBars();
+        pollCover();
+        ui.post(poll);
+        Log.i(TAG, "screen: showing " + session.getPath());
+    }
+
+    // Black, so the panel shows nothing while there is no picture; it takes every touch (none reaches the guest).
+    private TextView makeCover() {
+        TextView c = new TextView(this);
+        c.setBackgroundColor(Color.BLACK);
+        c.setTextColor(Color.rgb(110, 110, 110));
+        c.setTextSize(16);
+        c.setGravity(Gravity.CENTER);
+        c.setText(COVER_STARTING_TEXT);
+        c.setVisibility(View.GONE);
+        c.setClickable(true);                 // it swallows the touches while it is up, whatever it says
+        c.setOnClickListener(v -> {
+            if (coverState == COVER_OFF) {
+                wakeGuest();
+            }
+        });
+        return c;
+    }
+
+    private void pollCover() {
+        if (cover == null) {
+            return;
+        }
+        // a missing display-power file is "on": xnuhost writes it only at the guest's first change and removes it at its start
+        boolean ready = new File(session, "ready").exists();
+        boolean off = "0".equals(readSmall(new File(session, "display-power")));
+        int want = !ready ? COVER_STARTING : off ? COVER_OFF : COVER_NONE;
+        if (want == coverState) {
+            return;
+        }
+        coverState = want;
+        cover.setText(want == COVER_OFF ? COVER_OFF_TEXT : COVER_STARTING_TEXT);
+        cover.setVisibility(want == COVER_NONE ? View.GONE : View.VISIBLE);
+        Log.i(TAG, "screen: cover " + (want == COVER_NONE ? "hidden" : want == COVER_OFF ? "shown: iOS's display is off" : "shown: starting"));
+    }
+
+    /** The guest ended (the stop from the notification, a crash): this screen has nothing left to show. */
+    private void pollGuest() {
+        long now = SystemClock.uptimeMillis();
+        if (HostedService.running()) {
+            goneSince = 0;
+        } else if (goneSince == 0) {
+            goneSince = now;
+        } else if (now - goneSince > GONE_MS) {
+            Log.i(TAG, "screen: the guest ended, closing");
+            finish();
+        }
+    }
+
+    private void wakeGuest() {
+        final HostedScreenView v = screenView;
+        if (v == null) {
+            return;
+        }
+        v.sendKey(HostedInputLink.KEY_HOMEPAGE, true);
+        ui.postDelayed(() -> v.sendKey(HostedInputLink.KEY_HOMEPAGE, false), HOME_HOLD_MS);
+        cover.setText("waking iOS…");
+        Log.i(TAG, "screen: cover tapped: Home sent");
+    }
+
+    // The bars hidden (transient by swipe) and the content reaching the panel's edges, cutout included.
+    @SuppressWarnings("deprecation")
+    private void applySystemBars() {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(lp);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c == null) {
+                return;
+            }
+            c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && screenView != null) {
+            applySystemBars();
+        }
+    }
+
+    // the side keys go to the guest while its screen is shown; every other key is left alone
+    private static int guestKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_VOLUME_UP ? HostedInputLink.KEY_VOLUMEUP
+                : keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ? HostedInputLink.KEY_VOLUMEDOWN : 0;
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        int code = guestKey(keyCode);
+        if (screenView != null && code != 0) {
+            if (event.getRepeatCount() == 0) {
+                screenView.sendKey(code, true);
+            }
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        int code = guestKey(keyCode);
+        if (screenView != null && code != 0) {
+            screenView.sendKey(code, false);
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
+    // Android's back (the side-edge gesture) would finish the activity and leave the guest without a screen: it is
+    // dropped (the edges' middle bands go to the guest, HostedScreenView). The way out is Home; the guest ends from
+    // the notification's button or the panel's Stop.
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (screenView != null) {
+            Log.i(TAG, "back ignored while the screen is shown");
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        ui.removeCallbacks(poll);
+        if (screenView != null) {
+            screenView.release();
+            screenView = null;
+        }
+        super.onDestroy();
+    }
+
+    private static String readSmall(File f) {
+        try (BufferedReader r = new BufferedReader(new FileReader(f))) {
+            String s = r.readLine();
+            return s == null ? "" : s;
+        } catch (IOException e) {
+            return "";
+        }
+    }
+}

@@ -1,0 +1,331 @@
+package com.asoft.ios;
+
+import android.content.Context;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * The hosted XNU mode's run (iOS 27 without root): where its files are, xnuhost's command line and environment, how a
+ * running xnuhost is told from other processes (its pid file plus its own command line) and how it is stopped.
+ * No Android in the logic, so the JVM tests run it (HostedRunTest); the phone's side (/proc, signals) sits behind
+ * Proc.
+ *
+ * Files, under files/hosted27: image/ (the set, HostedImage), run/data (the Data store, one xnuhost at a time: it holds
+ * a flock on run/data/xnuhost.lock), run/session (the sockets, xnuhost.pid, ready, display-power), out/ (xnuhost's log).
+ */
+final class HostedRun {
+    private HostedRun() {}
+
+    static final String ENGINE = "libxnuhost.so";
+    static final String LOG = "xnuhost.log", LOG_PREV = "xnuhost.prev.log";
+    /** TERM, then this long, then KILL (the finish rule of the test app's scripts). */
+    static final long STOP_GRACE_MS = 20_000;
+
+    // -- where things are
+
+    static File root(Context c) {
+        return new File(c.getFilesDir(), "hosted27");
+    }
+
+    static File image(File root) {
+        return new File(root, "image");
+    }
+
+    static File data(File root) {
+        return new File(root, "run/data");
+    }
+
+    static File session(File root) {
+        return new File(root, "run/session");
+    }
+
+    static File out(File root) {
+        return new File(root, "out");
+    }
+
+    /** xnuhost sits in the native library folder: the one place an app may execute from. */
+    static File engineFile(Context c) {
+        return new File(c.getApplicationInfo().nativeLibraryDir, ENGINE);
+    }
+
+    // -- the command line
+
+    /** A --set key: lower case, digits, dashes; its value has no space and no NUL. */
+    private static final Pattern SET = Pattern.compile("[a-z][a-z0-9-]*=[^\\s\\u0000]+");
+
+    /**
+     * xnuhost's argument list (argv[0] first): session ABI 1, the bench mode (no host bridges: nothing that needs root),
+     * the image set, the Data store, the session folder, the guest's RAM, the display in a shared memfd, no evdev
+     * reader (the touches come through input.sock), Wi-Fi off. Never --runtime: that names a folder whose xnuhost.conf
+     * may carry the identity of the phone the PC staged; this mode makes none. @extraSets: more "key=value" settings.
+     */
+    static List<String> command(String engine, File image, File data, File session, int ramMiB, List<String> extraSets) {
+        if (engine == null || engine.isEmpty()) {
+            throw new IllegalArgumentException("no engine");
+        }
+        List<String> a = new ArrayList<>();
+        a.add(engine);
+        a.add("--session-abi");
+        a.add("1");
+        a.add("--mode");
+        a.add("bench");
+        a.add("--image");
+        a.add(image.getPath());
+        a.add("--data");
+        a.add(data.getPath());
+        a.add("--session");
+        a.add(session.getPath());
+        a.add("--ram");
+        a.add(HostedPrefs.clampRam(ramMiB) + "M");
+        a.add("--display");
+        a.add("shm");
+        a.add("--no-input");
+        a.add("--set");
+        a.add("input-socket=1");
+        a.add("--set");
+        a.add("wifi=off");
+        if (extraSets != null) {
+            for (String s : extraSets) {
+                if (!SET.matcher(s).matches() || s.startsWith("runtime=")) {
+                    throw new IllegalArgumentException("bad setting: " + s);
+                }
+                a.add("--set");
+                a.add(s);
+            }
+        }
+        return a;
+    }
+
+    /**
+     * The environment of xnuhost: the app's own (what the test app's ProcessBuilder passed, and what ran), without the
+     * ONEIOS_* names xnuhost reads as options (ONEIOS_RUNTIME would pull in a runtime folder's conf). K=V strings.
+     */
+    static String[] environment(Map<String, String> base) {
+        List<String> e = new ArrayList<>();
+        for (Map.Entry<String, String> kv : base.entrySet()) {
+            if (!kv.getKey().startsWith("ONEIOS_") && !kv.getKey().startsWith("XNUHOST_")) {
+                e.add(kv.getKey() + "=" + kv.getValue());
+            }
+        }
+        return e.toArray(new String[0]);
+    }
+
+    // -- the engine
+
+    /**
+     * Why @engine is not the engine runtime.json records (null: it is): missing, another size, another SHA-256. The size
+     * is told first (cheap); the hash reads 12 MB.
+     */
+    static String engineProblem(File engine, String runtimeJson) {
+        Object root = MiniJson.parse(runtimeJson);
+        Object e = root instanceof Map ? ((Map<?, ?>) root).get("engine") : null;
+        if (!(e instanceof Map)) {
+            return "assets/hosted/runtime.json does not describe the engine";
+        }
+        Map<?, ?> m = (Map<?, ?>) e;
+        double size = MiniJson.num(m, "size", -1);
+        String sha = MiniJson.str(m, "sha256");
+        if (!engine.isFile()) {
+            return "The engine (" + engine.getName() + ") is not in this build";
+        }
+        if (size >= 0 && engine.length() != (long) size) {
+            return "The engine is " + engine.length() + " bytes, runtime.json records " + (long) size;
+        }
+        if (!sha.isEmpty()) {
+            String got = sha256(engine);
+            if (got == null) {
+                return "The engine could not be read";
+            }
+            if (!got.equalsIgnoreCase(sha)) {
+                return "The engine's SHA-256 is " + got.substring(0, 8) + ", runtime.json records " + sha.substring(0, 8);
+            }
+        }
+        return null;
+    }
+
+    static String sha256(File f) {
+        try (InputStream in = new FileInputStream(f)) {
+            MessageDigest d = MessageDigest.getInstance("SHA-256");
+            byte[] b = new byte[1 << 16];
+            int n;
+            while ((n = in.read(b)) > 0) {
+                d.update(b, 0, n);
+            }
+            StringBuilder s = new StringBuilder();
+            for (byte x : d.digest()) {
+                s.append(String.format(Locale.ROOT, "%02x", x));
+            }
+            return s.toString();
+        } catch (IOException | java.security.NoSuchAlgorithmException e) {
+            return null;
+        }
+    }
+
+    // -- which process is xnuhost
+
+    /** The phone's side of finding and ending a process (the JVM tests pass a fake). */
+    interface Proc {
+        /** /proc/pid/cmdline with the NULs as they are; "" when the process is not there or not readable. */
+        String cmdline(int pid);
+
+        /** The process exists and is not a zombie. */
+        boolean alive(int pid);
+
+        void term(int pid);
+
+        void kill(int pid);
+
+        long now();
+
+        void sleep(long ms) throws InterruptedException;
+    }
+
+    /** The command line (NUL separated) of an xnuhost of this mode: its own file, ABI 1, bench. */
+    static boolean ownCmdline(String cmdline) {
+        if (cmdline == null) {
+            return false;
+        }
+        String[] a = cmdline.split("\0", -1);
+        if (a.length < 5 || !(a[0].equals(ENGINE) || a[0].endsWith("/" + ENGINE))) {
+            return false;
+        }
+        return a[1].equals("--session-abi") && a[2].equals("1") && a[3].equals("--mode") && a[4].equals("bench");
+    }
+
+    /** The pid in session/xnuhost.pid ("123\n"); 0 when there is none or it is not a pid. */
+    static int pidFile(File session) {
+        try {
+            byte[] b = Files.readAllBytes(new File(session, "xnuhost.pid").toPath());
+            if (b.length > 16) {
+                return 0;
+            }
+            int pid = Integer.parseInt(new String(b, StandardCharsets.US_ASCII).trim());
+            return pid > 1 ? pid : 0;
+        } catch (IOException | NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** The pid of the xnuhost that runs: the pid file's, when that process is alive and has xnuhost's own command line; else 0. */
+    static int livePid(File session, Proc p) {
+        int pid = pidFile(session);
+        if (pid == 0 || !p.alive(pid) || !ownCmdline(p.cmdline(pid))) {
+            return 0;
+        }
+        return pid;
+    }
+
+    /**
+     * Stops the xnuhost in @session: TERM, up to @graceMs for it to go (it ends its tasks, syncs the Data store and exits
+     * 0), then KILL. Only the pid the pid file names and only while that process has xnuhost's own command line: a stale
+     * pid file, or a pid that another program has now, is never signalled. The line says what happened.
+     */
+    static String stop(File session, Proc p, long graceMs) {
+        int pid = livePid(session, p);
+        if (pid == 0) {
+            return "no xnuhost runs (pid file " + pidFile(session) + ")";
+        }
+        long t0 = p.now();
+        p.term(pid);
+        try {
+            while (p.alive(pid) && p.now() - t0 < graceMs) {
+                p.sleep(200);
+            }
+            if (!p.alive(pid)) {
+                return "xnuhost " + pid + " ended " + (p.now() - t0) + " ms after TERM";
+            }
+            if (!ownCmdline(p.cmdline(pid))) {
+                return "xnuhost " + pid + " is gone (the pid is another process now), no KILL";
+            }
+            p.kill(pid);
+            long k0 = p.now();
+            while (p.alive(pid) && p.now() - k0 < 5_000) {
+                p.sleep(100);
+            }
+            return p.alive(pid) ? "xnuhost " + pid + " did not end after KILL"
+                    : "xnuhost " + pid + " did not end in " + graceMs / 1000 + " s: KILL";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "interrupted while xnuhost " + pid + " ended";
+        }
+    }
+
+    /** The state letter of /proc/pid/stat ("123 (name) S ..."): '?' when it cannot be told. */
+    static char stateOf(String stat) {
+        if (stat == null) {
+            return '?';
+        }
+        int close = stat.lastIndexOf(')');
+        return close >= 0 && close + 2 < stat.length() ? stat.charAt(close + 2) : '?';
+    }
+
+    // -- how a run ended
+
+    /** @rawStatus: the wait status (Render.endStatus), -1 when unknown. */
+    static String exitText(int rawStatus) {
+        if (rawStatus < 0) {
+            return "xnuhost ended (how is not known)";
+        }
+        int sig = rawStatus & 0x7f;
+        if (sig != 0) {
+            return "xnuhost was ended by signal " + sig + (sig == 9 ? " (KILL: Android or the app)" : "");
+        }
+        int code = (rawStatus >> 8) & 0xff;
+        switch (code) {
+            case 0:
+                return "iOS 27 shut down";
+            case 2:
+                return "xnuhost did not start (exit 2: bad arguments, a failed setup, or the Data store is in use)";
+            case 3:
+                return "iOS 27 asked for a restart and xnuhost could not give it (exit 3)";
+            case 4:
+                return "the iOS 27 kernel panicked (exit 4)";
+            case 5:
+                return "xnuhost itself faulted (exit 5)";
+            default:
+                return "xnuhost exited with code " + code;
+        }
+    }
+
+    /** A run's exit is a normal end: iOS shut down or the app asked for the stop. */
+    static boolean cleanExit(int rawStatus) {
+        return rawStatus >= 0 && (rawStatus & 0x7f) == 0 && ((rawStatus >> 8) & 0xff) == 0;
+    }
+
+    // -- before a start
+
+    /**
+     * The folders, and what a run before left that would mislead this one: the "ready" marker (a first frame is not
+     * on screen yet), a return request, and the last log kept as xnuhost.prev.log.
+     */
+    static void prepare(File root) throws IOException {
+        File[] dirs = {image(root), data(root), session(root), out(root)};
+        for (File d : dirs) {
+            if (!d.isDirectory() && !d.mkdirs()) {
+                throw new IOException("cannot make " + d.getPath());
+            }
+        }
+        Files.deleteIfExists(new File(session(root), "ready").toPath());
+        Files.deleteIfExists(new File(session(root), "return.request").toPath());
+        File log = new File(out(root), LOG);
+        if (log.isFile()) {
+            File prev = new File(out(root), LOG_PREV);
+            Files.deleteIfExists(prev.toPath());
+            if (!log.renameTo(prev)) {
+                // keep going: the log is truncated by the new run
+                log.delete();
+            }
+        }
+    }
+}

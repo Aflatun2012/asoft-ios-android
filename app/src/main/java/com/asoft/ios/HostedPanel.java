@@ -1,0 +1,247 @@
+package com.asoft.ios;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.util.Locale;
+
+/**
+ * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): the dev build on the S25 Ultra only
+ * (HostedDevice). It starts the mode when the image set is there (HostedImage) and otherwise says what is missing; while
+ * it runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files itself while its
+ * window shows, so MainActivity only adds it.
+ */
+final class HostedPanel extends LinearLayout {
+    private static final long POLL_MS = 1500;
+    private static final int[] TINT = {0xffff9a5a, 0xffe8478b, 0xff7a4bd6};
+
+    private final Activity activity;
+    private final DeviceView device;
+    private final View dot;
+    private final TextView status, detail, primary, stop;
+    private boolean checking, polling;
+    /** What the last poll found: what the primary button does. */
+    private String problem = "";
+    private boolean ready;
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            if (!polling) {
+                return;
+            }
+            check();
+            postDelayed(this, POLL_MS);
+        }
+    };
+
+    HostedPanel(Activity a) {
+        super(a);
+        activity = a;
+        setOrientation(HORIZONTAL);
+        setGravity(Gravity.CENTER_VERTICAL);
+        setPadding(dp(18), dp(18), dp(12), dp(18));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xff19191c, 0xff111113});
+        g.setCornerRadius(dp(26));
+        g.setStroke(Math.max(1, dp(0.75f)), Ui.LINE);
+        setBackground(g);
+
+        device = new DeviceView(a, DeviceView.ISLAND, TINT);
+        device.setOnClickListener(v -> primaryAction());
+        addView(device, new LayoutParams(dp(80), dp(164)));
+
+        LinearLayout col = new LinearLayout(a);
+        col.setOrientation(VERTICAL);
+        LayoutParams clp = new LayoutParams(0, -2, 1f);
+        clp.leftMargin = dp(18);
+        addView(col, clp);
+
+        TextView title = Ui.text(a, col, "iOS 27", 21, Ui.TEXT);
+        title.setTypeface(Ui.MEDIUM);
+        Ui.text(a, col, "Experimental · dev build · no root", 12.5f, Ui.FAINT);
+
+        LinearLayout st = new LinearLayout(a);
+        st.setOrientation(HORIZONTAL);
+        st.setGravity(Gravity.CENTER_VERTICAL);
+        dot = new View(a);
+        LayoutParams dlp = new LayoutParams(dp(8), dp(8));
+        dlp.rightMargin = dp(8);
+        st.addView(dot, dlp);
+        status = Ui.text(a, st, "", 14.5f, Ui.DIM);
+        LayoutParams stlp = Ui.top(dp(8));
+        stlp.rightMargin = dp(8);
+        col.addView(st, stlp);
+
+        detail = Ui.text(a, col, "", 12.5f, Ui.DIM);
+        detail.setLineSpacing(dp(1.5f), 1f);
+        LayoutParams dtl = Ui.top(dp(8));
+        dtl.rightMargin = dp(8);
+        detail.setLayoutParams(dtl);
+
+        LinearLayout actions = new LinearLayout(a);
+        actions.setOrientation(HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        primary = Ui.capsule(a, "Start", true, v -> primaryAction());
+        actions.addView(primary, new LayoutParams(-2, -2));
+        stop = Ui.link(a, "Stop", Ui.RED, v -> HostedService.stop(a));
+        stop.setVisibility(GONE);
+        actions.addView(stop, new LayoutParams(-2, -2));
+        col.addView(actions, Ui.top(dp(14)));
+        apply(HostedService.state(), null);
+    }
+
+    private int dp(float v) {
+        return Ui.dp(activity, v);
+    }
+
+    // -- follows the service while the window shows
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            if (!polling) {
+                polling = true;
+                post(poll);
+            }
+        } else {
+            polling = false;
+            removeCallbacks(poll);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        polling = false;
+        removeCallbacks(poll);
+        super.onDetachedFromWindow();
+    }
+
+    /** The image set's check reads the manifest and the sizes of 22 files: off the UI thread. */
+    private void check() {
+        if (checking) {
+            return;
+        }
+        checking = true;
+        final File root = HostedRun.root(activity);
+        final boolean engine = HostedRun.engineFile(activity).isFile();
+        new Thread(() -> {
+            HostedImage.Check image = HostedImage.check(HostedRun.image(root));
+            String state = HostedService.state();
+            post(() -> {
+                checking = false;
+                apply(state, image, engine);
+            });
+        }, "hosted-panel").start();
+    }
+
+    private void apply(String state, HostedImage.Check image) {
+        apply(state, image, HostedRun.engineFile(activity).isFile());
+    }
+
+    private void apply(String state, HostedImage.Check image, boolean engine) {
+        boolean up = !HostedService.IDLE.equals(state);
+        boolean starting = HostedService.STARTING.equals(state), stopping = HostedService.STOPPING.equals(state);
+        String err = HostedService.startError;
+        String last = err != null ? "Did not run: " + firstLines(err, 2) : HostedService.lastEnd.isEmpty() ? "" : "Last run: " + HostedService.lastEnd;
+        if (up) {
+            ready = true;
+            problem = "";
+            setStatus(stopping || starting ? Ui.ORANGE : Ui.GREEN, stopping ? "Stopping…" : starting ? "Starting…" : "Running");
+            detail.setText(stopping ? "xnuhost ends its tasks and syncs the Data store."
+                    : starting ? "The first picture comes after about a minute, the home screen after about three."
+                    : "");
+            primary.setText("Open");
+            fillPrimary(false);
+            stop.setVisibility(stopping ? GONE : VISIBLE);
+            device.show(null, true, !starting && !stopping);
+        } else if (image == null) {
+            // before the first check (it runs off the UI thread)
+            ready = false;
+            problem = "";
+            setStatus(0xff48484a, "Checking…");
+            detail.setText("");
+            primary.setText("Start");
+            fillPrimary(true);
+            stop.setVisibility(GONE);
+            device.show(null, false, false);
+        } else {
+            String why = HostedDevice.problem(activity);
+            if (why == null && !image.ok) {
+                why = image.problem + "\nThe set goes in " + HostedRun.image(HostedRun.root(activity)).getPath();
+            } else if (why == null && !engine) {
+                why = "The engine (" + HostedRun.ENGINE + ") is not in this build.";
+            }
+            ready = why == null;
+            problem = why == null ? "" : why;
+            setStatus(0xff48484a, ready ? "Ready" : "Not ready");
+            String what = image.ok ? image.name + " · " + HostedImage.gb(image.bytes) + "\n" : "";
+            detail.setText((why != null ? why : what + String.format(Locale.ROOT,
+                    "Starts with a boot: the first picture after about a minute, the home screen after about three. RAM %d GB.",
+                    HostedPrefs.ramMiB(activity) / 1024)) + (last.isEmpty() ? "" : "\n" + last));
+            primary.setText("Start");
+            fillPrimary(!ready);
+            stop.setVisibility(GONE);
+            device.show(null, ready, false);
+        }
+    }
+
+    private void setStatus(int color, String text) {
+        status.setText(text);
+        status.setTextColor(color == 0xff48484a ? Ui.DIM : color);
+        Ui.dot(activity, dot, color);
+    }
+
+    private void fillPrimary(boolean outline) {
+        // Ui.capsule draws the capsule once; a state that changes its look gets a new background
+        GradientDrawable g = Ui.round(activity, outline ? Color.TRANSPARENT : Ui.TEXT, 19);
+        if (outline) {
+            g.setStroke(dp(1.2f), 0xff6e6e73);
+        }
+        primary.setTextColor(outline ? Ui.TEXT : 0xff0b0b0d);
+        primary.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(outline ? 0x30ffffff : 0x30000000), g, Ui.round(activity, Color.WHITE, 19)));
+    }
+
+    private static String firstLines(String s, int n) {
+        String[] l = s.split("\n");
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < l.length && i < n; i++) {
+            b.append(i > 0 ? "\n" : "").append(l[i]);
+        }
+        return b.toString();
+    }
+
+    // -- the button
+
+    private void primaryAction() {
+        if (HostedService.running()) {
+            activity.startActivity(new Intent(activity, HostedScreenActivity.class));
+            return;
+        }
+        if (!ready) {
+            Toast.makeText(activity, problem.isEmpty() ? "iOS 27 is not ready" : problem, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (Guest.running() || Guest.setupOwns() || SetupService.busy()) {
+            Toast.makeText(activity, "Only one iOS at a time: turn the other off first", Toast.LENGTH_LONG).show();
+            return;
+        }
+        LowMemory.askBeforeStart(activity, "iOS 27", HostedPrefs.needBytes(HostedPrefs.ramMiB(activity)), () -> {
+            try {
+                HostedService.start(activity);
+                activity.startActivity(new Intent(activity, HostedScreenActivity.class));
+            } catch (RuntimeException e) {
+                Toast.makeText(activity, "iOS 27 could not be started: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+            check();
+        });
+    }
+}

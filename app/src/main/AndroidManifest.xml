@@ -68,6 +68,25 @@
                 android:value="Runs the emulated iPhone while the user has it open" />
         </service>
 
+        <!-- iOS 27, the hosted XNU mode (HostedService): the screen only looks at the guest the service keeps;
+             both exported in the debug build only: driven from adb. The mode is in the dev build only for now. -->
+        <activity
+            android:name=".HostedScreenActivity"
+            android:exported="${testExported}"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <service
+            android:name=".HostedService"
+            android:exported="${testExported}"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs the iOS 27 guest while the user has it open" />
+        </service>
+
         <!-- the setup from Apple (PhoneSetup); exported in the debug build only: driven from adb -->
         <service
             android:name=".SetupService"

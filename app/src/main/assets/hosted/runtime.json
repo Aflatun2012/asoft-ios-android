@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "mode": "hosted XNU, rootless (iOS 27); the engine is OneiOS's xnuhost",
+  "engine": {
+    "file": "libxnuhost.so",
+    "size": 12238536,
+    "sha256": "d256b3795f78c8b9cb72dff8c2b2630aab366c8f546377da05b241d1a0f4aae4",
+    "session_abi": 1,
+    "source": {
+      "tree": "OneiOS 0.1.82-s25 sources + the local commits in /root/asoft-rootless/oneios-gpu (WSL ios-emu)",
+      "commit": "68834630e5f7808314339e7ddf85f16b13c98cb9",
+      "subject": "drm2kgsl: a slice given back unused is kept for the next context of the same name (patch 0014); gpu-slice-mode",
+      "pushed": false
+    },
+    "build": "tmp-rootless/xhprobe/build-xnuhost.sh: make build/android/xnuhost, llvm-strip; recorded in that folder's git as b77fcbe",
+    "shipped_in": "debug builds only (app/src/debug/jniLibs, gitignored): pull-xnuhost.sh puts it there and checks this hash"
+  },
+  "screen": {
+    "library": "libxhscreen.so",
+    "source": "app/src/main/cpp/xhscreen.c (adapted from OneiOS runtime/display/src/jni.c) + xhd.c / xhd.h (as they are)",
+    "origin_commit": "68834630e5f7808314339e7ddf85f16b13c98cb9"
+  }
+}

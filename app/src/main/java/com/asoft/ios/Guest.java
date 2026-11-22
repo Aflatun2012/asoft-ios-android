@@ -1903,6 +1903,10 @@ final class Guest {
         if (running()) {
             throw new IOException("iOS is running already");
         }
+        if (HostedService.running()) {
+            // one guest at a time: iOS 27 (hosted XNU, HostedService) holds the phone's memory and GPU
+            throw new IOException("iOS 27 is running: turn it off first");
+        }
         setupPid = -1;      // the user's start: the setup's QEMU (if any) is gone
         if (qmp != null) {
             qmp.close();                // of a QEMU that is gone

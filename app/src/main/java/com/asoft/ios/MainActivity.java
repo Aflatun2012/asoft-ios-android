@@ -301,6 +301,13 @@ public class MainActivity extends Activity {
         return root;
     }
 
+    /** iOS 27, the hosted XNU mode: a panel that follows itself (HostedPanel); the dev build on the S25 Ultra only. */
+    private void buildHostedPanel() {
+        if (HostedDevice.panelShown(this)) {
+            box.addView(new HostedPanel(this), top(new LinearLayout.LayoutParams(-1, -2), dp(12)));
+        }
+    }
+
     /** A rounded group of rows. */
     private LinearLayout group(LinearLayout to, int topPx) {
         LinearLayout g = new LinearLayout(this);
@@ -417,6 +424,7 @@ public class MainActivity extends Activity {
         box.addView(buildPanel(p16, "iOS 16", DeviceView.HOME, new int[] {0xff5ad1c8, 0xff2f8fe0, 0xff3a56c9}),
                 top(new LinearLayout.LayoutParams(-1, -2), dp(12)));
         box.addView(buildPanel(pWatch, "watchOS", DeviceView.WATCH, null), top(new LinearLayout.LayoutParams(-1, -2), dp(12)));
+        buildHostedPanel();
 
         heading(box, "Settings");
         LinearLayout settings = group(box, 0);
