@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -20,7 +19,10 @@ import java.util.List;
  * iOS 27 meets it, the steps in Settings (Android 14 and later have a switch in Developer options), and the app's own way
  * through its Wireless debugging pairing (WirelessAdb), which asks first and says exactly which two settings it changes and how
  * to put them back. "Check again" reads the state again (with adb when the pairing is there); for a limit the app cannot read, the
- * user can say they lifted it another way. The words are HostedLimitText.
+ * user can say they lifted it another way. The words are HostedLimitText; the lift and its undo are HostedLift.
+ * <p>
+ * A configuration change recreates this activity while an adb call runs in its thread: what the call is doing (busy) and what it
+ * said (message) live in statics, so the new instance neither starts a second call nor misses the result.
  */
 public class HostedLimitActivity extends Activity {
     private static final int REQ_NOTIFICATIONS = 8;
@@ -28,10 +30,17 @@ public class HostedLimitActivity extends Activity {
     private LinearLayout box;
     private HostedPhantom.Reading reading;
     private HostedPhantom.State state;
-    /** An adb call is running (a lift, its read, an undo): taps wait. */
-    private boolean busy;
+    /**
+     * An adb call is running (a lift, its read, an undo): taps wait. Static: a configuration change recreates the activity while the
+     * call's thread runs, and the new instance must not start a second one.
+     */
+    private static volatile boolean busy;
+    /** What the last lift, undo or read said, shown on the screen until dismissed. Static, so a result that arrives while the activity is being recreated is not lost. */
+    private static volatile String message;
     /** The newest refresh: an older one that comes back later is dropped. */
     private int generation;
+    /** The dialog this instance shows, dismissed when it goes (a dialog of a gone activity leaks its window). */
+    private AlertDialog dialog;
 
     private int dp(float v) {
         return Ui.dp(this, v);
@@ -93,6 +102,16 @@ public class HostedLimitActivity extends Activity {
         box.removeAllViews();
         boolean blocks = HostedPhantom.blocksStart(state);
         boolean paired = WirelessAdb.paired(this) && !WirelessAdb.refused(this);
+        String said = message;
+        if (said != null) {
+            // the last lift's, undo's or read's own words, until the user has read them
+            text(said, 14.5f, Ui.ORANGE, 0);
+            add(Ui.link(this, "OK", Ui.LINK, v -> {
+                message = null;
+                draw();
+            }), 2);
+            Ui.line(this, box, 14, 8);
+        }
         TextView title = text(HostedLimitText.headline(state), 24, Ui.TEXT, 0);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         text(HostedLimitText.finding(state, reading), 14, Ui.DIM, 8);
@@ -162,8 +181,24 @@ public class HostedLimitActivity extends Activity {
 
     // -- the app's own way
 
-    private static String why(IOException e) {
+    private static String why(Exception e) {
         return WirelessAdb.lastError != null ? WirelessAdb.lastError : String.valueOf(e.getMessage());
+    }
+
+    /**
+     * A call's thread is done: it says @result on the screen (kept in the static message, so a recreated activity shows it) and
+     * lets the next call start. Runs on the call's thread.
+     */
+    private void callDone(String result) {
+        if (result != null) {
+            message = result;
+        }
+        busy = false;
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                refresh(false);
+            }
+        });
     }
 
     private void lift() {
@@ -186,19 +221,17 @@ public class HostedLimitActivity extends Activity {
             String error = null;
             try {
                 before = HostedPhantomAccess.readViaAdb(this);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 error = why(e);
             }
             HostedPhantom.AdbRead b = before;
-            String er = error;
+            if (b == null) {
+                callDone(HostedLimitText.liftResult(false, error));
+                return;
+            }
+            busy = false;
             runOnUiThread(() -> {
-                busy = false;
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                if (b == null) {
-                    say(HostedLimitText.liftResult(false, er));
-                } else {
+                if (!isFinishing() && !isDestroyed()) {
                     confirmLift(b);
                 }
             });
@@ -207,9 +240,10 @@ public class HostedLimitActivity extends Activity {
 
     /** Says exactly what will change and how to undo it; nothing is written before "Lift it". */
     private void confirmLift(HostedPhantom.AdbRead before) {
-        new AlertDialog.Builder(this)
+        dismissDialog();
+        dialog = new AlertDialog.Builder(this)
                 .setTitle(HostedLimitText.CONFIRM_TITLE)
-                .setMessage(HostedLimitText.confirmBody(before))
+                .setMessage(HostedLimitText.confirmBody(before, HostedPhantomAccess.appliedByApp(this)))
                 .setPositiveButton("Lift it", (d, w) -> doLift(before))
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -225,18 +259,10 @@ public class HostedLimitActivity extends Activity {
             String result;
             try {
                 result = HostedLimitText.liftResult(HostedPhantomAccess.apply(this, before), null);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 result = HostedLimitText.liftResult(false, why(e));
             }
-            String text = result;
-            runOnUiThread(() -> {
-                busy = false;
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                say(text);
-                refresh(false);
-            });
+            callDone(result);
         }, "hosted-limit-lift").start();
     }
 
@@ -250,23 +276,18 @@ public class HostedLimitActivity extends Activity {
             String error = null;
             try {
                 HostedPhantomAccess.undo(this);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 error = why(e);
             }
-            String er = error;
-            runOnUiThread(() -> {
-                busy = false;
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                say(HostedLimitText.undoResult(er));
-                refresh(false);
-            });
+            callDone(HostedLimitText.undoResult(error));
         }, "hosted-limit-undo").start();
     }
 
-    private void say(String text) {
-        new AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show();
+    private void dismissDialog() {
+        if (dialog != null) {
+            dialog.dismiss();
+            dialog = null;
+        }
     }
 
     // -- the pairing and Developer options (the same steps as the home screen's Wireless debugging row)
@@ -278,7 +299,8 @@ public class HostedLimitActivity extends Activity {
             requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
             return;
         }
-        new AlertDialog.Builder(this)
+        dismissDialog();
+        dialog = new AlertDialog.Builder(this)
                 .setTitle("Pair with Wireless debugging")
                 .setMessage("1. Tap Pair: Developer options open.\n"
                         + "2. Wireless debugging (needs Wi-Fi): on, then \"Pair device with pairing code\".\n"
@@ -319,6 +341,7 @@ public class HostedLimitActivity extends Activity {
     @Override
     protected void onDestroy() {
         generation++;
+        dismissDialog();
         super.onDestroy();
     }
 }

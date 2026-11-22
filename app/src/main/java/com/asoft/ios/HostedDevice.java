@@ -11,7 +11,6 @@ import android.os.SystemClock;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.HashSet;
 
 /**
@@ -158,7 +157,9 @@ final class HostedDevice {
             return null;
         }
         String sha = engineSha(engine);
-        String key = appVersion(c) + "/" + sha;
+        // app version + engine + the OS build + the kernel: after an OS update (a new kernel, a changed seccomp policy) the answer
+        // of the phone before it is no answer
+        String key = HostedSelftest.cacheKey(appVersion(c), sha, Build.FINGERPRINT, kernelRelease());
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         if (!sha.isEmpty() && key.equals(p.getString(SELFTEST_KEY, ""))) {
             return HostedSelftest.parse(p.getString(SELFTEST_OUT, ""), p.getInt(SELFTEST_STATUS, -1), false);
@@ -198,22 +199,48 @@ final class HostedDevice {
             }
             status = ended ? Render.endStatus(pid) : -1;
         }
-        String out = "";
-        try {
-            byte[] b = Files.readAllBytes(log.toPath());
-            out = new String(b, 0, Math.min(b.length, 16384), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            // an empty answer reads as "did not start"
-        }
+        // only the lines the parser reads are kept (the verdict is the last line: a cut at the first N characters would lose it)
+        String out = HostedSelftest.digest(readCapped(log));
         HostedSelftest.Result r = HostedSelftest.parse(out, status, timedOut);
         AppLog.note(c, "hosted: selftest: " + r.summary() + " (" + (SystemClock.elapsedRealtime() - t0) + " ms)");
         if (r.settled() && !sha.isEmpty()) {
-            p.edit().putString(SELFTEST_KEY, key).putString(SELFTEST_OUT, out.length() > 8192 ? out.substring(0, 8192) : out)
-                    .putInt(SELFTEST_STATUS, status).apply();
+            p.edit().putString(SELFTEST_KEY, key).putString(SELFTEST_OUT, out).putInt(SELFTEST_STATUS, status).apply();
         }
         memo = r;
         memoKey = key;
         memoAt = SystemClock.elapsedRealtime();
         return r;
+    }
+
+    /** The engine's output, all of it up to 4 MB (past that the first and the last 2 MB: the host line and the verdict). */
+    private static String readCapped(File log) {
+        final int cap = 4 << 20;
+        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
+            long len = f.length();
+            byte[] b;
+            if (len <= cap) {
+                b = new byte[(int) len];
+                f.readFully(b);
+            } else {
+                b = new byte[cap];
+                f.readFully(b, 0, cap / 2);
+                f.seek(len - cap / 2);
+                f.readFully(b, cap / 2, cap / 2);
+            }
+            return new String(b, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";      // an empty answer reads as "did not start"
+        }
+    }
+
+    /**
+     * Forgets what was kept of the engine's check and runs the checks again (blocking): the way out for a phone that was refused
+     * (after an update the key changes by itself; this is for the rest, a toggled setting, a flaky first run).
+     */
+    static synchronized HostedGate.Verdict recheck(Context c) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(SELFTEST_KEY).apply();
+        memo = null;
+        memoKey = "";
+        return check(c);
     }
 }

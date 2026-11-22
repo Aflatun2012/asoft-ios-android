@@ -188,6 +188,45 @@ final class HostedSelftest {
         return r;
     }
 
+    /**
+     * What an answer is kept for: the app version, the engine's SHA-256, the OS build (an update brings a new kernel and may change
+     * the seccomp policy) and the kernel release (a custom kernel on the same build). Any of them changing runs the check again.
+     */
+    static String cacheKey(String appVersion, String engineSha, String fingerprint, String kernelRelease) {
+        return appVersion + "/" + engineSha + "/" + (fingerprint == null ? "" : fingerprint) + "/" + (kernelRelease == null ? "" : kernelRelease);
+    }
+
+    private static final int KEEP_LINE = 400, KEEP_LINES = 30;
+
+    /** Whether a line is one {@link #parse} reads. */
+    private static boolean relevant(String line) {
+        return line.contains("xnuhost: session ABI") || line.contains("host: ") || line.contains("selftest: ") || line.contains("vm.max_map_count is");
+    }
+
+    /**
+     * Only the lines {@link #parse} reads, each cut to 400 characters and at most the first and the last 30 of them: what is kept of
+     * an output between runs. Cutting the output to its first N characters instead would lose the verdict line, which comes last,
+     * whenever something noisy came before it; this keeps the host line (first) and the verdict (last) whatever the noise. Parsing
+     * the digest gives what parsing the output gives.
+     */
+    static String digest(String output) {
+        if (output == null) {
+            return "";
+        }
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (String l : output.split("\r?\n", -1)) {
+            if (relevant(l)) {
+                lines.add(l.length() > KEEP_LINE ? l.substring(0, KEEP_LINE) : l);
+            }
+        }
+        if (lines.size() > 2 * KEEP_LINES) {
+            java.util.List<String> kept = new java.util.ArrayList<>(lines.subList(0, KEEP_LINES));
+            kept.addAll(lines.subList(lines.size() - KEEP_LINES, lines.size()));
+            lines = kept;
+        }
+        return String.join("\n", lines) + (lines.isEmpty() ? "" : "\n");
+    }
+
     private static int toInt(String s) {
         try {
             return Integer.parseInt(s);

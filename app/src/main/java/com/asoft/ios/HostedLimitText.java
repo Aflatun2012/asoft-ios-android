@@ -118,8 +118,15 @@ final class HostedLimitText {
      * that does, and the two ways back. @before is what adb read just now.
      */
     static String confirmBody(HostedPhantom.AdbRead before) {
+        return confirmBody(before, false);
+    }
+
+    /** As above; @appliedEarlier: the app lifted the limit before and has not undone it, so Undo goes back to the values from before that. */
+    static String confirmBody(HostedPhantom.AdbRead before, boolean appliedEarlier) {
         String max = before.max < 0 ? "not set (Android's own " + HostedPhantom.ANDROID_DEFAULT + ")" : String.valueOf(before.max);
-        return "The app will change two settings of the whole phone through its Wireless debugging pairing (adb's shell on this phone):\n\n"
+        return (appliedEarlier ? "The app changed these settings earlier and has not undone it (or that change stopped half way). Undo still"
+                + " goes back to the values from before the first change.\n\n" : "")
+                + "The app will change two settings of the whole phone through its Wireless debugging pairing (adb's shell on this phone):\n\n"
                 + "• device_config " + HostedPhantom.MAX_NAMESPACE + " " + HostedPhantom.MAX_KEY + ": now " + max + ", becomes "
                 + HostedPhantom.LIFTED_MAX + "\n"
                 + "• global setting " + HostedPhantom.FLAG + ": now " + now(true, before.monitor) + ", becomes false\n\n"
@@ -143,6 +150,17 @@ final class HostedLimitText {
     /** The undo's result. */
     static String undoResult(String error) {
         return error != null ? "It did not work: " + error : "Both settings are back to what they were before the app changed them.";
+    }
+
+    /** "switch X, limit N" for a read, as the undo's message says it. */
+    private static String values(HostedPhantom.AdbRead r) {
+        return "switch " + (r.monitor == null ? "not set" : r.monitor) + ", limit " + (r.max < 0 ? "not set" : String.valueOf(r.max));
+    }
+
+    /** What an undo found when the settings did not hold the saved values after it. */
+    static String undoMismatch(HostedPhantom.AdbRead saved, HostedPhantom.AdbRead after) {
+        return "the settings did not go back: they read " + values(after) + " now, and should be " + values(saved)
+                + ". The app keeps the values to go back to: tap Undo again, or put them back in Developer options";
     }
 
     /** What the screen says about a lift the app did earlier (null: it did none). */

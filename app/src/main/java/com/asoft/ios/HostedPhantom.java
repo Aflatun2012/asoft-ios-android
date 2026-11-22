@@ -129,15 +129,17 @@ final class HostedPhantom {
             after.append(lines[i]).append('\n');
         }
         String m = before.toString().trim(), n = after.toString().trim();
+        // a value that is not set prints the word "null"; an empty section is a read that failed (the shell printed nothing), and
+        // is no reading: taken as "not set" it would become the lift's "before" and Undo would delete both settings
         AdbRead r = new AdbRead();
-        if (m.equals("null") || m.isEmpty()) {
+        if (m.equals("null")) {
             r.monitor = null;
         } else if (m.equals("true") || m.equals("false")) {
             r.monitor = m;
         } else {
             return null;
         }
-        if (n.equals("null") || n.isEmpty()) {
+        if (n.equals("null")) {
             r.max = -1;
         } else if (n.matches("\\d{1,12}")) {
             r.max = Long.parseLong(n);
@@ -164,6 +166,41 @@ final class HostedPhantom {
         return a + "; " + b;
     }
 
+    /** Two reads hold the same values (the switch and the number, "not set" being equal to "not set"). */
+    static boolean sameValues(AdbRead a, AdbRead b) {
+        return a != null && b != null && java.util.Objects.equals(a.monitor, b.monitor) && a.max == b.max;
+    }
+
+    /**
+     * The values a lift must be undone to: the ones saved when the app first changed anything (@saved, null when it has not), else
+     * the ones just read (@fresh). A second lift after a first that changed the switch and then failed reads the switch already
+     * changed: that is never the "before".
+     */
+    static AdbRead beforeToKeep(AdbRead saved, AdbRead fresh) {
+        return saved != null ? saved : fresh;
+    }
+
+    /**
+     * The user's "I lifted it another way" is a guess the app cannot read; a read that shows the limit in force (the number read
+     * through adb, the switch not off) contradicts it and takes it back.
+     */
+    static boolean ackContradicted(Reading r) {
+        return r.acked && decide(r) == State.IN_FORCE;
+    }
+
+    /**
+     * A SIGKILL nobody asked for takes "I lifted it another way" back only when memory was not short: with memory short the kill
+     * is the memory one and says nothing against the answer.
+     */
+    static boolean revokesAck(State state, long lowestAvailKb) {
+        return state == State.ACKNOWLEDGED && lowestAvailKb >= CrashText.NOT_SHORT_KB;
+    }
+
+    /** The limit's state to blame a kill on: the one read at kill time through adb when there is one, else the one from the start. */
+    static State stateForKill(State atStart, State readAtKill) {
+        return readAtKill != null ? readAtKill : atStart;
+    }
+
     /** The state after a lift went through (@after is what the read after it found): true when it is lifted for a run. */
     static boolean liftedBy(AdbRead after, int sdk) {
         Reading r = new Reading();
@@ -184,13 +221,25 @@ final class HostedPhantom {
      * ran (-1: none, which counts as possibly short).
      */
     static String killText(int sdk, State state, long lowestAvailKb) {
+        return killText(sdk, state, state, lowestAvailKb);
+    }
+
+    /**
+     * As above, with the state the run started in (@atStart) and the one read when it was killed (@state, see
+     * {@link #stateForKill}): a limit that was lifted at the start and is on again now (Android or the system reset the number)
+     * says so.
+     */
+    static String killText(int sdk, State atStart, State state, long lowestAvailKb) {
         String memory = "Android ends an app's processes this way when the phone is short of memory";
         boolean memoryShort = lowestAvailKb < CrashText.NOT_SHORT_KB;
         if (sdk < LIMIT_SDK) {
             return "; " + memory;
         }
         if (limitOn(state)) {
-            String on = state == State.IN_FORCE
+            boolean reset = !limitOn(atStart) && atStart != State.NOT_APPLICABLE;
+            String on = reset
+                    ? "its limit on an app's child processes (Android 12 and later) was lifted when iOS 27 started and is on again now"
+                    : state == State.IN_FORCE
                     ? "its limit on an app's child processes (Android 12 and later) is on here and iOS 27 needs about 250"
                     : "its limit on an app's child processes (Android 12 and later) is on unless it was lifted, and the app could not tell";
             return "; Android cut the child processes: " + on + ". " + HostedLimitText.HOW_TO_LIFT_SHORT

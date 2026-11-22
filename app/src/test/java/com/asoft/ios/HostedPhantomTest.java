@@ -143,10 +143,25 @@ public class HostedPhantomTest {
         r = HostedPhantom.parseRead("true\n---\n32");
         assertEquals("true", r.monitor);
         assertEquals(32, r.max);
-        // empty parts are "not set" (a shell that prints nothing for a missing key)
-        r = HostedPhantom.parseRead("\n---\n\n");
+        // a value that is not set prints the word null (settings get, device_config get): that is all that reads as "not set"
+        r = HostedPhantom.parseRead("null\n---\nnull");
         assertNull(r.monitor);
         assertEquals(-1, r.max);
+    }
+
+    @Test
+    public void anEmptySectionIsAReadThatFailedNotAValueThatIsNotSet() {
+        // a settings get or device_config get that printed nothing (the shell failed, no permission): never "no switch, limit 32",
+        // which would become the lift's "before" and have Undo delete both settings
+        assertNull(HostedPhantom.parseRead("\n---\n\n"));
+        assertNull(HostedPhantom.parseRead("---\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\n\n"));
+        assertNull(HostedPhantom.parseRead("\n---\nnull\n"));
+        assertNull(HostedPhantom.parseRead("   \n---\n   \n"));
+        // one empty section is enough to fail the read
+        assertNull(HostedPhantom.parseRead("true\n---\n"));
+        assertNull(HostedPhantom.parseRead("\n---\n2147483647\n"));
     }
 
     @Test
@@ -379,5 +394,115 @@ public class HostedPhantomTest {
         assertTrue(HostedLimitText.liftOffer(false, false).contains("pairing code"));
         assertTrue(HostedLimitText.liftOffer(true, false).contains("Wireless debugging is off now"));
         assertTrue(HostedLimitText.liftOffer(true, true).contains("asks you before it changes anything"));
+    }
+
+    // -- the state handling of the lift and the answers
+
+    private static HostedPhantom.AdbRead read(String monitor, long max) {
+        HostedPhantom.AdbRead r = new HostedPhantom.AdbRead();
+        r.monitor = monitor;
+        r.max = max;
+        return r;
+    }
+
+    @Test
+    public void valuesAreTheSameWhenSwitchAndNumberAre() {
+        assertTrue(HostedPhantom.sameValues(read(null, -1), read(null, -1)));
+        assertTrue(HostedPhantom.sameValues(read("true", 64), read("true", 64)));
+        assertFalse(HostedPhantom.sameValues(read("true", 64), read("false", 64)));
+        assertFalse(HostedPhantom.sameValues(read("true", 64), read("true", 2147483647L)));
+        assertFalse("not set is not a value", HostedPhantom.sameValues(read(null, -1), read("true", -1)));
+        assertFalse(HostedPhantom.sameValues(read(null, -1), read(null, 32)));
+        assertFalse(HostedPhantom.sameValues(null, read(null, -1)));
+        assertFalse(HostedPhantom.sameValues(read(null, -1), null));
+    }
+
+    @Test
+    public void theValuesToGoBackToAreTheFirstOnesSaved() {
+        HostedPhantom.AdbRead saved = read("true", 64), fresh = read("false", 64);
+        assertEquals(saved, HostedPhantom.beforeToKeep(saved, fresh));
+        assertEquals(fresh, HostedPhantom.beforeToKeep(null, fresh));
+    }
+
+    @Test
+    public void aReadThatShowsTheLimitOnTakesTheUsersWordBack() {
+        HostedPhantom.Reading r = withLimit(37, null, 32);
+        r.acked = true;
+        assertTrue(HostedPhantom.ackContradicted(r));
+        // a read that shows it lifted does not contradict it; nor does a reading with no adb read at all
+        r.max = 2147483647L;
+        assertFalse(HostedPhantom.ackContradicted(r));
+        HostedPhantom.Reading unread = reading(37, null);
+        unread.acked = true;
+        assertFalse(HostedPhantom.ackContradicted(unread));
+        // the switch off beats a low number: not contradicted
+        HostedPhantom.Reading off = withLimit(37, "false", 32);
+        off.acked = true;
+        assertFalse(HostedPhantom.ackContradicted(off));
+        // no answer given: nothing to take back
+        assertFalse(HostedPhantom.ackContradicted(withLimit(37, null, 32)));
+    }
+
+    @Test
+    public void aKillTakesTheAnswerBackOnlyWithMemoryToSpare() {
+        long ok = 2L * 1024 * 1024, low = 600L * 1024;
+        assertTrue(HostedPhantom.revokesAck(HostedPhantom.State.ACKNOWLEDGED, ok));
+        assertTrue(HostedPhantom.revokesAck(HostedPhantom.State.ACKNOWLEDGED, CrashText.NOT_SHORT_KB));
+        assertFalse("memory was short: the kill says nothing against the answer", HostedPhantom.revokesAck(HostedPhantom.State.ACKNOWLEDGED, low));
+        assertFalse("no sample counts as possibly short", HostedPhantom.revokesAck(HostedPhantom.State.ACKNOWLEDGED, -1));
+        // only an answer that was relied on is revoked
+        for (HostedPhantom.State s : HostedPhantom.State.values()) {
+            if (s != HostedPhantom.State.ACKNOWLEDGED) {
+                assertFalse(s.toString(), HostedPhantom.revokesAck(s, ok));
+            }
+        }
+    }
+
+    @Test
+    public void theLimitAtTheKillIsTheFreshReadWhenThereIsOne() {
+        assertEquals(HostedPhantom.State.IN_FORCE, HostedPhantom.stateForKill(HostedPhantom.State.LIFTED, HostedPhantom.State.IN_FORCE));
+        assertEquals(HostedPhantom.State.LIFTED, HostedPhantom.stateForKill(HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.State.LIFTED));
+        assertEquals(HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.stateForKill(HostedPhantom.State.ACKNOWLEDGED, null));
+    }
+
+    @Test
+    public void aLimitThatAndroidResetDuringTheRunIsSaidSoInTheKillText() {
+        long ok = 2L * 1024 * 1024, low = 600L * 1024;
+        // lifted when iOS 27 started (so the start was not refused), on again at the kill: the kill is the limit's, not memory's
+        String t = HostedPhantom.killText(37, HostedPhantom.State.LIFTED, HostedPhantom.State.IN_FORCE, ok);
+        assertTrue(t, t.startsWith("; Android cut the child processes: its limit on an app's child processes (Android 12 and later) was lifted when"
+                + " iOS 27 started and is on again now"));
+        assertTrue(t, t.contains("Disable child process restrictions"));
+        assertFalse(t, t.contains("short of memory"));
+        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.MONITOR_OFF, HostedPhantom.State.IN_FORCE, low).endsWith(
+                "The phone was also short of memory, which ends processes the same way."));
+        // the same state at start and kill reads as before
+        assertEquals(HostedPhantom.killText(37, HostedPhantom.State.IN_FORCE, ok),
+                HostedPhantom.killText(37, HostedPhantom.State.IN_FORCE, HostedPhantom.State.IN_FORCE, ok));
+        // a limit still lifted at the kill is the memory cause
+        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.State.LIFTED, low).contains("lifted on this phone"));
+        // reset after the start where the start's state was an answer taken on the user's word
+        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.State.IN_FORCE, ok).contains("was lifted when iOS 27 started"));
+    }
+
+    @Test
+    public void theConfirmationSaysWhenAnEarlierLiftStandsAndWhatUndoGoesBackTo() {
+        HostedPhantom.AdbRead now = read("false", 64);
+        String first = HostedLimitText.confirmBody(now, false);
+        assertFalse(first, first.contains("earlier"));
+        assertEquals(first, HostedLimitText.confirmBody(now));
+        String again = HostedLimitText.confirmBody(now, true);
+        assertTrue(again, again.startsWith("The app changed these settings earlier and has not undone it (or that change stopped half way)."));
+        assertTrue(again, again.contains("Undo still goes back to the values from before the first change."));
+        assertTrue(again, again.endsWith(first.substring(first.indexOf("The app will change"))));
+    }
+
+    @Test
+    public void anUndoThatDidNotHoldSaysWhatItFound() {
+        String t = HostedLimitText.undoMismatch(read("true", 64), read("false", 2147483647L));
+        assertEquals("the settings did not go back: they read switch false, limit 2147483647 now, and should be switch true, limit 64."
+                + " The app keeps the values to go back to: tap Undo again, or put them back in Developer options", t);
+        assertTrue(HostedLimitText.undoMismatch(read(null, -1), read("false", -1)).contains("should be switch not set, limit not set"));
+        assertEquals("It did not work: " + t, HostedLimitText.undoResult(t));
     }
 }

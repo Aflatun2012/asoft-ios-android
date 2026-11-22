@@ -135,9 +135,26 @@ public class HostedGateTest {
                 + "[ 1.0] xnuhost I selftest: this host lacks something xnuhost needs (see above)\n", 1 << 8, false);
         assertEquals(Arrays.asList("This phone's kernel does not let an app trap system calls (seccomp); iOS 27 needs that."),
                 HostedGate.decide(f).reasons);
-        // no selftest result (the engine is not in this build): the engine's own refusal speaks elsewhere, not here
+    }
+
+    @Test
+    public void aMissingEngineIsAReasonNotASilentPass() {
+        // arm64 and Android pass, so the engine's check would have run: no result means the engine is not in this build, and with
+        // no check of the CPU and the kernel the phone cannot be said to pass
+        HostedGate.Facts f = s25();
         f.selftest = null;
-        assertTrue(HostedGate.decide(f).ok());
+        HostedGate.Verdict v = HostedGate.decide(f);
+        assertFalse(v.ok());
+        assertEquals(Arrays.asList("iOS 27's engine (libxnuhost.so) is not in this build, so this phone cannot be checked."), v.reasons);
+        assertNull(v.note);
+        // on a phone that failed the first checks the engine was left out on purpose: no second reason for it
+        f.abi = "armeabi-v7a";
+        assertEquals(1, HostedGate.decide(f).reasons.size());
+        f.abi = "arm64-v8a";
+        f.sdk = 28;
+        f.release = "9";
+        assertEquals(1, HostedGate.decide(f).reasons.size());
+        assertTrue(HostedGate.decide(f).problem().contains("Android 10 or newer"));
     }
 
     @Test
@@ -254,6 +271,13 @@ public class HostedGateTest {
         assertArrayEquals(new int[] {4, 14}, HostedGate.kernelVersion("4.14.186+"));
         assertArrayEquals(new int[] {6, 1}, HostedGate.kernelVersion("6.1"));
         assertArrayEquals(new int[] {6, 6}, HostedGate.kernelVersion("  6.6.30  "));
+        // nothing after the minor but letters or nothing at all
+        assertArrayEquals(new int[] {5, 15}, HostedGate.kernelVersion("5.15android"));
+        assertArrayEquals(new int[] {5, 10}, HostedGate.kernelVersion("5.10"));
+        assertArrayEquals(new int[] {6, 12}, HostedGate.kernelVersion("6.12rc1"));
+        assertArrayEquals(new int[] {5, 4}, HostedGate.kernelVersion("5.4+"));
+        // the minor is the whole number: 5.1 followed by a digit is 5.15, never 5.1
+        assertArrayEquals(new int[] {5, 150}, HostedGate.kernelVersion("5.150.1"));
         assertArrayEquals(new int[] {5, 15}, HostedGate.kernelVersion("Linux version 5.15.74-android13-8-gabc (build-user@host) (Android clang)"));
         assertNotNull(HostedGate.kernelVersion("3.18.31-perf"));
         assertNull(HostedGate.kernelVersion(null));

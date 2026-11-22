@@ -179,6 +179,71 @@ public class HostedSelftestTest {
     }
 
     @Test
+    public void anAnswerIsKeptForAnAppVersionAnEngineAnOsBuildAndAKernel() {
+        String base = HostedSelftest.cacheKey("8", "abc123", "samsung/b0qxxx/b0q:16/BP2A.250605/S938BXXU1:user/release-keys", "6.6.30-android15-8-g1");
+        assertEquals(base, HostedSelftest.cacheKey("8", "abc123", "samsung/b0qxxx/b0q:16/BP2A.250605/S938BXXU1:user/release-keys", "6.6.30-android15-8-g1"));
+        // each part changing is a new key: an app update, a new engine, an OS update, a kernel flashed on the same build
+        assertFalse(base.equals(HostedSelftest.cacheKey("9", "abc123", "samsung/b0qxxx/b0q:16/BP2A.250605/S938BXXU1:user/release-keys", "6.6.30-android15-8-g1")));
+        assertFalse(base.equals(HostedSelftest.cacheKey("8", "def456", "samsung/b0qxxx/b0q:16/BP2A.250605/S938BXXU1:user/release-keys", "6.6.30-android15-8-g1")));
+        assertFalse(base.equals(HostedSelftest.cacheKey("8", "abc123", "samsung/b0qxxx/b0q:16/BP2A.250905/S938BXXU2:user/release-keys", "6.6.30-android15-8-g1")));
+        assertFalse(base.equals(HostedSelftest.cacheKey("8", "abc123", "samsung/b0qxxx/b0q:16/BP2A.250605/S938BXXU1:user/release-keys", "6.6.50-android15-8-g2")));
+        // parts that run into each other are told apart by their separators
+        assertFalse(HostedSelftest.cacheKey("8", "abc", "d", "e").equals(HostedSelftest.cacheKey("8", "abcd", "", "e")));
+        // a null part is an empty one, not "null"
+        assertEquals("8/abc//", HostedSelftest.cacheKey("8", "abc", null, null));
+    }
+
+    @Test
+    public void theDigestKeepsWhatTheParserReadsAndParsesTheSame() {
+        String digest = HostedSelftest.digest(S25_APP);
+        // the engine's other lines (tasks: factory ...) are left out; the facts and the verdict stay
+        assertFalse(digest, digest.contains("tasks: factory"));
+        HostedSelftest.Result whole = HostedSelftest.parse(S25_APP, exit(0), false);
+        HostedSelftest.Result kept = HostedSelftest.parse(digest, exit(0), false);
+        assertEquals(whole.summary(), kept.summary());
+        assertTrue(kept.ok());
+        assertTrue(digest.endsWith("selftest: this host can run xnuhost\n"));
+    }
+
+    @Test
+    public void aNoisyOutputStillKeepsTheVerdictThatComesLast() {
+        // a cut at the first N characters of this output loses the verdict line (the engine prints it last)
+        StringBuilder noisy = new StringBuilder("[ 1.0] xnuhost I xnuhost: session ABI 1, mode takeover, pid 5\n");
+        noisy.append("[ 1.0] xnuhost I host: page 4096, user VA 39 bits, counter 19200000 Hz, PAC yes, keys shared across fork and threads\n");
+        noisy.append("[ 1.0] xnuhost I selftest: executable shared memfd mapping: yes\n");
+        for (int i = 0; i < 20_000; i++) {
+            noisy.append("[ 1.0] xnuhost I some other line number ").append(i).append(" of the engine's chatter\n");
+        }
+        noisy.append("[ 1.0] xnuhost I selftest: task factory: started; system-call trapping (seccomp): yes\n");
+        noisy.append("[ 1.0] xnuhost I selftest: this host can run xnuhost\n");
+        String digest = HostedSelftest.digest(noisy.toString());
+        assertTrue(digest.length() < 2000);
+        assertFalse("the first 8192 characters have no verdict", HostedSelftest.parse(noisy.substring(0, 8192), exit(0), false).ok());
+        assertTrue(HostedSelftest.parse(digest, exit(0), false).ok());
+        assertEquals(39, HostedSelftest.parse(digest, exit(0), false).userVaBits);
+    }
+
+    @Test
+    public void relevantLinesThemselvesAreBoundedToTheirHeadAndTail() {
+        // a flood of lines the parser reads: the host line (first) and the verdict (last) survive, the middle goes, each line is cut
+        StringBuilder flood = new StringBuilder("[ 1.0] xnuhost I host: page 4096, user VA 39 bits, counter 19200000 Hz, PAC yes, keys shared across fork and threads\n");
+        for (int i = 0; i < 1000; i++) {
+            flood.append("[ 1.0] xnuhost I selftest: note ").append(i).append(' ').append("x".repeat(1000)).append('\n');
+        }
+        flood.append("[ 1.0] xnuhost I selftest: this host can run xnuhost\n");
+        String digest = HostedSelftest.digest(flood.toString());
+        String[] lines = digest.split("\n");
+        assertEquals(60, lines.length);
+        for (String l : lines) {
+            assertTrue(l.length() <= 400);
+        }
+        assertTrue(digest.startsWith("[ 1.0] xnuhost I host: page 4096"));
+        assertTrue(HostedSelftest.parse(digest, exit(0), false).ok());
+        assertEquals("", HostedSelftest.digest(null));
+        assertEquals("", HostedSelftest.digest("CANNOT LINK EXECUTABLE: library \"libx.so\" not found\n"));
+    }
+
+    @Test
     public void theSummaryIsOneLineForTheLog() {
         String s = HostedSelftest.parse(S25_APP, exit(0), false).summary();
         assertEquals("ran, exit 0, page 4096, VA 39 bits, PAC yes, exec memfd yes, seccomp yes, max_map_count 0, verdict ok", s);

@@ -250,7 +250,8 @@ final class HostedPanel extends LinearLayout {
                     "Starts with a boot: the first picture after about a minute, the home screen after about three. RAM %d GB.",
                     HostedPrefs.ramMiB(activity) / 1024) + note + (warn == null ? "" : "\n" + warn))
                     + (last.isEmpty() ? "" : "\n" + last));
-            primary.setText(needsSet ? "Set up" : "Start");
+            // a phone that is out gets "Check again": the engine's check is kept per app version, engine and OS build
+            primary.setText(needsSet ? "Set up" : ready ? "Start" : "Check again");
             fillPrimary(!ready && !needsSet);
             stop.setVisibility(GONE);
             device.show(null, ready, false);
@@ -295,7 +296,13 @@ final class HostedPanel extends LinearLayout {
             return;
         }
         if (!ready) {
-            Toast.makeText(activity, problem.isEmpty() ? "iOS 27 is not ready" : problem, Toast.LENGTH_LONG).show();
+            // not ready: the checks run again, the engine's kept answer forgotten (HostedDevice.recheck), and the panel says what is
+            // still wrong; the reasons are in its detail line
+            Toast.makeText(activity, "Checking this phone again…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                HostedDevice.recheck(activity);
+                post(this::check);
+            }, "hosted-recheck").start();
             return;
         }
         if (Guest.running() || Guest.setupOwns() || SetupService.busy()) {

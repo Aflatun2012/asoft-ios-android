@@ -277,10 +277,14 @@ public class HostedService extends Service {
         boolean asked = STOPPING.equals(state);
         // a SIGKILL nobody here asked for: Android cut the child processes, or the phone ran short of memory (HostedPhantom.killText)
         boolean killed = HostedRun.signalOf(status) == 9 && !asked;
-        HostedPhantom.State limit = limitState;
-        String how = HostedRun.exitText(status, killed ? HostedPhantom.killText(Build.VERSION.SDK_INT, limit, lowestAvailKb) : null);
-        if (killed && limit == HostedPhantom.State.ACKNOWLEDGED) {
-            // "I lifted it another way" was taken on the user's word and this run was killed: the next Start asks again
+        HostedPhantom.State atStart = limitState;
+        // the limit as it is now: a read through adb at the kill (the number can have been reset since the start; the start's
+        // state is only ACKNOWLEDGED, SKIPPED, LIFTED, MONITOR_OFF or NOT_APPLICABLE here, because an on limit refuses the start)
+        HostedPhantom.State atKill = killed ? HostedPhantom.stateForKill(atStart, HostedPhantomAccess.stateAtKill(this)) : atStart;
+        String how = HostedRun.exitText(status, killed ? HostedPhantom.killText(Build.VERSION.SDK_INT, atStart, atKill, lowestAvailKb) : null);
+        if (killed && HostedPhantom.revokesAck(atStart, lowestAvailKb)) {
+            // "I lifted it another way" was taken on the user's word and this run was killed with memory to spare: the next Start
+            // asks again (a kill with memory short says nothing against it)
             HostedPhantomAccess.setAck(this, false);
             note("the answer \"lifted another way\" is taken back after the kill");
         }

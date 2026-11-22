@@ -102,6 +102,10 @@ final class HostedGate {
             if (why != null) {
                 v.reasons.add(why);
             }
+        } else if ("arm64-v8a".equals(f.abi) && f.sdk >= MIN_SDK) {
+            // the checks above passed and the engine was not run: it is not in this build, and without its check nothing says the
+            // CPU and the kernel can do what it needs (on a phone that failed the first checks it was left out on purpose)
+            v.reasons.add("iOS 27's engine (" + HostedRun.ENGINE + ") is not in this build, so this phone cannot be checked.");
         }
         if (!f.skip.contains("gpu") && f.gpu != GPU_ADRENO) {
             v.reasons.add("iOS 27 only runs on phones with a Qualcomm Adreno GPU for now; " + (f.gpu == GPU_MALI
@@ -132,12 +136,12 @@ final class HostedGate {
         return model != null && model.startsWith("SM-S938");
     }
 
-    private static final Pattern KERNEL = Pattern.compile("^\\s*(\\d+)\\.(\\d+)(?:[.\\-+_ ].*|$)", Pattern.DOTALL);
+    private static final Pattern KERNEL = Pattern.compile("^\\s*(\\d+)\\.(\\d+)(?!\\d).*$", Pattern.DOTALL);
 
     /**
      * {major, minor} of a kernel release as uname prints it ("6.6.30-android15-8-g1234", "5.10.168-android12-9-00001-gfd9",
-     * "5.4.147-qgki-g2b6", "4.14.186+", "6.1"); null when it does not start with two numbers. Also takes a /proc/version line
-     * ("Linux version 6.6.30 ...").
+     * "5.4.147-qgki-g2b6", "4.14.186+", "6.1", "5.15android"); null when it does not start with two numbers. Also takes a
+     * /proc/version line ("Linux version 6.6.30 ...").
      */
     static int[] kernelVersion(String release) {
         if (release == null) {
