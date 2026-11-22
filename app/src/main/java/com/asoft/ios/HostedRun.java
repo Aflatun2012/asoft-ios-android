@@ -28,6 +28,13 @@ final class HostedRun {
     private HostedRun() {}
 
     static final String ENGINE = "libxnuhost.so";
+    /**
+     * The AAudio helper xnuhost starts from beside its own executable in the overlay mode (the app's native library folder:
+     * an ELF program named like a library, the only kind of file an app may execute).
+     */
+    static final String AUDIO_HELPER = "liboneiosaudio.so";
+    /** xnuhost's mode here: the bridges an app's sandbox can have (xnuhost --help, runtime/bridges/README.md). */
+    static final String MODE = "overlay";
     static final String LOG = "xnuhost.log", LOG_PREV = "xnuhost.prev.log";
     /** TERM, then this long, then KILL (the finish rule of the test app's scripts). */
     static final long STOP_GRACE_MS = 20_000;
@@ -65,10 +72,14 @@ final class HostedRun {
     private static final Pattern SET = Pattern.compile("[a-z][a-z0-9-]*=[^\\s\\u0000]+");
 
     /**
-     * xnuhost's argument list (argv[0] first): session ABI 1, the bench mode (no host bridges: nothing that needs root),
-     * the image set, the Data store, the session folder, the guest's RAM, the display in a shared memfd, no evdev
-     * reader (the touches come through input.sock), Wi-Fi off. Never --runtime: that names a folder whose xnuhost.conf
-     * may carry the identity of the phone the PC staged; this mode makes none. @extraSets: more "key=value" settings.
+     * xnuhost's argument list (argv[0] first): session ABI 1, the overlay mode (the host bridges an app's sandbox can
+     * have, nothing that needs root: sound through liboneiosaudio.so beside the engine, the battery level, and the
+     * brightness and vibration iOS asks for as files in the session folder), the image set, the Data store, the
+     * session folder, the guest's RAM, the display in a shared memfd, no evdev reader (the touches come through
+     * input.sock), and Wi-Fi as a made-up access point with user-mode NAT behind it (wifi=user: no root, no tap; the
+     * host's nameservers come in @extraSets as wifi-dns=, HostedNet). Never --runtime: that names a folder whose
+     * xnuhost.conf may carry the identity of the phone the PC staged; this mode makes none. @extraSets: more
+     * "key=value" settings.
      */
     static List<String> command(String engine, File image, File data, File session, int ramMiB, List<String> extraSets) {
         if (engine == null || engine.isEmpty()) {
@@ -79,7 +90,7 @@ final class HostedRun {
         a.add("--session-abi");
         a.add("1");
         a.add("--mode");
-        a.add("bench");
+        a.add(MODE);
         a.add("--image");
         a.add(image.getPath());
         a.add("--data");
@@ -94,7 +105,7 @@ final class HostedRun {
         a.add("--set");
         a.add("input-socket=1");
         a.add("--set");
-        a.add("wifi=off");
+        a.add("wifi=user");
         if (extraSets != null) {
             for (String s : extraSets) {
                 if (!SET.matcher(s).matches() || s.startsWith("runtime=")) {
@@ -151,7 +162,58 @@ final class HostedRun {
                 return "The engine's SHA-256 is " + got.substring(0, 8) + ", runtime.json records " + sha.substring(0, 8);
             }
         }
+        return helperProblem(engine, runtimeJson);
+    }
+
+    /** The helper's file beside the engine (the native library folder). */
+    static File audioHelperFile(File engine) {
+        return new File(engine.getAbsoluteFile().getParentFile(), AUDIO_HELPER);
+    }
+
+    private static Map<?, ?> helperEntry(String runtimeJson) {
+        Object root = MiniJson.parse(runtimeJson);
+        Object h = root instanceof Map ? ((Map<?, ?>) root).get("audio_helper") : null;
+        return h instanceof Map ? (Map<?, ?>) h : null;
+    }
+
+    /**
+     * Why the audio helper beside @engine is not the one runtime.json records (null: it is, or this build has none or
+     * records none: iOS 27 then runs without sound, audioNote says so). Another file under that name would be started by
+     * xnuhost with the app's rights, so a helper that is there must be the recorded one.
+     */
+    static String helperProblem(File engine, String runtimeJson) {
+        Map<?, ?> m = helperEntry(runtimeJson);
+        File helper = audioHelperFile(engine);
+        if (m == null || !helper.isFile()) {
+            return null;
+        }
+        double size = MiniJson.num(m, "size", -1);
+        String sha = MiniJson.str(m, "sha256");
+        if (size >= 0 && helper.length() != (long) size) {
+            return "The audio helper is " + helper.length() + " bytes, runtime.json records " + (long) size;
+        }
+        if (!sha.isEmpty()) {
+            String got = sha256(helper);
+            if (got == null) {
+                return "The audio helper could not be read";
+            }
+            if (!got.equalsIgnoreCase(sha)) {
+                return "The audio helper's SHA-256 is " + got.substring(0, 8) + ", runtime.json records " + sha.substring(0, 8);
+            }
+        }
         return null;
+    }
+
+    /** One line for the log of a start: whether the sound helper is in this build (and which one). */
+    static String audioNote(File engine, String runtimeJson) {
+        File helper = audioHelperFile(engine);
+        if (!helper.isFile()) {
+            return "no audio helper (" + AUDIO_HELPER + ") in this build: iOS 27 has no sound";
+        }
+        String got = sha256(helper);
+        return "audio helper " + AUDIO_HELPER + " " + helper.length() + " bytes"
+                + (got == null ? "" : ", SHA-256 " + got.substring(0, 8))
+                + (helperEntry(runtimeJson) == null ? " (runtime.json records none)" : "");
     }
 
     static String sha256(File f) {
@@ -191,7 +253,10 @@ final class HostedRun {
         void sleep(long ms) throws InterruptedException;
     }
 
-    /** The command line (NUL separated) of an xnuhost of this mode: its own file, ABI 1, bench. */
+    /**
+     * The command line (NUL separated) of an xnuhost of this mode: its own file, ABI 1, overlay (bench too: the K0 and K1
+     * builds started it that way, and a run of one of them may still be there after an update).
+     */
     static boolean ownCmdline(String cmdline) {
         if (cmdline == null) {
             return false;
@@ -200,7 +265,7 @@ final class HostedRun {
         if (a.length < 5 || !(a[0].equals(ENGINE) || a[0].endsWith("/" + ENGINE))) {
             return false;
         }
-        return a[1].equals("--session-abi") && a[2].equals("1") && a[3].equals("--mode") && a[4].equals("bench");
+        return a[1].equals("--session-abi") && a[2].equals("1") && a[3].equals("--mode") && (a[4].equals(MODE) || a[4].equals("bench"));
     }
 
     /** The pid in session/xnuhost.pid ("123\n"); 0 when there is none or it is not a pid. */

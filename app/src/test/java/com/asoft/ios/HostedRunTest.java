@@ -55,14 +55,14 @@ public class HostedRunTest {
     // -- the command line
 
     @Test
-    public void theCommandLineIsTheOneTheTestAppRan() {
+    public void theCommandLineIsTheOverlayModesWithTheNatedWifi() {
         List<String> c = HostedRun.command("/lib/libxnuhost.so", new File("/f/image"), new File("/f/run/data"),
                 new File("/f/run/session"), 4096, null);
         // File.getPath() is the platform's: the expected paths are made the same way
-        assertEquals(Arrays.asList("/lib/libxnuhost.so", "--session-abi", "1", "--mode", "bench", "--image",
+        assertEquals(Arrays.asList("/lib/libxnuhost.so", "--session-abi", "1", "--mode", "overlay", "--image",
                 new File("/f/image").getPath(), "--data", new File("/f/run/data").getPath(), "--session",
                 new File("/f/run/session").getPath(), "--ram", "4096M", "--display", "shm", "--no-input",
-                "--set", "input-socket=1", "--set", "wifi=off"), c);
+                "--set", "input-socket=1", "--set", "wifi=user"), c);
     }
 
     @Test
@@ -132,14 +132,53 @@ public class HostedRunTest {
         assertNotNull(HostedRun.engineProblem(good, "{\"mode\":1}"));
     }
 
+    private static final String RUNTIME_WITH_HELPER = "{\"engine\":{\"file\":\"libxnuhost.so\",\"size\":5,\"sha256\":"
+            + "\"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"},\"audio_helper\":{\"file\":\"liboneiosaudio.so\","
+            + "\"size\":5,\"sha256\":\"486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7\"}}";      // "hello", "world"
+
+    @Test
+    public void theAudioHelperBesideTheEngineIsTheOneRuntimeJsonRecordsOrNoneAtAll() throws IOException {
+        File engine = write(HostedRun.ENGINE, "hello".getBytes(StandardCharsets.US_ASCII));
+        // no helper in this build: iOS 27 runs without sound, the start is not refused
+        assertNull(HostedRun.engineProblem(engine, RUNTIME_WITH_HELPER));
+        assertTrue(HostedRun.audioNote(engine, RUNTIME_WITH_HELPER).contains("no audio helper"));
+        // the recorded one: started by xnuhost from beside the engine
+        File helper = write(HostedRun.AUDIO_HELPER, "world".getBytes(StandardCharsets.US_ASCII));
+        assertNull(HostedRun.engineProblem(engine, RUNTIME_WITH_HELPER));
+        assertTrue(HostedRun.audioNote(engine, RUNTIME_WITH_HELPER).contains("486ea462"));
+        assertEquals(helper.getAbsoluteFile(), HostedRun.audioHelperFile(engine));
+        // another file under that name would be run with the app's rights: refused, like another engine
+        write(HostedRun.AUDIO_HELPER, "wurld".getBytes(StandardCharsets.US_ASCII));
+        String other = HostedRun.engineProblem(engine, RUNTIME_WITH_HELPER);
+        assertTrue(other, other != null && other.contains("audio helper") && other.contains("SHA-256"));
+        write(HostedRun.AUDIO_HELPER, "worlds".getBytes(StandardCharsets.US_ASCII));
+        String longer = HostedRun.engineProblem(engine, RUNTIME_WITH_HELPER);
+        assertTrue(longer, longer != null && longer.contains("6 bytes"));
+        // a runtime.json that records no helper checks none
+        assertNull(HostedRun.engineProblem(engine, RUNTIME));
+        assertTrue(HostedRun.audioNote(engine, RUNTIME).contains("runtime.json records none"));
+        // and the engine's own problem is told first
+        assertTrue(HostedRun.engineProblem(new File(dir, "none"), RUNTIME_WITH_HELPER).contains("not in this build"));
+    }
+
+    @Test
+    public void theHostsNameserversGoOnTheCommandLineAsOneSetting() {
+        List<String> c = HostedRun.command("/lib/libxnuhost.so", new File("i"), new File("d"), new File("s"), 4096,
+                Arrays.asList("render=fast", "wifi-dns=192.168.1.1,8.8.8.8"));
+        int at = c.indexOf("wifi-dns=192.168.1.1,8.8.8.8");
+        assertTrue(c.toString(), at > 0 && "--set".equals(c.get(at - 1)));
+        assertTrue(c.toString(), c.indexOf("wifi=user") > 0 && c.indexOf("wifi=user") < at);       // user's, then its servers
+    }
+
     // -- which process is xnuhost
 
-    private static final String OWN = "/data/app/x/lib/arm64/libxnuhost.so\0--session-abi\0001\0--mode\0bench\0--image\0/f\0";
+    private static final String OWN = "/data/app/x/lib/arm64/libxnuhost.so\0--session-abi\0001\0--mode\0overlay\0--image\0/f\0";
 
     @Test
     public void onlyAnXnuhostOfThisModeIsOurs() {
         assertTrue(HostedRun.ownCmdline(OWN));
-        assertTrue(HostedRun.ownCmdline("libxnuhost.so\0--session-abi\0001\0--mode\0bench\0"));
+        assertTrue(HostedRun.ownCmdline("libxnuhost.so\0--session-abi\0001\0--mode\0overlay\0"));
+        assertTrue(HostedRun.ownCmdline("libxnuhost.so\0--session-abi\0001\0--mode\0bench\0"));      // a K0 or K1 run still there after an update
         assertFalse(HostedRun.ownCmdline("/data/app/x/lib/arm64/libxnuhost.so\0--session-abi\0001\0--mode\0takeover\0"));
         assertFalse(HostedRun.ownCmdline("/data/app/x/lib/arm64/libxnuhost.so\0--selftest\0"));
         assertFalse(HostedRun.ownCmdline("/system/bin/sh\0-c\0libxnuhost.so --session-abi 1 --mode bench\0"));
