@@ -794,9 +794,20 @@ final class CrashText {
     private static final String[] TELLING = {"stopped", "crash", "app exit", "failed", "held", "paused", "error", "fatal",
             "not enough room", "out of memory", "killed", "not written"};
 
-    /** Lines that look like these words but are not a problem of the user's: the update check, the GPU check (it has its own log). */
+    /**
+     * The statistics line Guest writes at the end of a run ("disk root: reads 4 (failed 0), writes 71 (failed 0), flushes 4
+     * (failed 0)"), with all three failed counts 0: a healthy line that only contains the word "failed".
+     */
+    private static final Pattern DISK_STATS_CLEAN = Pattern.compile(
+            "^disk [^:]+: reads \\d+ \\(failed 0\\), writes \\d+ \\(failed 0\\), flushes \\d+ \\(failed 0\\)$");
+
+    /**
+     * Lines that look like these words but are not a problem of the user's: the update check, the GPU check (it has its
+     * own log), the disk statistics of a run in which no operation failed.
+     */
     private static boolean routine(String l) {
-        return l.startsWith("update check") || l.startsWith("gpu check:") || l.contains("slow server");
+        return l.startsWith("update check") || l.startsWith("gpu check:") || l.contains("slow server")
+                || DISK_STATS_CLEAN.matcher(l).matches();
     }
 
     /**
