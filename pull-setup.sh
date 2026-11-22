@@ -9,6 +9,7 @@
 #   setup/tools/*.py                    what makes payload.bin (Send-ToPhone.ps1's tools)
 #   setup/asoft-setup.json              the member and step list the installers share (installer/ there,
 #                                       else setup/ here)
+#   setup/hosted27.json                 iOS 27's pins for the hosted XNU mode (setup/ here, always)
 #   setup/steps/{ios26,watchos}         the PC installers' Linux step bodies (ios26/steps, watchos/steps)
 #   setup/scripts/{ios26,watchos}       the scripts those bodies and the phone's jobs run (ios26/scripts,
 #                                       watchos/scripts): iOS 26 and watchOS from Apple (PhoneSetup26)
@@ -49,6 +50,9 @@ if [ -f "$src/installer/asoft-setup.json" ]; then
 else
     cp "$here/setup/asoft-setup.json" "$a/setup/"
 fi
+# iOS 27 for the hosted XNU mode (PhoneSetupHosted): no PC installer reads it, so it is this repository's own file and is
+# copied whichever asoft-setup.json was taken above (an asoft-ios copy would not have it)
+cp "$here/setup/hosted27.json" "$a/setup/"
 [ "${ONLY:-}" = setup ] || sha256sum "$a"/helper/* "$a"/xnu/*
 sha256sum "$a"/setup/asoft-setup.json
 echo "steps: $(ls "$a"/setup/steps/*/ | grep -c '\.sh$'), scripts: $(ls "$a"/setup/scripts/*/ | grep -vc '^$\|:$'), phone jobs: $(ls "$a"/setup/phone/jobs | wc -l)"
