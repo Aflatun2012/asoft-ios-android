@@ -82,6 +82,11 @@ final class HostedSetupCore {
         volatile Runnable hold;
         /** The kit step's source: null for the plan's url, or a local path (the tests' and the PC harness'). */
         volatile String kitUrl;
+        /**
+         * The kit step's source when kitUrl names none: a stream of the whole tar that the shell opens (the copy a dev build
+         * carries in its assets). Checked against the pins like a download. Null: the plan's url.
+         */
+        volatile KitStream kitStream;
 
         Env(File root, HostedSetupPlan plan, PhoneSetup.Progress progress, BooleanSupplier cancelled, IpswFetch[] current,
                 Unpack.KeySource keys, Unpack.Hole hole, Consumer<String> clearDone, String url) {
@@ -95,6 +100,11 @@ final class HostedSetupCore {
             this.clearDone = clearDone;
             this.url = url;
         }
+    }
+
+    /** Opens the kit tar from somewhere that is not a url or a path (Env.kitStream). */
+    interface KitStream {
+        java.io.InputStream open() throws IOException;
     }
 
     /**

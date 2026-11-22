@@ -13,3 +13,5 @@ app/src/main/assets/setup/
 __pycache__/
 # the hosted XNU mode's engine (OneiOS's xnuhost; no licence yet): pull-xnuhost.sh, debug builds only
 app/src/debug/jniLibs/
+# the hosted XNU setup's helper files (the kit tar; no licence yet): pull-hosted-kit.sh, debug builds only
+app/src/debug/assets/

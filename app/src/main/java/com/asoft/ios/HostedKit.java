@@ -31,7 +31,8 @@ import java.util.function.BooleanSupplier;
  *
  * Idempotent: a setup/kit/ that holds exactly the pinned files (every size and SHA-256) is the result and nothing is
  * fetched; a whole kit.tar that was not unpacked yet is unpacked without a new download. Any file the tar has and the
- * pins do not list, or the other way round, is an error. The url may be a local path (the tests', the PC harness').
+ * pins do not list, or the other way round, is an error. The url may be a local path (the tests', the PC harness'), and
+ * the shell may hand in a stream instead (Env.kitStream: the copy a dev build carries); both are checked the same way.
  *
  * No Android classes: it runs on a PC JVM for the tests (HostedKitTest).
  */
@@ -165,16 +166,18 @@ final class HostedKit {
     }
 
     private static void fetch(HostedSetupCore.Env e, HostedSetupPlan.Kit kit) throws IOException {
-        String url = e.kitUrl != null ? e.kitUrl : kit.url;
+        HostedSetupCore.KitStream own = e.kitUrl == null ? e.kitStream : null;
+        String url = own != null ? "the app's own copy" : e.kitUrl != null ? e.kitUrl : kit.url;
+        String doing = own != null ? "Copying the iOS 27 helper files: " : "Downloading the iOS 27 helper files: ";
         File part = new File(tar(e.root).getPath() + ".part");
         part.delete();
-        e.progress.step(STEP, 0, "Downloading the iOS 27 helper files: 0.0 of " + mb(kit.size) + " MB");
+        e.progress.step(STEP, 0, doing + "0.0 of " + mb(kit.size) + " MB");
         MessageDigest d = sha256();
         long got = 0;
         boolean ok = false;
         InputStream in = null;
         try (OutputStream out = new FileOutputStream(part)) {
-            in = open(url);
+            in = own != null ? own.open() : open(url);
             byte[] buf = new byte[1 << 18];
             long lastReport = 0;
             int n;
@@ -191,7 +194,7 @@ final class HostedKit {
                 if (now - lastReport > 250_000_000L) {
                     lastReport = now;
                     e.progress.step(STEP, (int) Math.min(90, 90 * got / kit.size),
-                            "Downloading the iOS 27 helper files: " + mb(got) + " of " + mb(kit.size) + " MB");
+                            doing + mb(got) + " of " + mb(kit.size) + " MB");
                 }
             }
             ok = true;

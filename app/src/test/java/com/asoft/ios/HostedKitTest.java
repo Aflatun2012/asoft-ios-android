@@ -123,6 +123,49 @@ public class HostedKitTest {
     }
 
     @Test
+    public void aKitTheBuildCarriesIsTakenFromItsStreamAndCheckedTheSame() throws Exception {
+        // no path and no url that answers: the shell hands in a stream (the dev build's asset)
+        Env e = env(null);
+        int[] opened = {0};
+        e.kitStream = () -> {
+            opened[0]++;
+            return new java.io.FileInputStream(kit.tar);
+        };
+        HostedKit.run(e);
+        assertEquals(1, opened[0]);
+        assertKitIn();
+        assertTidy(false);
+        assertTrue(rec.steps.stream().anyMatch(s -> s.contains("Copying the iOS 27 helper files")));
+        assertFalse(rec.steps.stream().anyMatch(s -> s.contains("Downloading")));
+    }
+
+    @Test
+    public void aLocalPathGoesBeforeTheBuildsOwnCopy() throws Exception {
+        Env e = env(kit.tar.getPath());
+        e.kitStream = () -> {
+            throw new IOException("the stream must not be opened");
+        };
+        HostedKit.run(e);
+        assertKitIn();
+    }
+
+    @Test
+    public void aBuildsOwnCopyOfOtherBytesIsRefusedLikeADownload() throws Exception {
+        byte[] bytes = Files.readAllBytes(kit.tar.toPath());
+        bytes[bytes.length / 2] ^= 1;
+        Env e = env(null);
+        e.kitStream = () -> new java.io.ByteArrayInputStream(bytes);
+        try {
+            HostedKit.run(e);
+            org.junit.Assert.fail("a damaged copy was taken");
+        } catch (IOException ex) {
+            assertTrue(ex.getMessage(), ex.getMessage().contains("damaged in transfer"));
+        }
+        assertFalse(HostedKit.dir(root).exists());
+        assertTidy(false);
+    }
+
+    @Test
     public void aSecondRunFetchesNothing() throws Exception {
         HostedKit.run(env(kit.tar.getPath()));
         // the source is gone: a kit that is whole needs none

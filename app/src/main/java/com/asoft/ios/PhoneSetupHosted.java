@@ -224,7 +224,8 @@ final class PhoneSetupHosted {
             return false;
         }
         try {
-            return localKit(root(c), plan(c)) == null;
+            HostedSetupPlan plan = plan(c);
+            return localKit(root(c), plan) == null && kitAsset(c, plan) == null;
         } catch (IOException e) {
             return true;
         }
@@ -241,6 +242,23 @@ final class PhoneSetupHosted {
             String url = plan.needKit().url;
             File f = new File(HostedKernelImport.importDir(root), url.substring(url.lastIndexOf('/') + 1));
             return f.isFile() ? f.getPath() : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The helper files' tar when this build carries it: the asset hosted/<the release's file name> (pull-hosted-kit.sh puts
+     * it into the debug build's assets; no release carries it while OneiOS's tree has no licence). Checked against the pins
+     * like the download. Null when the build has none.
+     */
+    static String kitAsset(Context c, HostedSetupPlan plan) {
+        try {
+            String url = plan.needKit().url;
+            String name = "hosted/" + url.substring(url.lastIndexOf('/') + 1);
+            try (InputStream in = c.getAssets().open(name)) {
+                return name;
+            }
         } catch (IOException e) {
             return null;
         }
@@ -266,6 +284,10 @@ final class PhoneSetupHosted {
                 Unpack::punchHole, step -> clearDone(c, step), plan.url);
         env.hold = () -> holdWhileHot(c, p, cancelled);
         env.kitUrl = localKit(root(c), plan);
+        String asset = kitAsset(c, plan);
+        if (asset != null) {
+            env.kitStream = () -> c.getAssets().open(asset);
+        }
         startFree = c.getFilesDir().getUsableSpace();
         lowestFree = startFree;
         Thread sampler = new Thread(() -> {
