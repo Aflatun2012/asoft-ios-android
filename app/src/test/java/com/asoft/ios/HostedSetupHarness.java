@@ -33,8 +33,15 @@ import java.util.function.BooleanSupplier;
  * rebuilt manifest against (1), where the only difference should be data.seed's sha256 (the phone's seed has the awake keys
  * patched out). Neither needs the network.
  *
+ * K3's two steps (the kernel job, HostedKernelJob): "kernelkit" runs the kernel kit step (HostedKit with the kernel Spec) from the tar
+ * HOSTED_KERNEL_KIT names (default D:\asoft-android\tmp-hosted-kernel\kit\hosted27-kernel-kit-24A446.tar) into
+ * DIR/root/setup/kernelkit and compares the plan's kernelKit pins with the kit.json beside the tar; "kernelout" puts what the helper VM
+ * handed back (HOSTED_KERNEL_OUT, default D:\asoft-android\tmp-hosted-kernel\out: kernel.kc, kernel.kc.hashes, kernel.kc.binds.summary, sums.txt)
+ * in a kwork/ folder, runs the job's own output check (HostedKernelJob.verifyOut, the plan's pins) and takes the kernel in
+ * (HostedKernelImport.take) with the job's list as the reference. Neither needs the network.
+ *
  * Environment: HOSTED_PLAN (default setup/hosted27.json, found from the working directory or app/), HOSTED_REFERENCE (default
- * the PC set's manifest of this machine), HOSTED_KIT, HOSTED_KIT_JSON, HOSTED_IMAGE.
+ * the PC set's manifest of this machine), HOSTED_KIT, HOSTED_KIT_JSON, HOSTED_IMAGE, HOSTED_KERNEL_KIT, HOSTED_KERNEL_OUT.
  */
 public final class HostedSetupHarness {
     private HostedSetupHarness() {}
@@ -117,6 +124,9 @@ public final class HostedSetupHarness {
                 switch (s) {
                     case "plan": checkZipDirectory(plan); break;
                     case "compare": failed = compare(plan, root, reference, dir); break;
+                    case "kernelkit": failed += kernelKit(plan, env, dir); break;
+                    case "kernelout": failed += kernelOut(plan, new File(System.getenv().getOrDefault("HOSTED_KERNEL_OUT",
+                            "D:\\asoft-android\\tmp-hosted-kernel\\out")), dir); break;
                     case "kernelcheck": failed += kernelCheck(plan, new File(System.getenv().getOrDefault("HOSTED_IMAGE",
                             "D:\\asoft-android\\tmp-hosted-image")), dir); break;
                     case "manifest": failed += manifest(plan, reference, new File(System.getenv().getOrDefault("HOSTED_IMAGE",
@@ -304,6 +314,82 @@ public final class HostedSetupHarness {
      * file alone and compares it with the list the PC made; the copy's size and SHA-256 and the list's must equal the
      * reference set's. Returns the number of failed checks.
      */
+    private static void copy(File from, File to) throws IOException {
+        to.getParentFile().mkdirs();
+        Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** The kernel kit step over the tar (HOSTED_KERNEL_KIT), then the plan's kernelKit pins against the kit.json made with the tar. */
+    @SuppressWarnings("unchecked")
+    private static int kernelKit(HostedSetupPlan plan, HostedSetupCore.Env env, File dir) throws IOException {
+        File tar = new File(System.getenv().getOrDefault("HOSTED_KERNEL_KIT", "D:\\asoft-android\\tmp-hosted-kernel\\kit\\hosted27-kernel-kit-24A446.tar"));
+        File table = new File(tar.getParentFile(), "kit.json");
+        env.kernelKitUrl = tar.getPath();
+        HostedSetupCore.deleteTree(HostedKit.kernelDir(env.root));
+        HostedKit.run(env, HostedKit.kernel(env, 100));
+        int failed = 0;
+        HostedSetupPlan.Kit kit = plan.needKernelKit().kit;
+        String tarSha = Unpack.sha256(tar);
+        boolean ok = tar.length() == kit.size && tarSha.equals(kit.sha256);
+        failed += ok ? 0 : 1;
+        say((ok ? "PASS " : "FAIL ") + "the tar: " + tar.length() + " bytes, " + tarSha + (ok ? "" : " (the plan pins " + kit.size + ", " + kit.sha256 + ")"));
+        if (table.isFile()) {
+            Map<String, Object> t = HostedSetupCore.readObject(table);
+            Map<String, long[]> sizes = new java.util.LinkedHashMap<>();
+            Map<String, String> shas = new java.util.LinkedHashMap<>();
+            for (Object o : (List<Object>) t.get("files")) {
+                Map<String, Object> f = (Map<String, Object>) o;
+                sizes.put((String) f.get("path"), new long[] {((Number) f.get("bytes")).longValue()});
+                shas.put((String) f.get("path"), (String) f.get("sha256"));
+            }
+            boolean same = sizes.size() == kit.files.size();
+            for (HostedSetupPlan.KitFile k : kit.files) {
+                long[] sz = sizes.get(k.path);
+                same &= sz != null && sz[0] == k.size && k.sha256.equals(shas.get(k.path));
+            }
+            failed += same ? 0 : 1;
+            say((same ? "PASS " : "FAIL ") + "the plan's " + kit.files.size() + " kernel kit files equal " + table.getName() + " (" + sizes.size() + " files)");
+        } else {
+            say("no " + table + ": the files are not compared with it");
+        }
+        say("PASS the kernel kit step left " + HostedKit.kernelDir(env.root) + " as the pins say");
+        return failed;
+    }
+
+    /** What the helper VM handed back (HOSTED_KERNEL_OUT) through the job's own output check, the plan's pins and the taking in. */
+    private static int kernelOut(HostedSetupPlan plan, File out, File dir) throws IOException {
+        File answer = new File(dir, "kernel-answer"), kw = new File(answer, HostedKernelJob.KWORK), image = new File(dir, "kernel-answer-image");
+        HostedSetupCore.deleteTree(answer);
+        HostedSetupCore.deleteTree(image);
+        for (String n : new String[] {HostedKernelJob.KERNEL, HostedKernelJob.HASHES, HostedKernelJob.SUMMARY, HostedKernelJob.SUMS}) {
+            copy(new File(out, n), new File(kw, n));
+        }
+        int failed = 0;
+        try {
+            HostedKernelJob.verifyOut(answer, plan, pct -> {
+            }, () -> false);
+            say("PASS the job's output check (the files, sums.txt, the plan's pins for the kernel, its list and the audit line)");
+        } catch (IOException e) {
+            say("FAIL the job's output check: " + e.getMessage());
+            failed++;
+        }
+        File to = new File(dir, "kernel-made");
+        HostedSetupCore.deleteTree(to);
+        HostedKernelJob.place(answer, to);
+        HostedKernelJob.checkPins(plan, new File(to, "kernel.kc"), new File(to, "kernel.kc.hashes"), pct -> {
+        }, () -> false);
+        say("PASS checkPins on the placed files");
+        HostedKernelImport.Taken t = HostedKernelImport.take(new File(to, "kernel.kc"), new File(to, "kernel.kc.hashes"), image, plan.chunk, plan.build, d -> {
+        }, () -> false);
+        failed += t.listChecked ? 0 : 1;
+        say((t.listChecked ? "PASS" : "FAIL") + " taken in: " + t.size + " bytes, " + t.sha256 + ", the job's list equals the one made here (byte for byte)");
+        HostedSetupPlan.KernelKit k = plan.needKernelKit();
+        boolean pins = t.sha256.equals(k.kernel.sha256) && t.size == k.kernel.size && t.listSha256.equals(k.hashes.sha256);
+        failed += pins ? 0 : 1;
+        say((pins ? "PASS" : "FAIL") + " the taken kernel and list are the plan's result pins");
+        return failed;
+    }
+
     private static int kernelCheck(HostedSetupPlan plan, File image, File dir) throws IOException {
         File out = new File(dir, "kernel-import");
         File ref = new File(image, "kernel.kc.hashes");
