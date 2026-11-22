@@ -76,6 +76,13 @@ final class HostedSetupText {
         if (filesIn) {
             return notWhole(problem);
         }
+        if (problem.startsWith(NOTHING)) {
+            // nothing there at all: the way in, with no file path on the home screen
+            return "iOS 27 is not set up yet. Set up fetches it from Apple (about 11 GB) and makes the rest on this phone.";
+        }
         return problem + "\nSet up fetches the set from Apple, or a set copied by hand goes in " + path;
     }
+
+    /** What HostedImage.check says when the image folder is not there (the start of its text). */
+    static final String NOTHING = "No image set";
 }

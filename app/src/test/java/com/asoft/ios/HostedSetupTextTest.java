@@ -74,11 +74,16 @@ public class HostedSetupTextTest {
         assertFalse(HostedSetupText.panelDetail(true, "os.img is missing", "/data/hosted27/image").toLowerCase().contains("start"));
         // no word of the four-step days: the seed and the kernel are made by steps now
         assertFalse(HostedSetupText.PARTIAL.contains("still to come"));
-        // nothing made: what the check found, then Set up or a set copied in by hand
+        // nothing there at all: the way in, and no file path on the home screen
         String none = HostedSetupText.panelDetail(false, "No image set: /data/hosted27/image is not there", "/data/hosted27/image");
-        assertTrue(none, none.startsWith("No image set: /data/hosted27/image is not there\n"));
+        assertTrue(none, none.startsWith("iOS 27 is not set up yet"));
         assertTrue(none, none.contains("Set up"));
-        assertTrue(none, none.contains("copied by hand"));
-        assertTrue(none, none.endsWith("/data/hosted27/image"));
+        assertFalse(none, none.contains("/data"));
+        // some files there (a set copied in by hand, or one that lost a file): what the check found, then Set up or a hand copy
+        String some = HostedSetupText.panelDetail(false, "os.img is missing (10.4 GB)", "/data/hosted27/image");
+        assertTrue(some, some.startsWith("os.img is missing (10.4 GB)\n"));
+        assertTrue(some, some.contains("Set up"));
+        assertTrue(some, some.contains("copied by hand"));
+        assertTrue(some, some.endsWith("/data/hosted27/image"));
     }
 }
