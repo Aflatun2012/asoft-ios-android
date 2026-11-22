@@ -252,4 +252,58 @@ public class HostedInputLinkTest {
         assertEquals(3119, HostedTouch.map(1559.9f, 3120, 1560));
         assertEquals(1439, HostedTouch.map(10f, 1440, 0));          // a view with no size yet counts as one pixel wide
     }
+
+    // -- the bar's Home swipe and the bar's place
+
+    @Test
+    public void theHomeSwipeGoesUpFromTheBottomEdgeInTheMiddle() {
+        int[][] p = HostedGesture.homeSwipe(1440, 3120);
+        assertEquals(HostedGesture.STEPS, p.length);
+        assertEquals(720, p[0][0]);
+        assertTrue("starts inside the bottom edge: " + p[0][1], p[0][1] >= 3120 - 40 && p[0][1] < 3120);
+        assertEquals("ends at 45 % of the height", 3120 * 45 / 100, p[p.length - 1][1]);
+        for (int i = 1; i < p.length; i++) {
+            assertEquals("straight up", p[0][0], p[i][0]);
+            assertTrue("every step is higher: " + i, p[i][1] < p[i - 1][1]);
+        }
+        // the whole flick takes about as long as an `input swipe` of 300 ms
+        assertTrue((HostedGesture.STEPS - 1) * HostedGesture.STEP_MS <= 300);
+    }
+
+    @Test
+    public void theHomeSwipeIsAWholeTouchOnAFreeFinger() {
+        Frames f = new Frames();
+        HostedTouch t = new HostedTouch(f);
+        int[][] p = HostedGesture.homeSwipe(1440, 3120);
+        t.down(0, p[0][0], p[0][1]);
+        for (int i = 1; i < p.length; i++) {
+            assertTrue(t.move(0, p[i][0], p[i][1]));
+            t.endFrame();
+        }
+        t.up(0);
+        assertEquals(p.length + 1, f.frames.size());
+        assertEquals(new Ev(EV_KEY, BTN_TOUCH, 1), f.frames.get(0).get(4));
+        assertEquals(new Ev(EV_KEY, BTN_TOUCH, 0), f.frames.get(f.frames.size() - 1).get(2));
+    }
+
+    @Test
+    public void theHomeSwipeOfAnyFrameSizeStaysInsideIt() {
+        for (int[] size : new int[][] {{1440, 3120}, {1080, 2400}, {100, 100}, {1, 1}}) {
+            int[][] p = HostedGesture.homeSwipe(size[0], size[1]);
+            for (int[] pt : p) {
+                assertTrue(pt[0] >= 0 && pt[0] < Math.max(1, size[0]));
+                assertTrue(pt[1] >= 0 && pt[1] < size[1]);
+            }
+        }
+    }
+
+    @Test
+    public void theBarStaysWholeOnTheScreen() {
+        assertEquals(1000, HostedBar.top(1000, 3000, 500));
+        assertEquals(0, HostedBar.top(-50, 3000, 500));
+        assertEquals(2500, HostedBar.top(2900, 3000, 500));
+        assertEquals("the middle at first", 1250, HostedBar.topFor(-1f, 3000, 500));
+        assertEquals("a saved share of the height", 1500, HostedBar.topFor(0.5f, 3000, 500));
+        assertEquals("a share too low is pulled up", 2500, HostedBar.topFor(0.99f, 3000, 500));
+    }
 }

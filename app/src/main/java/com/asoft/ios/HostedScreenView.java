@@ -24,6 +24,7 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
     private final HostedScreen screen;
     private final HostedInputLink input;
     private final HostedTouch touch;
+    private boolean touchLocked;
 
     HostedScreenView(Context context, File sessionFolder) {
         super(context);
@@ -97,6 +98,9 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (touchLocked) {
+            return true;
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
@@ -133,5 +137,42 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
     /** A key (KEY_VOLUMEDOWN / KEY_VOLUMEUP / KEY_HOMEPAGE): press or release, each its own frame. */
     void sendKey(int code, boolean press) {
         touch.key(code, press);
+    }
+
+    /** The bar's touch lock: touches on the picture stay away from iOS (the fingers down are lifted). */
+    void setTouchLocked(boolean locked) {
+        touchLocked = locked;
+        if (locked) {
+            touch.cancelAll();
+        }
+    }
+
+    boolean touchLocked() {
+        return touchLocked;
+    }
+
+    /** iOS's Home: the swipe up from the bottom edge (HostedGesture), by the first finger slot that is free. */
+    void swipeHome() {
+        int free = 0;
+        while (free < HostedTouch.SLOTS - 1 && touch.isDown(free)) {
+            free++;
+        }
+        final int slot = free;
+        final int[][] points = HostedGesture.homeSwipe(screen.frameWidth() > 0 ? screen.frameWidth() : DEFAULT_W,
+                screen.frameHeight() > 0 ? screen.frameHeight() : DEFAULT_H);
+        for (int i = 0; i < points.length; i++) {
+            final int step = i;
+            postDelayed(() -> {
+                if (step == 0) {
+                    touch.down(slot, points[0][0], points[0][1]);
+                } else {
+                    touch.move(slot, points[step][0], points[step][1]);
+                    touch.endFrame();
+                }
+                if (step == points.length - 1) {
+                    touch.up(slot);
+                }
+            }, step * HostedGesture.STEP_MS);
+        }
     }
 }

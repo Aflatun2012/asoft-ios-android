@@ -44,6 +44,7 @@ public class HostedScreenActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private HostedScreenView screenView;
     private TextView cover;
+    private HostedBar bar;
     private int coverState = COVER_NONE;
     private File session;
     /** Uptime (ms) when the guest was first seen gone; 0 while it runs. */
@@ -80,6 +81,27 @@ public class HostedScreenActivity extends Activity {
         FrameLayout frame = new FrameLayout(this);
         frame.addView(screenView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(cover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // above the cover: the bar's buttons work while iOS's display is off or it is starting
+        bar = new HostedBar(this, new HostedBar.Actions() {
+            @Override
+            public void home() {
+                homeAction();
+            }
+
+            @Override
+            public void touchLock(boolean locked) {
+                if (screenView != null) {
+                    screenView.setTouchLocked(locked);
+                }
+            }
+        });
+        frame.addView(bar.view(), bar.layoutParams());
+        frame.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> {
+            if (b2 - t != ob - ot) {
+                bar.place();
+            }
+        });
+        bar.view().post(bar::place);
         setContentView(frame);
         applySystemBars();
         pollCover();
@@ -135,6 +157,19 @@ public class HostedScreenActivity extends Activity {
         }
     }
 
+    /** The bar's Home: iOS's display off, it wakes (Home key); starting, nothing; else the swipe up from the bottom edge. */
+    private void homeAction() {
+        if (screenView == null) {
+            return;
+        }
+        if (coverState == COVER_OFF) {
+            wakeGuest();
+        } else if (coverState == COVER_NONE) {
+            screenView.swipeHome();
+            Log.i(TAG, "screen: bar Home: swipe up sent");
+        }
+    }
+
     private void wakeGuest() {
         final HostedScreenView v = screenView;
         if (v == null) {
@@ -173,6 +208,9 @@ public class HostedScreenActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && screenView != null) {
             applySystemBars();
+            if (bar != null) {
+                bar.showToggles();
+            }
         }
     }
 
