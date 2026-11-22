@@ -274,10 +274,26 @@ final class HostedRun {
 
     /** @rawStatus: the wait status (Render.endStatus), -1 when unknown. */
     static String exitText(int rawStatus) {
+        return exitText(rawStatus, null);
+    }
+
+    /** The signal of a wait status (0: it exited). */
+    static int signalOf(int rawStatus) {
+        return rawStatus < 0 ? 0 : rawStatus & 0x7f;
+    }
+
+    /**
+     * As {@link #exitText(int)}; @killDetail (HostedPhantom.killText, starting with "; ") replaces the bare "(KILL: Android or
+     * the app)" after a SIGKILL that nobody here asked for.
+     */
+    static String exitText(int rawStatus, String killDetail) {
         if (rawStatus < 0) {
             return "xnuhost ended (how is not known)";
         }
         int sig = rawStatus & 0x7f;
+        if (sig == 9 && killDetail != null) {
+            return "xnuhost was ended by signal 9 (KILL)" + killDetail;
+        }
         if (sig != 0) {
             return "xnuhost was ended by signal " + sig + (sig == 9 ? " (KILL: Android or the app)" : "");
         }

@@ -78,6 +78,13 @@
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
+        <!-- what Start shows when Android's child process limit is in the way (HostedPhantom): steps, and the app's own way
+             through its Wireless debugging pairing. In the dev build's panel flow only; exported in the debug build only. -->
+        <activity
+            android:name=".HostedLimitActivity"
+            android:exported="${testExported}"
+            android:screenOrientation="portrait" />
+
         <service
             android:name=".HostedService"
             android:exported="${testExported}"

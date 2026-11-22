@@ -15,8 +15,9 @@ import java.util.Locale;
 
 /**
  * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): in the dev build, where the phone gate
- * (HostedDevice) says whether this phone can run it, and why not when it cannot. It starts the mode when the image set
- * is there (HostedImage) and otherwise says what is missing and
+ * (HostedDevice) says whether this phone can run it, and why not when it cannot. Start first asks about Android's child
+ * process limit (HostedPhantom) and opens its screen with the steps (HostedLimitActivity) when that is in the way. It starts
+ * the mode when the image set is there (HostedImage) and otherwise says what is missing and
  * opens Set up (SetupHostedScreen), which makes the set from Apple's servers; while that setup runs it shows how far it
  * is; while the mode runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files
  * itself while its window shows, so MainActivity only adds it.
@@ -36,8 +37,11 @@ final class HostedPanel extends LinearLayout {
     private boolean ready;
     /** The primary button opens Set up (there is nothing to start: the set is missing or being made). */
     private boolean opensSetup;
-    /** What the last check found about this phone (HostedDevice.check). */
+    /** What the last check found about this phone (HostedDevice.check) and about Android's child process limit (HostedPhantom). */
     private HostedGate.Verdict verdict;
+    private HostedPhantom.State limit;
+    /** A Start is asking about the child process limit (it may ask adb: a moment). */
+    private boolean limitChecking;
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
@@ -160,11 +164,13 @@ final class HostedPanel extends LinearLayout {
             HostedImage.Check image = HostedImage.check(HostedRun.image(root));
             boolean filesIn = PhoneSetupHosted.installed(activity);
             String state = HostedService.state();
-            // the phone's checks (the engine's self-check runs once and is kept): not on the UI thread
+            // the phone's checks (the engine's self-check runs once and is kept) and the limit's switch: not on the UI thread
             HostedGate.Verdict gate = HostedDevice.check(activity);
+            HostedPhantom.State ls = HostedPhantomAccess.state(activity, false);
             post(() -> {
                 checking = false;
                 verdict = gate;
+                limit = ls;
                 apply(state, image, engine, filesIn);
             });
         }, "hosted-panel").start();
@@ -237,11 +243,13 @@ final class HostedPanel extends LinearLayout {
             problem = why == null ? "" : why;
             setStatus(0xff48484a, ready ? "Ready" : "Not ready");
             String what = image.ok ? image.name + " · " + HostedImage.gb(image.bytes) + "\n" : "";
-            // a phone that passes the gate but was not tried says so
+            // a phone that passes the gate but was not tried says so; and Android's child process limit, which Start deals with
             String note = ready && verdict != null && verdict.note != null ? "\n" + verdict.note : "";
+            String warn = ready ? HostedLimitText.panelWarning(limit) : null;
             detail.setText((why != null ? why : what + String.format(Locale.ROOT,
                     "Starts with a boot: the first picture after about a minute, the home screen after about three. RAM %d GB.",
-                    HostedPrefs.ramMiB(activity) / 1024) + note) + (last.isEmpty() ? "" : "\n" + last));
+                    HostedPrefs.ramMiB(activity) / 1024) + note + (warn == null ? "" : "\n" + warn))
+                    + (last.isEmpty() ? "" : "\n" + last));
             primary.setText(needsSet ? "Set up" : "Start");
             fillPrimary(!ready && !needsSet);
             stop.setVisibility(GONE);
@@ -294,6 +302,31 @@ final class HostedPanel extends LinearLayout {
             Toast.makeText(activity, "Only one iOS at a time: turn the other off first", Toast.LENGTH_LONG).show();
             return;
         }
+        if (limitChecking) {
+            return;
+        }
+        // Android's child process limit first (HostedPhantom): with it on, iOS 27 is cut off within moments, so the start
+        // is a screen with the steps instead. It may ask adb through the Wireless debugging pairing: off the UI thread.
+        limitChecking = true;
+        new Thread(() -> {
+            HostedPhantom.State ls = HostedPhantomAccess.state(activity, true);
+            activity.runOnUiThread(() -> {
+                limitChecking = false;
+                limit = ls;
+                if (activity.isFinishing()) {
+                    return;
+                }
+                if (HostedPhantom.blocksStart(ls)) {
+                    activity.startActivity(new Intent(activity, HostedLimitActivity.class));
+                    return;
+                }
+                askAndStart();
+            });
+        }, "hosted-limit").start();
+    }
+
+    /** The memory sheet, then the service and the screen. */
+    private void askAndStart() {
         LowMemory.askBeforeStart(activity, "iOS 27", HostedPrefs.needBytes(HostedPrefs.ramMiB(activity)), () -> {
             try {
                 HostedService.start(activity);

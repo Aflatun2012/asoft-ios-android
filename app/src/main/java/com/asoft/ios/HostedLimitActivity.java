@@ -1,0 +1,324 @@
+package com.asoft.ios;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * What the panel's Start shows when Android's limit on an app's child processes is, or may be, in force (HostedPhantom): why
+ * iOS 27 meets it, the steps in Settings (Android 14 and later have a switch in Developer options), and the app's own way
+ * through its Wireless debugging pairing (WirelessAdb), which asks first and says exactly which two settings it changes and how
+ * to put them back. "Check again" reads the state again (with adb when the pairing is there); for a limit the app cannot read, the
+ * user can say they lifted it another way. The words are HostedLimitText.
+ */
+public class HostedLimitActivity extends Activity {
+    private static final int REQ_NOTIFICATIONS = 8;
+
+    private LinearLayout box;
+    private HostedPhantom.Reading reading;
+    private HostedPhantom.State state;
+    /** An adb call is running (a lift, its read, an undo): taps wait. */
+    private boolean busy;
+    /** The newest refresh: an older one that comes back later is dropped. */
+    private int generation;
+
+    private int dp(float v) {
+        return Ui.dp(this, v);
+    }
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        DevNight.apply(this);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setFitsSystemWindows(true);
+        box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(22), dp(18), dp(30));
+        scroll.addView(box);
+        setContentView(scroll);
+        Ui.text(this, box, "Checking…", 15, Ui.DIM);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh(true);
+    }
+
+    /** Reads the state off the main thread (with adb when the pairing is there and on), then draws. */
+    private void refresh(boolean adb) {
+        final int gen = ++generation;
+        new Thread(() -> {
+            HostedPhantom.Reading r = HostedPhantomAccess.read(this, adb);
+            HostedPhantom.State s = HostedPhantom.decide(r);
+            runOnUiThread(() -> {
+                if (gen != generation || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                reading = r;
+                state = s;
+                draw();
+            });
+        }, "hosted-limit-read").start();
+    }
+
+    private TextView add(TextView t, int topDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.topMargin = dp(topDp);
+        box.addView(t, lp);
+        return t;
+    }
+
+    private TextView text(String s, float sp, int color, int topDp) {
+        TextView t = Ui.text(this, box, s, sp, color);
+        t.setLineSpacing(dp(2), 1f);
+        ((LinearLayout.LayoutParams) t.getLayoutParams()).topMargin = dp(topDp);
+        return t;
+    }
+
+    private void draw() {
+        box.removeAllViews();
+        boolean blocks = HostedPhantom.blocksStart(state);
+        boolean paired = WirelessAdb.paired(this) && !WirelessAdb.refused(this);
+        TextView title = text(HostedLimitText.headline(state), 24, Ui.TEXT, 0);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        text(HostedLimitText.finding(state, reading), 14, Ui.DIM, 8);
+        if (blocks) {
+            text(HostedLimitText.WHY, 14.5f, Ui.TEXT, 16);
+            drawSettingsWay();
+            drawAppWay(paired);
+            if (state == HostedPhantom.State.ASSUMED_ON) {
+                Ui.line(this, box, 22, 0);
+                add(Ui.capsule(this, HostedLimitText.ACK_BUTTON, true, v -> {
+                    HostedPhantomAccess.setAck(this, true);
+                    Toast.makeText(this, "Noted. Start tries it.", Toast.LENGTH_SHORT).show();
+                    refresh(false);
+                }), 16);
+                text(HostedLimitText.ACK_NOTE, 12.5f, Ui.FAINT, 6);
+            }
+        } else {
+            text("iOS 27 can start now: go back and tap Start.", 14.5f, Ui.TEXT, 16);
+        }
+        String undo = HostedLimitText.undoOffer(HostedPhantomAccess.appliedByApp(this));
+        if (undo != null) {
+            Ui.line(this, box, 22, 0);
+            text(undo, 13.5f, Ui.DIM, 14);
+            add(Ui.link(this, "Undo", Ui.RED, v -> undo()), 4);
+        }
+        Ui.line(this, box, 22, 0);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.addView(Ui.capsule(this, "Check again", !blocks, v -> {
+            Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show();
+            refresh(true);
+        }), new LinearLayout.LayoutParams(-2, -2));
+        row.addView(Ui.link(this, "Back", Ui.LINK, v -> finish()), new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+        rlp.topMargin = dp(18);
+        box.addView(row, rlp);
+    }
+
+    /** The Settings way: numbered steps and the button (Android 14 and later), or what an Android without the switch has. */
+    private void drawSettingsWay() {
+        int sdk = reading.sdk;
+        text("In Settings", 17, Ui.TEXT, 22).setTypeface(Ui.MEDIUM);
+        List<String> steps = HostedLimitText.settingsSteps(sdk);
+        if (steps.isEmpty()) {
+            text(HostedLimitText.noSwitchNote(sdk), 14, Ui.DIM, 6);
+            return;
+        }
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < steps.size(); i++) {
+            b.append(i > 0 ? "\n" : "").append(i + 1).append(". ").append(steps.get(i));
+        }
+        text(b.toString(), 14, Ui.DIM, 6);
+        add(Ui.capsule(this, "Open Developer options", false, v -> openDeveloperOptions()), 12);
+    }
+
+    /** The app's own way: through the Wireless debugging pairing. */
+    private void drawAppWay(boolean paired) {
+        text("Or let the app do it", 17, Ui.TEXT, 26).setTypeface(Ui.MEDIUM);
+        if (!WirelessAdb.supported()) {
+            text("Needs Android 11 or later.", 14, Ui.DIM, 6);
+            return;
+        }
+        text(HostedLimitText.liftOffer(paired, WirelessAdb.switchedOn(this) != 0), 14, Ui.DIM, 6);
+        add(Ui.capsule(this, HostedLimitText.liftButton(paired), paired, v -> lift()), 12);
+    }
+
+    // -- the app's own way
+
+    private static String why(IOException e) {
+        return WirelessAdb.lastError != null ? WirelessAdb.lastError : String.valueOf(e.getMessage());
+    }
+
+    private void lift() {
+        if (busy) {
+            return;
+        }
+        if (!WirelessAdb.paired(this) || WirelessAdb.refused(this)) {
+            startPairing();
+            return;
+        }
+        if (WirelessAdb.switchedOn(this) == 0) {
+            Toast.makeText(this, "Turn Wireless debugging on first (Developer options, on Wi-Fi).", Toast.LENGTH_LONG).show();
+            openDeveloperOptions();
+            return;
+        }
+        busy = true;
+        Toast.makeText(this, "Reading the settings…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            HostedPhantom.AdbRead before = null;
+            String error = null;
+            try {
+                before = HostedPhantomAccess.readViaAdb(this);
+            } catch (IOException e) {
+                error = why(e);
+            }
+            HostedPhantom.AdbRead b = before;
+            String er = error;
+            runOnUiThread(() -> {
+                busy = false;
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (b == null) {
+                    say(HostedLimitText.liftResult(false, er));
+                } else {
+                    confirmLift(b);
+                }
+            });
+        }, "hosted-limit-read").start();
+    }
+
+    /** Says exactly what will change and how to undo it; nothing is written before "Lift it". */
+    private void confirmLift(HostedPhantom.AdbRead before) {
+        new AlertDialog.Builder(this)
+                .setTitle(HostedLimitText.CONFIRM_TITLE)
+                .setMessage(HostedLimitText.confirmBody(before))
+                .setPositiveButton("Lift it", (d, w) -> doLift(before))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void doLift(HostedPhantom.AdbRead before) {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        Toast.makeText(this, "Changing the settings…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String result;
+            try {
+                result = HostedLimitText.liftResult(HostedPhantomAccess.apply(this, before), null);
+            } catch (IOException e) {
+                result = HostedLimitText.liftResult(false, why(e));
+            }
+            String text = result;
+            runOnUiThread(() -> {
+                busy = false;
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                say(text);
+                refresh(false);
+            });
+        }, "hosted-limit-lift").start();
+    }
+
+    private void undo() {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        Toast.makeText(this, "Putting the settings back…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String error = null;
+            try {
+                HostedPhantomAccess.undo(this);
+            } catch (IOException e) {
+                error = why(e);
+            }
+            String er = error;
+            runOnUiThread(() -> {
+                busy = false;
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                say(HostedLimitText.undoResult(er));
+                refresh(false);
+            });
+        }, "hosted-limit-undo").start();
+    }
+
+    private void say(String text) {
+        new AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
+    // -- the pairing and Developer options (the same steps as the home screen's Wireless debugging row)
+
+    private void startPairing() {
+        // the code goes into a notification: Android 13 and later ask the user for those first
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Pair with Wireless debugging")
+                .setMessage("1. Tap Pair: Developer options open.\n"
+                        + "2. Wireless debugging (needs Wi-Fi): on, then \"Pair device with pairing code\".\n"
+                        + "3. A notification of this app asks for the six digits: type them there, without leaving that screen.\n"
+                        + "4. Come back here and tap Check again.\n\n"
+                        + "Only this app, on this phone, uses the pairing.")
+                .setPositiveButton("Pair", (d, w) -> {
+                    WadbPairService.start(this);
+                    openDeveloperOptions();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != REQ_NOTIFICATIONS) {
+            return;
+        }
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            startPairing();
+        } else {
+            Toast.makeText(this, "The pairing code is typed into a notification of this app: allow its notifications first.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openDeveloperOptions() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "Developer options are off: Settings > About phone > Software information, tap Build number "
+                    + "seven times, then open Developer options.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        generation++;
+        super.onDestroy();
+    }
+}
