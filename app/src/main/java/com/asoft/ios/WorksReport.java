@@ -22,8 +22,8 @@ import java.util.Locale;
  *
  * Kept: files/devices.json (the last fetched list) and files/works/GUEST.json (the guest's good run, WorksRun)
  * with the preferences file "works": listAt (when the list was fetched), dismissed.GUEST / opened.GUEST (the app
- * version the user said "Not now" or opened the report on), setup.ios16 / setup.a26 (SetupTimes of the last finished
- * setup). The list is fetched with the update check (UpdateCheck.check), at most once a day, and only while the
+ * version the user said "Not now" or opened the report on), setup.ios16 / setup.a26 / setup.hosted27 (SetupTimes of
+ * the last finished setup). The list is fetched with the update check (UpdateCheck.check), at most once a day, and only while the
  * update check is on. Nothing is sent by the app: the issue is the user's to read and submit.
  */
 final class WorksReport {
@@ -190,9 +190,14 @@ final class WorksReport {
 
     // -- the setup
 
-    /** A setup run of @a26 (iOS 26 / watchOS) or iOS 16 finished: what it took. */
-    static void setupDone(Context c, boolean a26, SetupTimes t) {
-        prefs(c).edit().putString(a26 ? "setup.a26" : "setup.ios16", t.toJson()).apply();
+    /** A setup run of @target ("ios16", "a26": iOS 26 / watchOS, or "hosted27": iOS 27's image set) finished: what it took. */
+    static void setupDone(Context c, String target, SetupTimes t) {
+        prefs(c).edit().putString(setupKey(target), t.toJson()).apply();
+    }
+
+    /** The preference that keeps the last finished setup's times of @target: "setup.ios16", "setup.a26" or "setup.hosted27". */
+    static String setupKey(String target) {
+        return SetupService.HOSTED27.equals(target) ? "setup.hosted27" : "a26".equals(target) ? "setup.a26" : "setup.ios16";
     }
 
     // -- the offer

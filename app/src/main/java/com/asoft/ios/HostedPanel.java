@@ -15,13 +15,15 @@ import java.util.Locale;
 
 /**
  * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): the dev build on the S25 Ultra only
- * (HostedDevice). It starts the mode when the image set is there (HostedImage) and otherwise says what is missing; while
- * it runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files itself while its
- * window shows, so MainActivity only adds it.
+ * (HostedDevice). It starts the mode when the image set is there (HostedImage) and otherwise says what is missing and
+ * opens Set up (SetupHostedScreen), which makes the set from Apple's servers; while that setup runs it shows how far it
+ * is; while the mode runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files
+ * itself while its window shows, so MainActivity only adds it.
  */
 final class HostedPanel extends LinearLayout {
     private static final long POLL_MS = 1500;
-    private static final int[] TINT = {0xffff9a5a, 0xffe8478b, 0xff7a4bd6};
+    /** The device's tint, which Set up's section for iOS 27 (SetupHostedScreen) draws too. */
+    static final int[] TINT = {0xffff9a5a, 0xffe8478b, 0xff7a4bd6};
 
     private final Activity activity;
     private final DeviceView device;
@@ -31,6 +33,8 @@ final class HostedPanel extends LinearLayout {
     /** What the last poll found: what the primary button does. */
     private String problem = "";
     private boolean ready;
+    /** The primary button opens Set up (there is nothing to start: the set is missing or being made). */
+    private boolean opensSetup;
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
@@ -134,25 +138,33 @@ final class HostedPanel extends LinearLayout {
         final boolean engine = HostedRun.engineFile(activity).isFile();
         new Thread(() -> {
             HostedImage.Check image = HostedImage.check(HostedRun.image(root));
+            boolean filesIn = PhoneSetupHosted.installed(activity);
             String state = HostedService.state();
             post(() -> {
                 checking = false;
-                apply(state, image, engine);
+                apply(state, image, engine, filesIn);
             });
         }, "hosted-panel").start();
     }
 
     private void apply(String state, HostedImage.Check image) {
-        apply(state, image, HostedRun.engineFile(activity).isFile());
+        apply(state, image, HostedRun.engineFile(activity).isFile(), false);
     }
 
-    private void apply(String state, HostedImage.Check image, boolean engine) {
+    /** The setup of iOS 27's files runs (or is paused): SetupService's state, as the home screen reads the others'. */
+    private static boolean setupRuns() {
+        return SetupService.state.running && SetupService.HOSTED27.equals(SetupService.state.target);
+    }
+
+    /** @filesIn: every setup step is done (PhoneSetupHosted.installed), which is not yet a set that starts (@image). */
+    private void apply(String state, HostedImage.Check image, boolean engine, boolean filesIn) {
         boolean up = !HostedService.IDLE.equals(state);
         boolean starting = HostedService.STARTING.equals(state), stopping = HostedService.STOPPING.equals(state);
         String err = HostedService.startError;
         String last = err != null ? "Did not run: " + firstLines(err, 2) : HostedService.lastEnd.isEmpty() ? "" : "Last run: " + HostedService.lastEnd;
         if (up) {
             ready = true;
+            opensSetup = false;
             problem = "";
             setStatus(stopping || starting ? Ui.ORANGE : Ui.GREEN, stopping ? "Stopping…" : starting ? "Starting…" : "Running");
             detail.setText(stopping ? "xnuhost ends its tasks and syncs the Data store."
@@ -162,9 +174,24 @@ final class HostedPanel extends LinearLayout {
             fillPrimary(false);
             stop.setVisibility(stopping ? GONE : VISIBLE);
             device.show(null, true, !starting && !stopping);
+        } else if (setupRuns()) {
+            // the setup that makes the set runs: how far it is, and the button opens its page
+            SetupService.State s = SetupService.state;
+            String progress = SetupState.runningHosted(activity);
+            ready = false;
+            opensSetup = true;
+            problem = "";
+            setStatus(Ui.ORANGE, s.paused ? "Paused" : "Setting up");
+            String now = s.held && s.holdNote != null ? s.holdNote : s.text;
+            detail.setText((progress == null ? "" : progress) + (now.isEmpty() ? "" : (progress == null ? "" : "\n") + now));
+            primary.setText("Show");
+            fillPrimary(false);
+            stop.setVisibility(GONE);
+            device.show(null, false, false);
         } else if (image == null) {
             // before the first check (it runs off the UI thread)
             ready = false;
+            opensSetup = false;
             problem = "";
             setStatus(0xff48484a, "Checking…");
             detail.setText("");
@@ -174,20 +201,24 @@ final class HostedPanel extends LinearLayout {
             device.show(null, false, false);
         } else {
             String why = HostedDevice.problem(activity);
+            boolean needsSet = false;
             if (why == null && !image.ok) {
-                why = image.problem + "\nThe set goes in " + HostedRun.image(HostedRun.root(activity)).getPath();
+                // the set is missing or not whole: Set up makes it (and a set copied in by hand works as well)
+                needsSet = true;
+                why = HostedSetupText.panelDetail(filesIn, image.problem, HostedRun.image(HostedRun.root(activity)).getPath());
             } else if (why == null && !engine) {
                 why = "The engine (" + HostedRun.ENGINE + ") is not in this build.";
             }
             ready = why == null;
+            opensSetup = needsSet;
             problem = why == null ? "" : why;
             setStatus(0xff48484a, ready ? "Ready" : "Not ready");
             String what = image.ok ? image.name + " · " + HostedImage.gb(image.bytes) + "\n" : "";
             detail.setText((why != null ? why : what + String.format(Locale.ROOT,
                     "Starts with a boot: the first picture after about a minute, the home screen after about three. RAM %d GB.",
                     HostedPrefs.ramMiB(activity) / 1024)) + (last.isEmpty() ? "" : "\n" + last));
-            primary.setText("Start");
-            fillPrimary(!ready);
+            primary.setText(needsSet ? "Set up" : "Start");
+            fillPrimary(!ready && !needsSet);
             stop.setVisibility(GONE);
             device.show(null, ready, false);
         }
@@ -224,6 +255,10 @@ final class HostedPanel extends LinearLayout {
     private void primaryAction() {
         if (HostedService.running()) {
             activity.startActivity(new Intent(activity, HostedScreenActivity.class));
+            return;
+        }
+        if (opensSetup) {
+            activity.startActivity(new Intent(activity, SetupActivity.class).putExtra(SetupActivity.EXTRA_HOSTED, true));
             return;
         }
         if (!ready) {

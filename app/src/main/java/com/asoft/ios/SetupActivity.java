@@ -28,12 +28,16 @@ import java.io.InputStream;
  */
 public class SetupActivity extends Activity {
     private static final int PICK = 1;
+    /** The hosted setup's kernel file and its hash list (SetupHostedScreen.takePicked). */
+    static final int PICK_KERNEL = 2, PICK_KERNEL_HASHES = 3;
     private LinearLayout box;
     private TextView status;
     private ProgressBar bar;
     private volatile boolean busy;
     private SetupScreen fromApple;
     private Setup26Screen from26;
+    /** iOS 27's section (the dev build on the S25 Ultra only, HostedDevice.panelShown), null elsewhere. */
+    private SetupHostedScreen hosted;
     private View section26;
     /** "iOS 26 is set up" with its one action, home: shown when a setup (or an import) has finished. */
     private LinearLayout doneBanner;
@@ -61,9 +65,10 @@ public class SetupActivity extends Activity {
         scroll.addView(box);
         setContentView(scroll);
         show();
-        // the home screen's "Set up iOS 26 or watchOS": open at that part, not at iOS 16's. The parts above it
-        // change size after the first layout, so it follows that part's place for 3 s, until the first touch
-        if (state == null && getIntent().getBooleanExtra(EXTRA_IOS26, false)) {
+        // the home screen's "Set up iOS 26 or watchOS" (and iOS 27's panel): open at that part, not at iOS 16's. The parts
+        // above it change size after the first layout, so it follows that part's place for 3 s, until the first touch
+        boolean toHosted = getIntent().getBooleanExtra(EXTRA_HOSTED, false);
+        if (state == null && (getIntent().getBooleanExtra(EXTRA_IOS26, false) || toHosted)) {
             long until = android.os.SystemClock.uptimeMillis() + 3000;
             boolean[] touched = {false};
             scroll.setOnTouchListener((v, e) -> {
@@ -79,7 +84,8 @@ public class SetupActivity extends Activity {
                     }
                     // (the section sits inside Setup26Screen's column: its place in the page is the sum up to the page)
                     int y = 0;
-                    for (View v = section26; v != null && v != box && v.getParent() instanceof View; v = (View) v.getParent()) {
+                    View target = toHosted && hosted != null ? hosted.section() : section26;
+                    for (View v = target; v != null && v != box && v.getParent() instanceof View; v = (View) v.getParent()) {
                         y += v.getTop();
                     }
                     scroll.scrollTo(0, Math.max(0, y - 24));
@@ -90,6 +96,8 @@ public class SetupActivity extends Activity {
 
     /** Intent extra: open at iOS 26 and watchOS from Apple. */
     static final String EXTRA_IOS26 = "ios26";
+    /** Intent extra: open at iOS 27 (the hosted mode's section, where it is shown). */
+    static final String EXTRA_HOSTED = "hosted27";
 
     @Override
     protected void onResume() {
@@ -140,10 +148,17 @@ public class SetupActivity extends Activity {
     private void showDone() {
         SetupService.State s = SetupService.state;
         String text = importDone;
+        String tail = " Start it from the home screen.";
         if (text == null && s.finished && !s.running && s.error == null) {
-            text = "a26".equals(s.target) ? setUpNames() : "iOS 16 is set up.";
+            if (SetupService.HOSTED27.equals(s.target)) {
+                // (iOS 27 starts only from a whole set: the four setup steps alone leave out the Data seed and the kernel)
+                text = HostedSetupText.banner(hosted != null && hosted.setOk());
+                tail = "";
+            } else {
+                text = "a26".equals(s.target) ? setUpNames() : "iOS 16 is set up.";
+            }
         }
-        doneText.setText(text == null ? "" : text + " Start it from the home screen.");
+        doneText.setText(text == null ? "" : text + tail);
         doneBanner.setVisibility(text == null || busy || s.running ? View.GONE : View.VISIBLE);
     }
 
@@ -245,6 +260,13 @@ public class SetupActivity extends Activity {
         box.addView(from26.view());     // (view() takes it out of its old parent: call it only here)
         section26 = from26.ios26Section();
         Ui.line(this, box, 22, 22);
+        if (HostedDevice.panelShown(this)) {
+            if (hosted == null) {
+                hosted = new SetupHostedScreen(this);
+            }
+            box.addView(hosted.view());
+            Ui.line(this, box, 22, 22);
+        }
         pcSection();
     }
 
@@ -291,6 +313,12 @@ public class SetupActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == PICK_KERNEL || req == PICK_KERNEL_HASHES) {
+            if (hosted != null && res == RESULT_OK && data != null && data.getData() != null) {
+                hosted.takePicked(data.getData(), req == PICK_KERNEL_HASHES);
+            }
+            return;
+        }
         if (req != PICK || res != RESULT_OK || data == null || data.getData() == null) {
             return;
         }

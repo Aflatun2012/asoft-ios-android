@@ -1,0 +1,72 @@
+package com.asoft.ios;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * The words of the hosted setup (iOS 27's image set, PhoneSetupHosted) that more than one screen says: the Set up
+ * row, the home panel, the finished banner and the notification. Plain functions, so a JVM test pins them
+ * (HostedSetupTextTest); no Android in here.
+ *
+ * The one rule they keep: iOS 27 can be started only when the set is complete, which HostedImage.check says (its
+ * manifest is there and every file in it). With all eight setup steps done that is so (the last step writes the manifest
+ * and checks the set); when a file has gone since, the words say that the set is not whole and what the check found, and
+ * never anything that starts.
+ */
+final class HostedSetupText {
+    private HostedSetupText() {}
+
+    /** The steps are done and the set is not complete (HostedImage.check fails): the part that does not change with what is wrong. */
+    static final String PARTIAL = "The setup steps are done, but the image set is not whole";
+
+    /** PARTIAL, then what the image check found (@problem, HostedImage.Check.problem). */
+    static String notWhole(String problem) {
+        return problem == null || problem.isEmpty() ? PARTIAL : PARTIAL + ": " + problem;
+    }
+
+    /** What the screens call a member of the IPSW, by its role in the plan (HostedSetupPlan.Member.role). */
+    private static final Map<String, String> NAMES = new LinkedHashMap<>();
+
+    static {
+        NAMES.put("os", "OS image (iOS itself)");
+        NAMES.put("systemos", "SystemOS image (system libraries)");
+        NAMES.put("app", "AppOS image (built-in apps)");
+        NAMES.put("trust-static", "Trust cache (OS)");
+        NAMES.put("trust-system", "Trust cache (SystemOS)");
+        NAMES.put("trust-app", "Trust cache (AppOS)");
+        NAMES.put("roothash-os", "Root hash (OS)");
+        NAMES.put("roothash-system", "Root hash (SystemOS)");
+        NAMES.put("roothash-app", "Root hash (AppOS)");
+        NAMES.put("kernelcache", "Kernelcache");
+        NAMES.put("devicetree", "Device tree");
+        NAMES.put("buildmanifest", "Build manifest");
+        NAMES.put("restore", "Restore list");
+    }
+
+    /** The friendly name of the member with @role; @fallback (the member's file name) for a role this table lacks, so a new member of the plan still shows. */
+    static String memberName(String role, String fallback) {
+        return NAMES.getOrDefault(role, fallback);
+    }
+
+    /** The finished run's banner on the setup page: @setOk is HostedImage.check(...).ok at that moment. */
+    static String banner(boolean setOk) {
+        return setOk ? "iOS 27's image set is made. Start it from the home screen." : PARTIAL + ".";
+    }
+
+    /** The notification the finished run leaves. */
+    static String notification(boolean setOk) {
+        return setOk ? "iOS 27's image set is made: open ASoftware iOS and start iOS 27" : PARTIAL;
+    }
+
+    /**
+     * The home panel's detail line when the set is not complete and no hosted setup runs. @filesIn: every setup step is
+     * done (PhoneSetupHosted.installed), so something was taken from the set since; else @problem is what HostedImage.check
+     * found, and @path where the set goes.
+     */
+    static String panelDetail(boolean filesIn, String problem, String path) {
+        if (filesIn) {
+            return notWhole(problem);
+        }
+        return problem + "\nSet up fetches the set from Apple, or a set copied by hand goes in " + path;
+    }
+}

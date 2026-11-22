@@ -11,8 +11,8 @@ import java.util.function.Predicate;
 /**
  * How far a system's setup is, in the words the home screen and the setup page share: "step 3 of 12, 42%" while it
  * runs, "Set up, 6.4 GB, 12 Nov" when it is there. The wording is plain functions (SetupStateTest); what feeds it
- * (the step lists, the marks of the steps done, the service's current step) is read from PhoneSetup, PhoneSetup26 and
- * SetupService.
+ * (the step lists, the marks of the steps done, the service's current step) is read from PhoneSetup, PhoneSetup26,
+ * PhoneSetupHosted and SetupService.
  */
 final class SetupState {
     private SetupState() {}
@@ -102,7 +102,7 @@ final class SetupState {
     /** The plan of iOS 16's setup, or null when the service does not run it (@stopped: or one begun and stopped is left). */
     static Plan plan16(Context c, boolean stopped) {
         SetupService.State s = SetupService.state;
-        boolean running = s.running && !"a26".equals(s.target);
+        boolean running = s.running && "ios16".equals(s.target);
         if (!running && !(stopped && PhoneSetup.work(c).isDirectory() && !PhoneSetup.done(c, "firststart"))) {
             return null;
         }
@@ -146,6 +146,30 @@ final class SetupState {
             p.waitsFor = PhoneSetup26.WATCH.equals(other) ? "watchOS" : "iOS 26";
         }
         return p;
+    }
+
+    /**
+     * The plan of iOS 27's image set (PhoneSetupHosted), or null when the service does not run it (@stopped: or one begun
+     * and stopped is left). Its keys are "hosted27:" and a step of PhoneSetupHosted.STEPS, the ids the service reports.
+     */
+    static Plan planHosted(Context c, boolean stopped) {
+        SetupService.State s = SetupService.state;
+        boolean running = s.running && SetupService.HOSTED27.equals(s.target);
+        if (!running && !(stopped && PhoneSetupHosted.started(c))) {
+            return null;
+        }
+        Plan p = new Plan();
+        for (String[] st : PhoneSetupHosted.STEPS) {
+            p.keys.add(PhoneSetupHosted.GROUP + ":" + st[0]);
+        }
+        p.done = k -> PhoneSetupHosted.done(c, k.substring(k.indexOf(':') + 1));
+        p.current = running ? s.step : "";
+        return p;
+    }
+
+    /** The home panel's and the setup page's progress text of iOS 27's running setup: "step 2 of 4, 42%", else null. */
+    static String runningHosted(Context c) {
+        return progress(planHosted(c, false), SetupService.state.pct);
     }
 
     /** The home screen's and the setup page's progress text of @os while its setup runs: "step 3 of 12, 42%", else null. */
