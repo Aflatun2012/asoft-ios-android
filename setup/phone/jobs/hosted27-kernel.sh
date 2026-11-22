@@ -7,7 +7,7 @@
 # In: inputs/kernelcache.im4p = the IPSW member (an IM4P, LZFSE inside), 23,390,449 bytes for 24A446;
 #     kit/ = the kit tar unpacked: bin/oneios-tool (aarch64 Linux, static), kernel/xnu.macho, oneios/kernel/prelink/*.json,
 #     oneios/kernel/unixnu/profiles/os/ios-27.0.1-24A446/profile.toml, oneios/external/XnuPrelink/{3 .py files, fixtures/*.json};
-#     kit.sums (optional) = "sha256  path" lines for the kit's files, checked when it is there;
+#     kit.sums = "sha256  path" lines for the kit's files, checked before anything runs (the job stops with exit 2 without it);
 #     scratch folder kwork (.job/scratch names it): the decoded kernelcache, the pairing maps and the 94 MB collection are too
 #     big for /work (RAM).
 # Out (the runner lists them in .job/out): kwork/kernel.kc, kwork/kernel.kc.hashes, kwork/kernel.kc.binds.summary, kwork/sums.txt.
@@ -85,12 +85,10 @@ for f in bin/oneios-tool kernel/xnu.macho \
 done
 [ -x "$TOOL" ] || chmod +x "$TOOL"
 [ -f "$A/inputs/kernelcache.im4p" ] || die 2 "no inputs/kernelcache.im4p"
-if [ -f "$A/kit.sums" ]; then
-	(cd "$K" && sha256sum -c --quiet "$A/kit.sums") > /dev/null || die 3 "a kit file is not what kit.sums says"
-	echo "ASOFT: hosted27 kit checked against kit.sums ($(wc -l < "$A/kit.sums") files)"
-else
-	echo "ASOFT: hosted27-warn no kit.sums: the kit files are not checked here"
-fi
+# the kit is what the pins say, or the tool that runs from it (and every file the prelink reads) is not trusted: no kit.sums is not a warning
+[ -f "$A/kit.sums" ] || die 2 "no kit.sums: the job does not run a kit it cannot check"
+(cd "$K" && sha256sum -c --quiet "$A/kit.sums") > /dev/null || die 3 "a kit file is not what kit.sums says"
+echo "ASOFT: hosted27 kit checked against kit.sums ($(wc -l < "$A/kit.sums") files)"
 rm -rf "${KW:?}/"* 2> /dev/null || true
 mkdir -p "$KW"
 : > "$log"
@@ -173,8 +171,11 @@ progress 92 "Hashing the collection"
 "$TOOL" image hashes "$KW/kernel.kc" "$KW/kernel.kc.hashes" > /dev/null 2>&1 || die 4 "the chunk hash list failed"
 [ -s "$KW/kernel.kc" ] && [ -s "$KW/kernel.kc.hashes" ] || die 6 "an output is empty"
 head -c 4 "$KW/kernel.kc" | od -An -tx1 | grep -q 'cf fa ed fe' || die 6 "kernel.kc is not a 64-bit Mach-O"
-# a one-line summary of the audit report (the full report is 1.7 MB and not needed after this)
-tr -d '\n ' < "$KW/kernel.kc.binds.json" | sed 's/.*"counts":{\([^}]*\)}.*/\1/' > "$KW/kernel.kc.binds.summary" || true
+# a one-line summary of the audit report (the full report is 1.7 MB and not needed after this): the counts object's members as the report
+# writes them, no newline. A report with no counts is a failure, not a 1.7 MB "summary".
+counts=$(tr -d '\n ' < "$KW/kernel.kc.binds.json" | grep -o '"counts":{[^}]*}' | head -n 1 | sed 's/^"counts":{\(.*\)}$/\1/') || counts=
+[ -n "$counts" ] && [ "${#counts}" -le 200 ] || die 6 "the audit report has no counts"
+printf '%s' "$counts" > "$KW/kernel.kc.binds.summary"
 stage=sums
 (cd "$KW" && sha256sum kernel.kc kernel.kc.hashes kernel.kc.binds.summary) > "$KW/sums.txt" || die 6 "sums.txt"
 cat "$KW/sums.txt"

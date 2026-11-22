@@ -266,11 +266,33 @@ public class HostedKernelStepTest {
         e.kernelKitUrl = tar.getPath();
         e.kernelJob = goodJob();
         IOException ex = assertThrows(IOException.class, () -> HostedSetupCore.kernel(e));
-        assertTrue(ex.getMessage(), ex.getMessage().contains("The iOS 27 kernel files: damaged in transfer")
-                || ex.getMessage().contains("The iOS 27 kernel files are bigger than the pinned"));
+        // the file of the user's is not the pinned one: said, not used; and the download (nothing is published at example.invalid) is tried and said too
+        assertTrue(ex.getMessage(), ex.getMessage().contains("is not the iOS 27 kernel files this build expects"));
+        assertTrue(ex.getMessage(), ex.getMessage().contains("it was not used. Delete it or replace it with the right file."));
         assertEquals(0, runs.get());
         assertFalse(HostedKit.kernelDir(root).exists());
         assertFalse(new File(root, "setup/kernelkit.tar").exists());
+    }
+
+    @Test
+    public void aWrongKitInImportDoesNotBlockTheDownloadOfTheRightOne() throws Exception {
+        serveNothing();
+        routes.put("/release/" + KIT_NAME, Files.readAllBytes(kernelKit.tar.toPath()));
+        plan = planFor("http://127.0.0.1:" + server.getLocalPort() + "/release/" + KIT_NAME);
+        // another tar under the release's name in import/ (the helper kit's)
+        imports.mkdirs();
+        Files.copy(helper.tar.toPath(), new File(imports, KIT_NAME).toPath());
+        Env e = env();
+        e.kernelKitUrl = PhoneSetupHosted.localKernelKit(root, plan);
+        e.kernelJob = goodJob();
+        HostedSetupCore.kernel(e);
+        assertEquals(java.util.Collections.singletonList("/release/" + KIT_NAME), asked);
+        assertEquals(1, runs.get());
+        assertArrayEquals(made.kernelBytes, Files.readAllBytes(new File(image, "kernel.kc").toPath()));
+        assertTrue(rec.logs.toString(), rec.logs.toString().contains("it was not used"));
+        // the wrong file is the user's and stays
+        assertTrue(new File(imports, KIT_NAME).isFile());
+        assertNothingOfTheJobIsLeft(false);
     }
 
     @Test
@@ -288,6 +310,8 @@ public class HostedKernelStepTest {
 
     // -- the download ---------------------------------------------------------------------------------------------
 
+    private final java.util.Map<String, byte[]> routes = new java.util.HashMap<>();
+
     private void serveNothing() throws IOException {
         server = new ServerSocket(0);
         Thread t = new Thread(() -> {
@@ -295,8 +319,16 @@ public class HostedKernelStepTest {
                 try (Socket c = server.accept()) {
                     byte[] b = new byte[2048];
                     int n = c.getInputStream().read(b);
-                    asked.add(new String(b, 0, Math.max(0, n), StandardCharsets.ISO_8859_1).split(" ", 3)[1]);
-                    c.getOutputStream().write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+                    String path = new String(b, 0, Math.max(0, n), StandardCharsets.ISO_8859_1).split(" ", 3)[1];
+                    asked.add(path);
+                    byte[] body = routes.get(path);
+                    if (body == null) {
+                        c.getOutputStream().write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+                    } else {
+                        c.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n")
+                                .getBytes(StandardCharsets.ISO_8859_1));
+                        c.getOutputStream().write(body);
+                    }
                 } catch (IOException ex) {
                     return;
                 }
@@ -324,6 +356,89 @@ public class HostedKernelStepTest {
         assertEquals(0, runs.get());
         assertNothingOfTheJobIsLeft(false);
         assertFalse(new File(image, "kernel.kc").exists());
+    }
+
+    // -- what a kill leaves, and what is cleaned ----------------------------------------------------------------------
+
+    @Test
+    public void aStopWhileTheMadeKernelIsTakenInKeepsItAndTheNextRunNeedsNeitherTheKitNorTheJob() throws Exception {
+        Env first = envWithKitInImport();
+        first.kernelJob = goodJob();
+        // the stop comes as the taking in starts
+        Env e = new Env(root, plan, rec, () -> rec.steps.toString().contains("Taking in the kernel"), new IpswFetch[1], null, null, step -> { },
+                "unused");
+        e.kernelKitUrl = first.kernelKitUrl;
+        e.kernelJob = first.kernelJob;
+        IOException ex = assertThrows(IOException.class, () -> HostedSetupCore.kernel(e));
+        assertEquals("stopped", ex.getMessage());
+        assertEquals(1, runs.get());
+        // nothing half-taken is in the image folder, and the checked result waits where the next run looks
+        assertFalse(new File(image, "kernel.kc").exists());
+        assertFalse(new File(image, "kernel.kc.part").exists());
+        assertArrayEquals(made.kernelBytes, Files.readAllBytes(new File(HostedKernelJob.made(root), "kernel.kc").toPath()));
+        assertArrayEquals(made.hashesBytes, Files.readAllBytes(new File(HostedKernelJob.made(root), "kernel.kc.hashes").toPath()));
+        assertFalse(PhoneSetupHosted.kernelDownloadLeft(root, plan));
+        // the next run: no tar, no kit folder, a job that must not run
+        assertTrue(new File(imports, KIT_NAME).delete());
+        HostedSetupCore.deleteTree(HostedKit.kernelDir(root));
+        Env next = env();
+        next.kernelJob = (env, kitDir, to) -> {
+            throw new IOException("the job must not run again");
+        };
+        HostedSetupCore.kernel(next);
+        assertArrayEquals(made.kernelBytes, Files.readAllBytes(new File(image, "kernel.kc").toPath()));
+        assertEquals(1, runs.get());
+        assertNothingOfTheJobIsLeft(false);
+        assertTrue(rec.logs.toString(), rec.logs.toString().contains("made by an earlier run is the pinned one"));
+    }
+
+    @Test
+    public void whatAnEarlierRunLeftInTheMadeFolderIsCheckedAgainstThePinsAndMadeAgainWhenItIsNotThem() throws Exception {
+        File left = HostedKernelJob.made(root);
+        left.mkdirs();
+        byte[] wrong = made.kernelBytes.clone();
+        wrong[777] ^= 1;
+        Files.write(new File(left, "kernel.kc").toPath(), wrong);
+        Files.write(new File(left, "kernel.kc.hashes").toPath(), made.hashesBytes);
+        Env e = envWithKitInImport();
+        e.kernelJob = goodJob();
+        HostedSetupCore.kernel(e);
+        assertEquals(1, runs.get());
+        assertArrayEquals(made.kernelBytes, Files.readAllBytes(new File(image, "kernel.kc").toPath()));
+        assertTrue(rec.logs.toString(), rec.logs.toString().contains("is not the pinned kernel"));
+        assertNothingOfTheJobIsLeft(false);
+    }
+
+    private void leaveTheJobsThings() throws IOException {
+        for (File d : new File[] {HostedKit.kernelDir(root), HostedKernelJob.made(root)}) {
+            d.mkdirs();
+            Files.write(new File(d, "x").toPath(), new byte[10]);
+        }
+        Files.write(HostedKit.kernelTar(root).toPath(), new byte[10]);
+    }
+
+    @Test
+    public void aKernelFromImportLeavesNothingOfAnEarlierKernelJobBehind() throws Exception {
+        HostedK2Fixture.kernel(new File(imports, "kernel.kc"), KERNEL_BYTES, "24A446");
+        File tar = new File(imports, KIT_NAME);
+        Files.write(tar.toPath(), new byte[5]);
+        HostedKit.kernelTar(root).getParentFile().mkdirs();
+        leaveTheJobsThings();
+        HostedSetupCore.kernel(env());
+        assertNothingOfTheJobIsLeft(false);
+        assertFalse(HostedKit.kernelTar(root).exists());
+        // the user's own file in import/ is theirs
+        assertTrue(tar.isFile());
+    }
+
+    @Test
+    public void aKernelAlreadyGoodInTheImageFolderLeavesNothingOfAnEarlierKernelJobBehindEither() throws Exception {
+        HostedK2Fixture.kernel(new File(imports, "kernel.kc"), KERNEL_BYTES, "24A446");
+        HostedSetupCore.kernel(env());
+        leaveTheJobsThings();
+        HostedSetupCore.kernel(env());
+        assertNothingOfTheJobIsLeft(false);
+        assertFalse(HostedKit.kernelTar(root).exists());
     }
 
     // -- 3. nothing brought and nothing to make it with ----------------------------------------------------------------
@@ -384,8 +499,15 @@ public class HostedKernelStepTest {
         assertTrue(PhoneSetupHosted.kernelDownloadLeft(root, plan));
         assertTrue(HostedKit.kernelDir(root).mkdirs());
         assertFalse(PhoneSetupHosted.kernelDownloadLeft(root, plan));
-        // another name in import/ is no kernel kit
+        // a checked result waiting to be taken in needs nothing either
         assertTrue(HostedKit.kernelDir(root).delete());
+        assertTrue(PhoneSetupHosted.kernelDownloadLeft(root, plan));
+        assertTrue(HostedKernelJob.made(root).mkdirs());
+        Files.write(new File(HostedKernelJob.made(root), "kernel.kc").toPath(), new byte[1]);
+        assertFalse(PhoneSetupHosted.kernelDownloadLeft(root, plan));
+        assertTrue(new File(HostedKernelJob.made(root), "kernel.kc").delete());
+        assertTrue(HostedKernelJob.made(root).delete());
+        // another name in import/ is no kernel kit
         Files.write(new File(imports, "kit.tar").toPath(), new byte[1]);
         assertNull(PhoneSetupHosted.localKernelKit(root, plan));
         assertTrue(PhoneSetupHosted.kernelDownloadLeft(root, plan));

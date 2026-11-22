@@ -38,10 +38,12 @@ import java.util.function.BooleanSupplier;
  * DIR/root/setup/kernelkit and compares the plan's kernelKit pins with the kit.json beside the tar; "kernelout" puts what the helper VM
  * handed back (HOSTED_KERNEL_OUT, default D:\asoft-android\tmp-hosted-kernel\out: kernel.kc, kernel.kc.hashes, kernel.kc.binds.summary, sums.txt)
  * in a kwork/ folder, runs the job's own output check (HostedKernelJob.verifyOut, the plan's pins) and takes the kernel in
- * (HostedKernelImport.take) with the job's list as the reference. Neither needs the network.
+ * (HostedKernelImport.take) with the job's list as the reference; "kernelintar" writes the job's in.tar exactly as the app does
+ * (HostedKernelJob.inFiles and TarIo.write, over the kernel kit folder that "kernelkit" left in DIR/root and the kernelcache IM4P of
+ * HOSTED_KERNEL_IM4P) to HOSTED_KERNEL_INTAR, for a PC run of the job in the real helper VM (run-vm-kernel.sh with IN_TAR). None needs the network.
  *
  * Environment: HOSTED_PLAN (default setup/hosted27.json, found from the working directory or app/), HOSTED_REFERENCE (default
- * the PC set's manifest of this machine), HOSTED_KIT, HOSTED_KIT_JSON, HOSTED_IMAGE, HOSTED_KERNEL_KIT, HOSTED_KERNEL_OUT.
+ * the PC set's manifest of this machine), HOSTED_KIT, HOSTED_KIT_JSON, HOSTED_IMAGE, HOSTED_KERNEL_KIT, HOSTED_KERNEL_OUT, HOSTED_KERNEL_IM4P, HOSTED_KERNEL_INTAR.
  */
 public final class HostedSetupHarness {
     private HostedSetupHarness() {}
@@ -125,6 +127,7 @@ public final class HostedSetupHarness {
                     case "plan": checkZipDirectory(plan); break;
                     case "compare": failed = compare(plan, root, reference, dir); break;
                     case "kernelkit": failed += kernelKit(plan, env, dir); break;
+                    case "kernelintar": failed += kernelInTar(plan, env); break;
                     case "kernelout": failed += kernelOut(plan, new File(System.getenv().getOrDefault("HOSTED_KERNEL_OUT",
                             "D:\\asoft-android\\tmp-hosted-kernel\\out")), dir); break;
                     case "kernelcheck": failed += kernelCheck(plan, new File(System.getenv().getOrDefault("HOSTED_IMAGE",
@@ -354,6 +357,21 @@ public final class HostedSetupHarness {
         }
         say("PASS the kernel kit step left " + HostedKit.kernelDir(env.root) + " as the pins say");
         return failed;
+    }
+
+    /** The job's in.tar as the app writes it: the real prelude and script, the plan, the unpacked kernel kit, the kernelcache's IM4P. */
+    private static int kernelInTar(HostedSetupPlan plan, HostedSetupCore.Env env) throws IOException {
+        File im4p = new File(System.getenv().getOrDefault("HOSTED_KERNEL_IM4P", "D:\\asoft-android\\tmp-hosted-kernel\\in\\kernelcache.release.v54"));
+        File to = new File(System.getenv().getOrDefault("HOSTED_KERNEL_INTAR", "D:\\asoft-android\\tmp-hosted-kernel\\in\\in.tar"));
+        File base = new File(findPlan()).getParentFile();
+        String prelude = new String(Files.readAllBytes(new File(base, "phone/prelude.sh").toPath()), StandardCharsets.UTF_8).replace("\r\n", "\n");
+        String script = new String(Files.readAllBytes(new File(base, "phone/jobs/hosted27-kernel.sh").toPath()), StandardCharsets.UTF_8).replace("\r\n", "\n");
+        Map<String, Object> files = HostedKernelJob.inFiles(prelude, script, plan, HostedKit.kernelDir(env.root), im4p);
+        to.getParentFile().mkdirs();
+        long n = TarIo.write(to, files);
+        say("PASS " + to + ": " + files.size() + " members, " + n + " bytes; .job/disks is " + ((String) files.get(".job/disks")).length() + " bytes; "
+                + "run.sh " + ((String) files.get("run.sh")).length() + " bytes");
+        return 0;
     }
 
     /** What the helper VM handed back (HOSTED_KERNEL_OUT) through the job's own output check, the plan's pins and the taking in. */

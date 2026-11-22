@@ -81,9 +81,12 @@ final class HostedKit {
         final String notPublished, notPublishedTail;
         final HostedSetupPlan.Kit kit;
         final File tar, dir, tmp;
-        /** A local path that stands in for the plan's url (the file the user put in import/, a test's), or null. */
+        /**
+         * A local path that stands in for the plan's url (the file the user put in import/, a test's), or null. A file that is not the pinned tar
+         * is not a dead end: it is said and left out, and the stream or the download takes its place.
+         */
         final String url;
-        /** A stream of the whole tar when the url names none, or null (never for the kernel kit). */
+        /** A stream of the whole tar when there is no local file or it was not the pinned one, or null (never for the kernel kit). */
         final HostedSetupCore.KitStream stream;
         /** Maps this class's 0-100 of progress into the caller's own (the kernel step shows the kit as its first part). */
         final IntUnaryOperator pct;
@@ -108,7 +111,7 @@ final class HostedKit {
     static Spec helper(HostedSetupCore.Env e) throws IOException {
         return new Spec(STEP, "iOS 27 helper files", NOT_PUBLISHED,
                 " This build knows where they will be, but nobody has uploaded them yet.", e.plan.needKit(), tar(e.root), dir(e.root),
-                new File(e.root, "setup/kit.tmp"), e.kitUrl, e.kitUrl == null ? e.kitStream : null, p -> p);
+                new File(e.root, "setup/kit.tmp"), e.kitUrl, e.kitStream, p -> p);
     }
 
     /**
@@ -239,10 +242,52 @@ final class HostedKit {
         return tar.isFile() && tar.length() == kit.size && HostedSetupCore.digest(tar, "SHA-256").equals(kit.sha256);
     }
 
+    /**
+     * The local file that stands in for the download (Spec.url: the file in import/, a test's) is not the pinned tar. It is not a dead
+     * end: the step says so, does not use it, and goes on to the build's own copy or the download.
+     */
+    private static final class WrongFile extends IOException {
+        WrongFile(String message) {
+            super(message);
+        }
+    }
+
     private static void fetch(HostedSetupCore.Env e, Spec s) throws IOException {
+        String rejected = null;
+        boolean http = s.url != null && (s.url.startsWith("https://") || s.url.startsWith("http://"));
+        if (http) {
+            // an address given in place of the plan's (a test's, the PC harness'): it is the source, with no other to fall back to
+            fetchFrom(e, s, s.url, null, false);
+            return;
+        }
+        if (s.url != null) {
+            try {
+                fetchFrom(e, s, s.url, null, true);
+                return;
+            } catch (WrongFile w) {
+                rejected = w.getMessage();
+                e.progress.log(rejected + " The " + s.noun + " are fetched from where this build knows them instead.");
+            }
+        }
+        try {
+            fetchFrom(e, s, s.kit.url, s.stream, false);
+        } catch (IOException ex) {
+            if (rejected == null || "stopped".equals(ex.getMessage())) {
+                throw ex;
+            }
+            // whatever stops the download, the user also needs to know that the file they put there was not used
+            throw new IOException(ex.getMessage() + " " + rejected);
+        }
+    }
+
+    /**
+     * The tar from @source (@own's stream when there is one, else a url or a local path) into the .part file, checked against the pins and
+     * renamed. @local: @source is the user's file, whose mismatch is a WrongFile and not a damaged transfer.
+     */
+    private static void fetchFrom(HostedSetupCore.Env e, Spec s, String source, HostedSetupCore.KitStream own, boolean local)
+            throws IOException {
         HostedSetupPlan.Kit kit = s.kit;
-        HostedSetupCore.KitStream own = s.url == null ? s.stream : null;
-        String url = own != null ? "the app's own copy" : s.url != null ? s.url : kit.url;
+        String url = own != null ? "the app's own copy" : source;
         String doing = own != null ? "Copying the " + s.noun + ": " : "Downloading the " + s.noun + ": ";
         File part = new File(s.tar.getPath() + ".part");
         part.delete();
@@ -260,6 +305,9 @@ final class HostedKit {
                 HostedSetupCore.stopCheck(e);
                 got += n;
                 if (got > kit.size) {
+                    if (local) {
+                        throw new WrongFile(wrongFile(s, url, "more than the pinned " + kit.size + " bytes"));
+                    }
                     throw new IOException("The " + s.noun + " are bigger than the pinned " + kit.size + " bytes: " + url
                             + " is not the file this build was made for");
                 }
@@ -293,10 +341,19 @@ final class HostedKit {
         String sha = HostedHashList.hex(d.digest());
         if (got != kit.size || !sha.equals(kit.sha256)) {
             part.delete();
+            if (local) {
+                throw new WrongFile(wrongFile(s, url, got + " bytes, SHA-256 " + sha.substring(0, 16) + "...; pinned " + kit.size + " bytes, "
+                        + kit.sha256.substring(0, 16) + "..."));
+            }
             throw new IOException("The " + s.noun + ": damaged in transfer (" + got + " bytes, SHA-256 " + sha.substring(0, 16)
                     + "...; pinned " + kit.size + " bytes, " + kit.sha256.substring(0, 16) + "...); they will be fetched again");
         }
         Files.move(part.toPath(), s.tar.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static String wrongFile(Spec s, String path, String what) {
+        return "The file " + path + " is not the " + s.noun + " this build expects (" + what + "): it was not used. Delete it or replace it with "
+                + "the right file.";
     }
 
     private static MessageDigest sha256() throws IOException {

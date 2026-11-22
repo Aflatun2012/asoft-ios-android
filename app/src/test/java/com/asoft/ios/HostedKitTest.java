@@ -214,14 +214,72 @@ public class HostedKitTest {
 
     // -- what is refused --------------------------------------------------------------------------------------
 
+    /** A kit of other files than @kit's, whose tar is not the pinned one. */
+    private File otherTar() throws Exception {
+        return new Kit(tmp.newFolder("otherwork"), "oneios/userland/roottweak/tweaks.py").tar;
+    }
+
     @Test
-    public void aTarWithAnotherSha256IsRefusedAsDamagedAndLeavesNothing() throws Exception {
+    public void aWrongFileInImportIsSaidAndTheDownloadTakesItsPlace() throws Exception {
+        File wrong = otherTar();
+        Server s = server();
+        s.routes.put("/release/kit.tar", new Answer(200, null, tarBytes(), -1));
+        Map<String, Object> t = HostedK2Fixture.tree();
+        HostedK2Fixture.useKit(t, kit, s.url("/release/kit.tar"));
+        HostedK2Fixture.useKit(t, kit, s.url("/release/kit.tar"));
+        HostedSetupPlan p = HostedK2Fixture.plan(t);
+        HostedKit.run(env(p, wrong.getPath(), () -> false));
+        // the file was read, found not to be the pinned one, said so in the log, and the pinned download was made
+        assertEquals(Arrays.asList("/release/kit.tar"), s.asked);
+        assertKitIn();
+        assertTidy(false);
+        String log = rec.logs.toString();
+        assertTrue(log, log.contains("is not the iOS 27 helper files this build expects"));
+        assertTrue(log, log.contains("The iOS 27 helper files are fetched from where this build knows them instead."));
+        assertTrue(wrong.isFile());
+    }
+
+    @Test
+    public void aWrongFileInImportGivesWayToTheBuildsOwnCopyToo() throws Exception {
+        File wrong = otherTar();
+        Env e = env(plan, wrong.getPath(), () -> false);
+        e.kitStream = () -> new java.io.FileInputStream(kit.tar);
+        HostedKit.run(e);
+        assertKitIn();
+        assertTrue(rec.logs.toString(), rec.logs.toString().contains("it was not used"));
+        assertTrue(rec.steps.toString(), rec.steps.toString().contains("Copying the iOS 27 helper files"));
+    }
+
+    @Test
+    public void aWrongFileInImportAndAnUnpublishedKitSayBoth() throws Exception {
+        File wrong = otherTar();
+        Server s = server();
+        Map<String, Object> t = HostedK2Fixture.tree();
+        HostedK2Fixture.useKit(t, kit, s.url("/release/hosted27-kit-24A446.tar"));
+        HostedSetupPlan p = HostedK2Fixture.plan(t);
+        IOException e = assertThrows(IOException.class, () -> HostedKit.run(env(p, wrong.getPath(), () -> false)));
+        assertTrue(e.getMessage(), e.getMessage().startsWith(HostedKit.NOT_PUBLISHED));
+        assertTrue(e.getMessage(), e.getMessage().endsWith("Delete it or replace it with the right file."));
+        assertTrue(OwnAnswer.is(e.getMessage()));
+    }
+
+    @Test
+    public void aStopWhileTheWrongFileIsReadIsAStopAndNotAFallThrough() throws Exception {
+        File wrong = otherTar();
+        IOException e = assertThrows(IOException.class, () -> HostedKit.run(env(plan, wrong.getPath(), () -> true)));
+        assertEquals("stopped", e.getMessage());
+    }
+
+    @Test
+    public void aTarWithAnotherSha256IsNotUsedAndLeavesNothing() throws Exception {
         Map<String, Object> t = HostedK2Fixture.tree();
         HostedK2Fixture.useKit(t, kit, "https://example.invalid/kit.tar");
         HostedK2Fixture.block(t, "kit").put("sha256", "00" + kit.tarSha.substring(2));
         IOException e = assertThrows(IOException.class, () -> HostedKit.run(env(HostedK2Fixture.plan(t), kit.tar.getPath(), () -> false)));
-        assertTrue(e.getMessage(), e.getMessage().contains("damaged in transfer"));
-        // (SetupService.plain turns that into "that part is downloaded again when you tap Resume")
+        // a file of the user's that is not the pinned one is not a dead end (it is said and not used), and with no download either, both are said
+        assertTrue(e.getMessage(), e.getMessage().contains("is not the iOS 27 helper files this build expects"));
+        assertTrue(e.getMessage(), e.getMessage().contains("it was not used. Delete it or replace it with the right file."));
+        assertTrue(e.getMessage(), e.getMessage().contains("could not look up the server"));
         assertFalse(HostedKit.dir(root).exists());
         assertTidy(false);
     }
@@ -232,7 +290,8 @@ public class HostedKitTest {
         HostedK2Fixture.useKit(t, kit, "https://example.invalid/kit.tar");
         HostedK2Fixture.block(t, "kit").put("size", (double) (kit.tarSize + 512));
         IOException e = assertThrows(IOException.class, () -> HostedKit.run(env(HostedK2Fixture.plan(t), kit.tar.getPath(), () -> false)));
-        assertTrue(e.getMessage(), e.getMessage().contains("damaged in transfer"));
+        assertTrue(e.getMessage(), e.getMessage().contains("is not the iOS 27 helper files this build expects"));
+        assertTrue(e.getMessage(), e.getMessage().contains("it was not used"));
         assertTidy(false);
     }
 
@@ -242,7 +301,8 @@ public class HostedKitTest {
         HostedK2Fixture.useKit(t, kit, "https://example.invalid/kit.tar");
         HostedK2Fixture.block(t, "kit").put("size", 4096.0);
         IOException e = assertThrows(IOException.class, () -> HostedKit.run(env(HostedK2Fixture.plan(t), kit.tar.getPath(), () -> false)));
-        assertTrue(e.getMessage(), e.getMessage().contains("bigger than the pinned 4096 bytes"));
+        assertTrue(e.getMessage(), e.getMessage().contains("more than the pinned 4096 bytes"));
+        assertTrue(e.getMessage(), e.getMessage().contains("it was not used"));
         assertTidy(false);
     }
 

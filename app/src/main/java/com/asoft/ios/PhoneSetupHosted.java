@@ -248,7 +248,7 @@ final class PhoneSetupHosted {
         }
         File brought = new File(HostedKernelImport.importDir(root), HostedKernelImport.KERNEL);
         return !new File(HostedRun.image(root), HostedKernelImport.KERNEL).isFile() && !brought.isFile() && localKernelKit(root, plan) == null
-                && !HostedKit.kernelDir(root).isDirectory();
+                && !HostedKit.kernelDir(root).isDirectory() && !new File(HostedKernelJob.made(root), HostedKernelImport.KERNEL).isFile();
     }
 
     /**

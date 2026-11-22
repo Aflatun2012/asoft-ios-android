@@ -190,6 +190,60 @@ public class HostedKernelJobTest {
     // -- sums.txt ---------------------------------------------------------------------------------------------
 
     @Test
+    public void theProgressWindowsFollowEachOtherAndNeverGoBack() {
+        // the kit 0-25 (HostedKit.kernel), the job, its unpack, the checks, the pins, the taking in, the end
+        int last = 25;
+        for (int p = 0; p <= 100; p += 5) {
+            int v = HostedKernelJob.pctJob(p);
+            assertTrue(p + " -> " + v, v >= last);
+            last = v;
+        }
+        assertEquals(25, HostedKernelJob.pctJob(0));
+        assertEquals(85, HostedKernelJob.pctJob(100));
+        assertTrue(HostedKernelJob.PCT_UNPACK > HostedKernelJob.pctJob(100));
+        assertTrue(HostedKernelJob.pctVerify(0) > HostedKernelJob.PCT_UNPACK);
+        assertTrue(HostedKernelJob.pctCheck(0) > HostedKernelJob.pctVerify(100));
+        assertTrue(HostedKernelJob.pctTake(0, 1000) > HostedKernelJob.pctCheck(100));
+        assertEquals(94, HostedKernelJob.pctCheck(100));
+        assertEquals(95, HostedKernelJob.pctTake(0, 1000));
+        // however far the copy and the list count, the line stays under 100 (the step says that itself)
+        assertEquals(99, HostedKernelJob.pctTake(2000, 1000));
+        // (no division by zero for an empty size)
+        assertEquals(99, HostedKernelJob.pctTake(5, 0));
+        int prev = 0;
+        for (int p = 0; p <= 100; p += 10) {
+            int v = HostedKernelJob.pctVerify(p);
+            assertTrue(v >= prev);
+            prev = v;
+        }
+    }
+
+    @Test
+    public void aKitFileTheVmFoundDamagedIsNotBlamedOnApplesFiles() {
+        String text = HostedKernelJob.failureText(3, "hosted27-fail inputs: a kit file is not what kit.sums says", "x");
+        assertTrue(text, text.startsWith("a helper file was damaged on its way into the helper VM; tap Resume to try again ("));
+        assertFalse(text, text.contains("not what this build expects"));
+        assertEquals(text.replace("kernel job", "seed job"), text);
+        // the seed job says the same thing for the same line
+        assertEquals(text, HostedSeedJob.failureText(3, "hosted27-fail inputs: a kit file is not what kit.sums says", "x"));
+        // the other exit-3 lines (the kernelcache's pin) keep their words
+        assertTrue(HostedKernelJob.failureText(3, "hosted27-fail kernelcache: the decoded kernelcache is 00", "x").startsWith("iOS 27's files are not what"));
+    }
+
+    @Test
+    public void theRealScriptNeedsItsKitChecksumFileAndRefusesAnAuditWithoutCounts() throws Exception {
+        String script = text(SCRIPT);
+        // no kit.sums is a stop (exit 2), not a warning that lets the tool run unchecked
+        assertTrue(script.contains("[ -f \"$A/kit.sums\" ] || die 2 "));
+        assertFalse(script, script.contains("hosted27-warn"));
+        assertFalse(script, script.contains("kit.sums (optional)"));
+        // the audit's counts or a stop with exit 6, never the whole report as a summary
+        assertTrue(script.contains("the audit report has no counts"));
+        assertTrue(script.contains("printf '%s' \"$counts\" > \"$KW/kernel.kc.binds.summary\""));
+        assertFalse(script, script.contains("|| true\nstage=sums"));
+    }
+
+    @Test
     public void theRealJobsSumsFileIsReadAndItsHashesAreThePlansPins() throws Exception {
         // sums.txt as the helper VM wrote it for the kernel of out\kernel.kc (2026-11-23, run in the app's own helper VM on a PC)
         String real = "7d586d0695d213339a617101a0cb85eb50760c3cc594d01523b788368f642e05  kernel.kc\n"

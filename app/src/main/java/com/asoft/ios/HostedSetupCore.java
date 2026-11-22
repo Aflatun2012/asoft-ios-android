@@ -734,10 +734,12 @@ final class HostedSetupCore {
         if (k.exists() || l.exists()) {
             unusable = kernelProblem(e, image);
             if (unusable == null) {
-                // the one in the image folder is good (an earlier run, or a set copied in by hand): the import copies are not needed
+                // the one in the image folder is good (an earlier run, or a set copied in by hand): the import copies are not needed,
+                // nor anything of the kernel job that an earlier run left (the user's kit tar in import/ stays: it is theirs)
                 ik.delete();
                 il.delete();
                 imp.delete();
+                dropKernelJob(e);
                 e.progress.step(KERNEL, 100, "The kernel is in place");
                 return;
             }
@@ -757,45 +759,71 @@ final class HostedSetupCore {
         ik.delete();
         il.delete();
         imp.delete();
+        dropKernelJob(e);
         e.progress.log("kernel.kc: " + t.size + " bytes, SHA-256 " + t.sha256 + (t.listChecked ? "; the hash list you brought matches" : ""));
         e.progress.step(KERNEL, 100, "The kernel is in place");
     }
 
+    /** What the kernel job leaves between runs: the unpacked kit, its tar and the checked result waiting to be taken in. Not the user's tar in import/. */
+    private static void dropKernelJob(Env e) {
+        deleteTree(HostedKit.kernelDir(e.root));
+        deleteTree(HostedKit.kernelTar(e.root));
+        deleteTree(HostedKernelJob.made(e.root));
+    }
+
     /**
-     * The kernel made on this phone: the kernel kit (0-25 % of the step), the job (to 90 %), the pins, then taking it in (to 100 %).
-     * The kit folder stays after a failed job (the next run need not fetch it again) and goes with the success; what the job made
-     * waits in setup/kernelmade and goes whatever happens.
+     * The kernel made on this phone: the kernel kit (0-25 % of the step), the job (to 85 %), the checks, then taking it in (to 100 %;
+     * the windows are HostedKernelJob.pct*). The kit folder stays after a failed job (the next run need not fetch it again) and goes with the
+     * success. What the job made is checked against the pins and waits in setup/kernelmade until it is taken in: a stop or a kill while it is
+     * taken in leaves it there, and the next run checks it again and takes it in without the kit or the job. A result that fails the pins goes at once.
      */
     private static void kernelFromKit(Env e, File image) throws IOException {
         File made = HostedKernelJob.made(e.root);
-        deleteTree(made);
-        made.mkdirs();
-        try {
-            HostedKit.run(e, HostedKit.kernel(e, 25));
-            stopCheck(e);
-            e.kernelJob.make(e, HostedKit.kernelDir(e.root), made);
-            File mk = new File(made, HostedKernelImport.KERNEL), ml = new File(made, HostedKernelImport.HASHES);
-            e.progress.step(KERNEL, 90, "Checking the kernel against what this build expects");
-            HostedKernelJob.checkPins(e.plan, mk, ml, p -> e.progress.step(KERNEL, 90 + p / 25, "Checking the kernel against what this build expects"),
-                    e.cancelled);
-            long size = Math.max(1, mk.length());
-            // (the copy and the list each count up from 0: the line shows the furthest it has been, never a step back)
-            int[] shown = {93};
-            HostedKernelImport.Taken t = HostedKernelImport.take(mk, ml, image, e.plan.chunk, e.plan.build, done -> {
-                int pct = 94 + (int) Math.min(5, 6 * done / size);
-                if (pct > shown[0]) {
-                    shown[0] = pct;
-                    e.progress.step(KERNEL, pct, "Taking in the kernel");
+        File mk = new File(made, HostedKernelImport.KERNEL), ml = new File(made, HostedKernelImport.HASHES);
+        boolean checked = false;
+        if (mk.isFile() && ml.isFile()) {
+            e.progress.step(KERNEL, HostedKernelJob.pctCheck(0), "Checking the kernel made before");
+            try {
+                HostedKernelJob.checkPins(e.plan, mk, ml, p -> e.progress.step(KERNEL, HostedKernelJob.pctCheck(p), "Checking the kernel made before"),
+                        e.cancelled);
+                checked = true;
+                e.progress.log("the kernel made by an earlier run is the pinned one: it is taken in without making it again");
+            } catch (IOException ex) {
+                if ("stopped".equals(ex.getMessage())) {
+                    throw ex;
                 }
-            }, e.cancelled);
-            e.progress.log("kernel.kc: " + t.size + " bytes, SHA-256 " + t.sha256 + "; made on this phone from Apple's kernelcache"
-                    + (t.listChecked ? ", its hash list matches" : ""));
-            deleteTree(HostedKit.kernelDir(e.root));
-            deleteTree(HostedKit.kernelTar(e.root));
-            e.progress.step(KERNEL, 100, "The kernel is in place");
-        } finally {
-            deleteTree(made);
+                e.progress.log("what an earlier run left is not the pinned kernel (" + ex.getMessage() + "): it is made again");
+            }
         }
+        if (!checked) {
+            deleteTree(made);
+            made.mkdirs();
+            try {
+                HostedKit.run(e, HostedKit.kernel(e, 25));
+                stopCheck(e);
+                e.kernelJob.make(e, HostedKit.kernelDir(e.root), made);
+                e.progress.step(KERNEL, HostedKernelJob.pctCheck(0), "Checking the kernel against what this build expects");
+                HostedKernelJob.checkPins(e.plan, mk, ml,
+                        p -> e.progress.step(KERNEL, HostedKernelJob.pctCheck(p), "Checking the kernel against what this build expects"), e.cancelled);
+            } catch (IOException ex) {
+                deleteTree(made);
+                throw ex;
+            }
+        }
+        long size = Math.max(1, mk.length());
+        // (the copy and the list each count up from 0: the line shows the furthest it has been, never a step back)
+        int[] shown = {HostedKernelJob.pctTake(0, size) - 1};
+        HostedKernelImport.Taken t = HostedKernelImport.take(mk, ml, image, e.plan.chunk, e.plan.build, done -> {
+            int pct = HostedKernelJob.pctTake(done, size);
+            if (pct > shown[0]) {
+                shown[0] = pct;
+                e.progress.step(KERNEL, pct, "Taking in the kernel");
+            }
+        }, e.cancelled);
+        e.progress.log("kernel.kc: " + t.size + " bytes, SHA-256 " + t.sha256 + "; made on this phone from Apple's kernelcache"
+                + (t.listChecked ? ", its hash list matches" : ""));
+        dropKernelJob(e);
+        e.progress.step(KERNEL, 100, "The kernel is in place");
     }
 
     // -- manifest ---------------------------------------------------------------------------------------------

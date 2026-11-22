@@ -60,6 +60,27 @@ final class HostedKernelJob {
         return new File(root, "setup/kernelmade");
     }
 
+    // -- the step's progress windows (percent of the kernel step, in order, none overlapping): the kit 0-25 (HostedKit.kernel), the job 25-85,
+    // -- unpacking its answer 86, checking it 87-89 (verifyOut), against the pins 90-94, taking it in 95-99, done 100
+
+    static int pctJob(int p) {
+        return 25 + p * 60 / 100;
+    }
+
+    static final int PCT_UNPACK = 86;
+
+    static int pctVerify(int p) {
+        return 87 + p * 2 / 100;
+    }
+
+    static int pctCheck(int p) {
+        return 90 + p * 4 / 100;
+    }
+
+    static int pctTake(long done, long size) {
+        return 95 + (int) Math.min(4, 5 * done / Math.max(1, size));
+    }
+
     // -- the pure parts -------------------------------------------------------------------------------------
 
     /** The job script's placeholders ({BUILD} ...) and what the plan fills them with. */
@@ -115,6 +136,9 @@ final class HostedKernelJob {
             return "the helper VM's kernel job failed: " + fallback;
         }
         String why = failLine.startsWith("hosted27-fail ") ? failLine.substring("hosted27-fail ".length()) : failLine;
+        if (HostedSeedJob.kitDamaged(why)) {
+            return HostedSeedJob.KIT_DAMAGED + " (" + why + ")";
+        }
         if (rc == EXIT_INPUT) {
             return "iOS 27's files are not what this build expects (" + why + ")";
         }
@@ -322,7 +346,7 @@ final class HostedKernelJob {
                 @Override
                 public void progress(int pct, String text) {
                     // the job's own 0-100 is the middle of the kernel step (the kit came before it, the taking-in comes after)
-                    e.progress.step(STEP, 25 + pct * 60 / 100, text);
+                    e.progress.step(STEP, pctJob(pct), text);
                 }
 
                 @Override
@@ -356,11 +380,11 @@ final class HostedKernelJob {
             AppLog.note(c, "setup-hosted: kernel job rc 0 in " + r.seconds + " s" + (r.nat ? " (native)" : " (TCG)") + ", " + r.outBytes + " bytes out");
             scratch.delete();
             inTar.delete();
-            e.progress.step(STEP, 86, "Unpacking the kernel");
+            e.progress.step(STEP, PCT_UNPACK, "Unpacking the kernel");
             TarIo.read(outRaw, r.outBytes, unpacked);
             outRaw.delete();
-            e.progress.step(STEP, 88, "Checking the kernel");
-            verifyOut(unpacked, plan, p -> e.progress.step(STEP, 88 + p / 25, "Checking the kernel"), e.cancelled);
+            e.progress.step(STEP, pctVerify(0), "Checking the kernel");
+            verifyOut(unpacked, plan, p -> e.progress.step(STEP, pctVerify(p), "Checking the kernel"), e.cancelled);
             place(unpacked, to);
         } finally {
             // (on a failure too: the first runs of a new job are read from it)
