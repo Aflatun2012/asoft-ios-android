@@ -1,9 +1,13 @@
 package com.asoft.ios;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -99,5 +103,32 @@ public class PhoneSetupHostedTest {
         assertEquals((long) ((PhoneSetupHosted.addGB("manifest") + 1.5) * 1e9), PhoneSetupHosted.needBytes(withKernel::contains));
         withKernel.add("manifest");
         assertEquals(0, PhoneSetupHosted.needBytes(withKernel::contains));
+    }
+
+    @Test
+    public void aKitTarInImportIsTakenInsteadOfTheDownload() throws IOException {
+        HostedSetupPlan plan = HostedSetupPlan.load(new File("../setup/hosted27.json"));
+        File root = Files.createTempDirectory("hostedroot").toFile();
+        try {
+            assertNull(PhoneSetupHosted.localKit(root, plan));
+            File imports = HostedKernelImport.importDir(root);
+            assertTrue(imports.mkdirs());
+            // another name is no kit
+            assertTrue(new File(imports, "kit.tar").createNewFile());
+            assertNull(PhoneSetupHosted.localKit(root, plan));
+            String url = plan.needKit().url;
+            File kit = new File(imports, url.substring(url.lastIndexOf('/') + 1));
+            assertTrue(kit.createNewFile());
+            assertEquals(kit.getPath(), PhoneSetupHosted.localKit(root, plan));
+        } finally {
+            File[] l = new File(root, "import").listFiles();
+            if (l != null) {
+                for (File f : l) {
+                    f.delete();
+                }
+            }
+            new File(root, "import").delete();
+            root.delete();
+        }
     }
 }

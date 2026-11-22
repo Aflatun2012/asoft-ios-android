@@ -215,9 +215,35 @@ final class PhoneSetupHosted {
         return 0;
     }
 
-    /** The fetch or the kit step is not done yet (the two steps that need the network). */
+    /** The fetch or the kit step is not done yet and has to go to the network (a kit in import/ needs none). */
     static boolean downloadLeft(Context c) {
-        return !done(c, "fetch") || !done(c, "kit");
+        if (!done(c, "fetch")) {
+            return true;
+        }
+        if (done(c, "kit")) {
+            return false;
+        }
+        try {
+            return localKit(root(c), plan(c)) == null;
+        } catch (IOException e) {
+            return true;
+        }
+    }
+
+    /**
+     * The helper files' tar when it is already on the phone: a file in import/ under the name the release gives it
+     * (hosted27-kit-24A446.tar) is taken instead of the download. Its size and SHA-256 are checked against the pins all the
+     * same (HostedKit), so nothing unchecked gets in; it is how the kit gets here before it is published, or without a
+     * network. Null when there is none.
+     */
+    static String localKit(File root, HostedSetupPlan plan) {
+        try {
+            String url = plan.needKit().url;
+            File f = new File(HostedKernelImport.importDir(root), url.substring(url.lastIndexOf('/') + 1));
+            return f.isFile() ? f.getPath() : null;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /** The lowest free space seen since the run started, for the log's "peak" line. */
@@ -239,6 +265,7 @@ final class PhoneSetupHosted {
         HostedSetupCore.Env env = new HostedSetupCore.Env(root(c), plan, p, cancelled, current, keys(c, p),
                 Unpack::punchHole, step -> clearDone(c, step), plan.url);
         env.hold = () -> holdWhileHot(c, p, cancelled);
+        env.kitUrl = localKit(root(c), plan);
         startFree = c.getFilesDir().getUsableSpace();
         lowestFree = startFree;
         Thread sampler = new Thread(() -> {
