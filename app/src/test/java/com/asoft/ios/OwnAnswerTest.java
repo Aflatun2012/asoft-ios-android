@@ -54,6 +54,21 @@ public class OwnAnswerTest {
     }
 
     @Test
+    public void theHostedSetupsWaitsForTheKernelAndTheHelperFilesAreOwnAnswers() {
+        // the stop of the kernel step, as it words itself (with a note about an unusable kernel.kc after it, or not)
+        String needed = HostedKernelImport.neededText(new java.io.File("/data/hosted27/import"));
+        assertTrue(OwnAnswer.is(needed));
+        assertTrue(OwnAnswer.is(needed + " (The kernel.kc that is in the image folder cannot be used: kernel.kc is 4 bytes)"));
+        assertTrue(OwnAnswer.is(HostedKernelImport.NEEDED));
+        // the kit's 404, as the step words it
+        assertTrue(OwnAnswer.is(HostedKit.NOT_PUBLISHED + " (the server answers 404 for hosted27-kit-24A446.tar). Nobody has uploaded them yet."));
+        // another failure of those steps keeps its record
+        assertFalse(OwnAnswer.is("The iOS 27 helper files: damaged in transfer (36853760 bytes, SHA-256 0000000000000000...)"));
+        assertFalse(OwnAnswer.is("kernel.kc is 4 bytes; the kernel collection of this build is about 96 MB"));
+        assertFalse(OwnAnswer.is("the helper VM's seed job failed (apfs-fuse cannot open os.img)"));
+    }
+
+    @Test
     public void everythingElseKeepsItsRecord() {
         assertFalse(OwnAnswer.is(null));
         assertFalse(OwnAnswer.is(""));
