@@ -214,6 +214,10 @@ public class HostedService extends Service {
             List<String> cmd = HostedRun.command(HostedRun.engineFile(this).getPath(), HostedRun.image(root),
                     HostedRun.data(root), HostedRun.session(root), HostedPrefs.ramMiB(this),
                     HostedPrefs.extraSets(HostedPrefs.renderFast(this)));
+            if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                // a measuring run of a dev build: an input script, the frame counter (HostedPrefs.devArgs)
+                cmd.addAll(HostedPrefs.devArgs(new File(root, HostedPrefs.DEV_ARGS)));
+            }
             String[] env = HostedRun.environment(System.getenv());
             note("start: " + String.join(" ", cmd.subList(1, cmd.size())) + " | MemAvailable " + Helper.available(this) / 1_000_000
                     + " MB, free " + getFilesDir().getUsableSpace() / 1_000_000 + " MB");

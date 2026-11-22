@@ -340,4 +340,24 @@ public class HostedRunTest {
                 new java.io.File("/s"), 4096, HostedPrefs.extraSets(false));
         assertFalse(full.toString(), full.toString().contains("render"));
     }
+
+    @Test
+    public void aDevBuildsMeasuringArgumentsComeFromAFileOneALine() throws Exception {
+        java.io.File dir = java.nio.file.Files.createTempDirectory("devargs").toFile();
+        java.io.File f = new java.io.File(dir, HostedPrefs.DEV_ARGS);
+        // no file: nothing
+        assertTrue(HostedPrefs.devArgs(f).isEmpty());
+        assertTrue(HostedPrefs.devArgs(null).isEmpty());
+        java.nio.file.Files.write(f.toPath(), java.util.Arrays.asList("# a measuring run", "", "--input-script",
+                "  /data/x/ab.script  ", "--set", "display-fps=1"), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(java.util.Arrays.asList("--input-script", "/data/x/ab.script", "--set", "display-fps=1"), HostedPrefs.devArgs(f));
+        // the runtime folder is never named, whatever the file says: the whole file is dropped
+        java.nio.file.Files.write(f.toPath(), java.util.Arrays.asList("--set", "display-fps=1", "--runtime", "/data/local/tmp/oneios/runtime"),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(HostedPrefs.devArgs(f).isEmpty());
+        java.nio.file.Files.write(f.toPath(), java.util.Arrays.asList("--set", "runtime=/x"), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(HostedPrefs.devArgs(f).isEmpty());
+        f.delete();
+        dir.delete();
+    }
 }

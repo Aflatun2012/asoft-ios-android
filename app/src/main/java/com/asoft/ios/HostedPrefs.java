@@ -62,6 +62,37 @@ final class HostedPrefs {
         return sets;
     }
 
+    /** A dev build's measuring runs: more arguments for xnuhost, one a line, in this file of the mode's folder. */
+    static final String DEV_ARGS = "dev-args.txt";
+
+    /**
+     * The lines of @file as arguments (blank lines and lines starting with # left out), empty when it is not there or not
+     * readable. For measuring runs of a dev build only (an input script, the frame counter): HostedService adds them
+     * after its own arguments in a debug build, never in a release. A file that names --runtime gives nothing at all
+     * (HostedRun.command says why that folder is never read).
+     */
+    static List<String> devArgs(java.io.File file) {
+        List<String> args = new ArrayList<>();
+        if (file == null || !file.isFile() || file.length() > 65536) {
+            return args;
+        }
+        try {
+            for (String line : java.nio.file.Files.readAllLines(file.toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+                String a = line.trim();
+                if (a.isEmpty() || a.startsWith("#")) {
+                    continue;
+                }
+                if (a.indexOf(0) >= 0 || a.equals("--runtime") || a.startsWith("--runtime=") || a.startsWith("runtime=")) {
+                    return new ArrayList<>();
+                }
+                args.add(a);
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            return new ArrayList<>();
+        }
+        return args;
+    }
+
     /** What the setting row and the panel call the quality. */
     static String renderLabel(boolean renderFast) {
         return renderFast ? "Fast" : "Full";
