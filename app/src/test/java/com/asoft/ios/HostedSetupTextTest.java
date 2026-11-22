@@ -32,6 +32,18 @@ public class HostedSetupTextTest {
     }
 
     @Test
+    public void theHomePanelAndTheSetUpSectionSayNative() {
+        // the label that sets iOS 27 apart from the two emulated systems, and the section's name with it
+        assertEquals("Native", HostedSetupText.NATIVE_TAG);
+        assertTrue(HostedSetupText.SECTION_NAME.contains("native"));
+        assertTrue(HostedSetupText.SECTION_NAME.contains("experimental"));
+        // what it promises: the phone's own CPU and GPU and no root, and that it is experimental and a dev build
+        assertTrue(HostedSetupText.PANEL_SUBTITLE.contains("no root"));
+        assertTrue(HostedSetupText.PANEL_SUBTITLE.contains("Experimental"));
+        assertFalse(HostedSetupText.PANEL_SUBTITLE.contains("emulat") && !HostedSetupText.PANEL_SUBTITLE.contains("no emulat"));
+    }
+
+    @Test
     public void aRoleWithoutAFriendlyNameShowsTheFileName() {
         assertEquals("043-1-2.dmg", HostedSetupText.memberName("future-role", "043-1-2.dmg"));
     }

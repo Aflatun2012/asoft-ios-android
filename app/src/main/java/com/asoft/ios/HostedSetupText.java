@@ -16,6 +16,15 @@ import java.util.Map;
 final class HostedSetupText {
     private HostedSetupText() {}
 
+    /** The small label beside iOS 27's name on the home screen and in Set up: it runs on the phone itself, not in an emulator. */
+    static final String NATIVE_TAG = "Native";
+
+    /** The panel's line under the name: what "native" means here, and that it is experimental. */
+    static final String PANEL_SUBTITLE = "Runs on the phone's own CPU and GPU, no root. Experimental, dev build.";
+
+    /** The Set up section's name. */
+    static final String SECTION_NAME = "iOS 27 native (experimental)";
+
     /** The steps are done and the set is not complete (HostedImage.check fails): the part that does not change with what is wrong. */
     static final String PARTIAL = "The setup steps are done, but the image set is not whole";
 

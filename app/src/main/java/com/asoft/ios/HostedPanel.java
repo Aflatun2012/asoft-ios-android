@@ -54,7 +54,8 @@ final class HostedPanel extends LinearLayout {
         setPadding(dp(18), dp(18), dp(12), dp(18));
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xff19191c, 0xff111113});
         g.setCornerRadius(dp(26));
-        g.setStroke(Math.max(1, dp(0.75f)), Ui.LINE);
+        // a faint line in the panel's own colour instead of the grey of the others
+        g.setStroke(Math.max(1, dp(0.75f)), 0x66e8478b);
         setBackground(g);
 
         device = new DeviceView(a, DeviceView.ISLAND, TINT);
@@ -67,9 +68,25 @@ final class HostedPanel extends LinearLayout {
         clp.leftMargin = dp(18);
         addView(col, clp);
 
-        TextView title = Ui.text(a, col, "iOS 27", 21, Ui.TEXT);
+        // the name and, beside it, what sets this panel apart from the two below it: it is not emulated
+        LinearLayout head = new LinearLayout(a);
+        head.setOrientation(HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        col.addView(head);
+        TextView title = Ui.text(a, head, "iOS 27", 21, Ui.TEXT);
         title.setTypeface(Ui.MEDIUM);
-        Ui.text(a, col, "Experimental · dev build · no root", 12.5f, Ui.FAINT);
+        TextView tag = Ui.text(a, head, HostedSetupText.NATIVE_TAG, 11.5f, TINT[0]);
+        tag.setTypeface(Ui.MEDIUM);
+        tag.setLetterSpacing(0.04f);
+        tag.setPadding(dp(8), dp(2), dp(8), dp(3));
+        GradientDrawable outline = new GradientDrawable();
+        outline.setColor(Color.TRANSPARENT);
+        outline.setCornerRadius(dp(10));
+        outline.setStroke(Math.max(1, dp(1)), TINT[0]);
+        tag.setBackground(outline);
+        ((LayoutParams) tag.getLayoutParams()).leftMargin = dp(10);
+        TextView sub = Ui.text(a, col, HostedSetupText.PANEL_SUBTITLE, 12.5f, Ui.FAINT);
+        sub.setLineSpacing(dp(1.5f), 1f);
 
         LinearLayout st = new LinearLayout(a);
         st.setOrientation(HORIZONTAL);

@@ -74,7 +74,7 @@ final class SetupHostedScreen {
 
     SetupHostedScreen(Activity a) {
         this.a = a;
-        sec = new SetupSection(a, "iOS 27 (experimental)", DeviceView.ISLAND, HostedPanel.TINT);
+        sec = new SetupSection(a, HostedSetupText.SECTION_NAME, DeviceView.ISLAND, HostedPanel.TINT);
         build();
         tick();
     }
