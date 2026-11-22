@@ -4,8 +4,13 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.os.BatteryManager;
 import android.os.FileObserver;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.util.Log;
@@ -15,7 +20,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -32,7 +39,7 @@ import java.util.Map;
  */
 final class HostedOverlay {
     private static final String TAG = "hosted";
-    static final String HAPTIC = "haptic", BRIGHTNESS = "brightness", POWER_SUPPLY = "power_supply";
+    static final String HAPTIC = "haptic", BRIGHTNESS = "brightness", POWER_SUPPLY = "power_supply", RESOLV = "resolv.conf";
 
     // -- pure: the formats
 
@@ -133,7 +140,12 @@ final class HostedOverlay {
 
     private final Context context;
     private final File session;
+    /** Everything that reacts to the phone (the battery broadcast, a network change) runs here, never on the main thread. */
+    private HandlerThread thread;
+    private Handler handler;
     private BroadcastReceiver battery;
+    private ConnectivityManager.NetworkCallback network;
+    private String lastResolv;
     private FileObserver observer;
     private Vibrator vibrator;
     private long lastSeq = -1;
@@ -144,15 +156,24 @@ final class HostedOverlay {
     }
 
     /**
-     * Starts the overlay's files: the battery tree is written now (xnuhost reads it when it starts) and at every change,
-     * and the haptic file is watched. Never throws: a bridge that cannot be served is one the guest does without.
+     * Starts the overlay's files: the battery tree is written now (xnuhost reads it when it starts) and at every change, the
+     * guest's nameservers follow the phone's network (session/resolv.conf), and the haptic file is watched. Never throws: a
+     * bridge that cannot be served is one the guest does without.
      */
     static HostedOverlay start(Context c, File session) {
         HostedOverlay o = new HostedOverlay(c, session);
+        o.thread = new HandlerThread("hosted-overlay");
+        o.thread.start();
+        o.handler = new Handler(o.thread.getLooper());
         try {
             o.startBattery();
         } catch (RuntimeException e) {
             Log.w(TAG, "overlay: battery: " + e);
+        }
+        try {
+            o.startNetwork();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "overlay: network: " + e);
         }
         try {
             o.startHaptic();
@@ -171,6 +192,14 @@ final class HostedOverlay {
             }
             battery = null;
         }
+        if (network != null) {
+            try {
+                context.getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
+            } catch (RuntimeException e) {
+                // already gone
+            }
+            network = null;
+        }
         if (observer != null) {
             observer.stopWatching();
             observer = null;
@@ -178,6 +207,42 @@ final class HostedOverlay {
         if (vibrator != null) {
             vibrator.cancel();
             vibrator = null;
+        }
+        if (thread != null) {
+            thread.quitSafely();
+            thread = null;
+        }
+    }
+
+    /**
+     * The guest's DNS follows the phone: libslirp forwards to the first nameserver of session/resolv.conf and reads the file again
+     * when it changes (its own patch), so a switch from Wi-Fi to cellular or to another Wi-Fi is a new file, replaced whole.
+     */
+    private void startNetwork() {
+        ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+        if (cm == null) {
+            return;
+        }
+        network = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onLinkPropertiesChanged(Network n, LinkProperties lp) {
+                writeResolv(HostedNet.dnsServers(lp));
+            }
+        };
+        cm.registerDefaultNetworkCallback(network, handler);
+    }
+
+    private synchronized void writeResolv(List<String> servers) {
+        String text = HostedNet.resolvConf(servers);
+        if (text.equals(lastResolv)) {
+            return;
+        }
+        try {
+            writeTree(session, Collections.singletonMap(RESOLV, text));
+            lastResolv = text;
+            Log.i(TAG, "overlay: resolv.conf: " + text.replace('\n', ' ').trim());
+        } catch (IOException e) {
+            Log.w(TAG, "overlay: resolv.conf: " + e);
         }
     }
 
@@ -204,7 +269,9 @@ final class HostedOverlay {
                 writeBattery(intent);
             }
         };
-        writeBattery(context.registerReceiver(battery, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
+        // the sticky broadcast comes back from the registration; the changes after it are delivered on the overlay's own thread (eight files
+        // are written at each: not on the main thread)
+        writeBattery(context.registerReceiver(battery, new IntentFilter(Intent.ACTION_BATTERY_CHANGED), null, handler));
     }
 
     private void startHaptic() {

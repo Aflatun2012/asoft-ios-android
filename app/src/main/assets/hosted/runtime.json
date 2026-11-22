@@ -3,13 +3,13 @@
   "mode": "hosted XNU, rootless (iOS 27); the engine is OneiOS's xnuhost, started in its overlay mode",
   "engine": {
     "file": "libxnuhost.so",
-    "size": 13244320,
-    "sha256": "59af7f2779b532f9823997cbcd4193866785daf0b3a543c5922c1b5ec01f6469",
+    "size": 13244832,
+    "sha256": "801654fd25004f0d8b9033bbb91c096af006f1d8fe3760b19296ac362462a545",
     "session_abi": 1,
     "source": {
-      "tree": "OneiOS 0.1.82-s25 sources + the local commits in /root/asoft-rootless/oneios-k2 (branch k2-overlay, WSL ios-emu; the K0/K1 engine's 19 commits, then a base commit of the copy's untracked sources, then K2: --mode overlay, wifi=user)",
-      "commit": "5f1f1e76d406b4f96c71d9dff74c1e72ff14fb93",
-      "subject": "xnuhost: wifi=user, the guest's Wi-Fi over a made-up access point and user-mode NAT (libslirp), no root",
+      "tree": "OneiOS 0.1.82-s25 sources + the local commits in /root/asoft-rootless/oneios-k2 (branch k2-overlay, WSL ios-emu; the K0/K1 engine's 19 commits, then a base commit of the copy's untracked sources, then K2: --mode overlay, wifi=user, the review fixes)",
+      "commit": "28fc46e24d01530425411f615028f45a54e00b35",
+      "subject": "Review fixes of the overlay mode: the helper holds no guest RAM, the NAT's stop races a sending vCPU no more, a remembered network joins without a scan",
       "pushed": false
     },
     "build": "tmp-k2 (D:\\asoft-android\\k2\\build-k2.sh): make build/android/xnuhost SLIRP=/root/asoft-rootless/slirp-deps/prefix (runtime/bridges/user/deps/build-deps.sh: libffi 3.4.6, pcre2 10.44, glib 2.80.5, libslirp 4.8.0 + patch 0001, static, NDK r29 API 30), llvm-strip; a clean rebuild gave the same hash",
@@ -17,10 +17,10 @@
   },
   "audio_helper": {
     "file": "liboneiosaudio.so",
-    "size": 29472,
-    "sha256": "62b78e069de7040f62c4e9148837f1471a86fa40fed89185e24697854d86c287",
+    "size": 30264,
+    "sha256": "48f9c3957ecdc9c8f0658c15cb920f25eeca15b4d3312e485c6eaf0678294442",
     "what": "the AAudio helper of the overlay mode (runtime/bridges/audio/aaudio_helper.c, the same program as the rooted mode's oneios-audio), an ELF executable under a library's name: xnuhost starts it from beside its own libxnuhost.so, the only place an app may execute from",
-    "source": "k2-overlay 5f1f1e76 (runtime/bridges/Makefile: build/android/liboneiosaudio.so, llvm-strip)",
+    "source": "k2-overlay 28fc46e2 (runtime/bridges/Makefile: build/android/liboneiosaudio.so, llvm-strip)",
     "shipped_in": "debug builds only, with the engine: pull-xnuhost.sh"
   },
   "screen": {

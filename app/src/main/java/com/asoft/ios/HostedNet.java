@@ -33,6 +33,12 @@ final class HostedNet {
      * loopback address (the guest has no door to the phone's own loopback), a repeat; at most MAX_DNS.
      */
     static String dnsSet(List<String> servers) {
+        List<String> use = usable(servers);
+        return use.isEmpty() ? null : "wifi-dns=" + String.join(",", use);
+    }
+
+    /** The servers dnsSet would give, in order. */
+    static List<String> usable(List<String> servers) {
         List<String> use = new ArrayList<>();
         if (servers != null) {
             for (String s : servers) {
@@ -45,27 +51,49 @@ final class HostedNet {
                 }
             }
         }
-        return use.isEmpty() ? null : "wifi-dns=" + String.join(",", use);
+        return use;
+    }
+
+    /** What xnuhost uses when it is given none (the tap path's defaults). */
+    static final List<String> DEFAULT_DNS = java.util.Arrays.asList("8.8.8.8", "1.1.1.1");
+
+    /**
+     * The text of session/resolv.conf for @servers, as libslirp reads it ("nameserver A" a line): the usable ones, else xnuhost's
+     * defaults. HostedOverlay rewrites the file with it when the phone's network changes (libslirp looks at the file again
+     * whenever it changes, and uses its first server).
+     */
+    static String resolvConf(List<String> servers) {
+        List<String> use = usable(servers);
+        StringBuilder b = new StringBuilder();
+        for (String s : use.isEmpty() ? DEFAULT_DNS : use) {
+            b.append("nameserver ").append(s).append('\n');
+        }
+        return b.toString();
+    }
+
+    /** The IPv4 nameservers of @lp, in Android's order. */
+    static List<String> dnsServers(LinkProperties lp) {
+        List<String> out = new ArrayList<>();
+        if (lp != null) {
+            for (InetAddress a : lp.getDnsServers()) {
+                if (a instanceof Inet4Address) {
+                    out.add(a.getHostAddress());
+                }
+            }
+        }
+        return out;
     }
 
     /** The IPv4 nameservers of the phone's current network, in Android's order; empty when there is no network or none is IPv4. */
     static List<String> dnsServers(Context c) {
-        List<String> out = new ArrayList<>();
         try {
             ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
             Network n = cm == null ? null : cm.getActiveNetwork();
-            LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
-            if (lp != null) {
-                for (InetAddress a : lp.getDnsServers()) {
-                    if (a instanceof Inet4Address) {
-                        out.add(a.getHostAddress());
-                    }
-                }
-            }
+            return dnsServers(n == null ? null : cm.getLinkProperties(n));
         } catch (RuntimeException e) {
             // no network service: xnuhost's own defaults
+            return new ArrayList<>();
         }
-        return out;
     }
 
     /** The settings this adds to xnuhost's command line (HostedRun.command's extraSets): wifi-dns=, or nothing. */

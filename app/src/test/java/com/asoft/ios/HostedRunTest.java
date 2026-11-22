@@ -154,11 +154,28 @@ public class HostedRunTest {
         write(HostedRun.AUDIO_HELPER, "worlds".getBytes(StandardCharsets.US_ASCII));
         String longer = HostedRun.engineProblem(engine, RUNTIME_WITH_HELPER);
         assertTrue(longer, longer != null && longer.contains("6 bytes"));
-        // a runtime.json that records no helper checks none
-        assertNull(HostedRun.engineProblem(engine, RUNTIME));
+        // a helper that is there and that runtime.json does not record (no entry, an entry with no hash, an empty one) is refused: a
+        // check that passes when there is nothing to check against checks nothing
+        write(HostedRun.AUDIO_HELPER, "world".getBytes(StandardCharsets.US_ASCII));
+        String unrecorded = HostedRun.engineProblem(engine, RUNTIME);
+        assertTrue(unrecorded, unrecorded != null && unrecorded.contains("records none"));
         assertTrue(HostedRun.audioNote(engine, RUNTIME).contains("runtime.json records none"));
+        String noHash = HostedRun.engineProblem(engine, RUNTIME.substring(0, RUNTIME.length() - 1)
+                + ",\"audio_helper\":{\"file\":\"liboneiosaudio.so\",\"size\":5}}");
+        assertTrue(noHash, noHash != null && noHash.contains("no SHA-256"));
+        String emptyHash = HostedRun.engineProblem(engine, RUNTIME.substring(0, RUNTIME.length() - 1)
+                + ",\"audio_helper\":{\"file\":\"liboneiosaudio.so\",\"size\":5,\"sha256\":\"\"}}");
+        assertTrue(emptyHash, emptyHash != null && emptyHash.contains("no SHA-256"));
+        // no helper in the build: nothing to refuse, whatever runtime.json says
+        assertTrue(helperFile().delete());
+        assertNull(HostedRun.engineProblem(engine, RUNTIME));
+        assertNull(HostedRun.engineProblem(engine, RUNTIME_WITH_HELPER));
         // and the engine's own problem is told first
         assertTrue(HostedRun.engineProblem(new File(dir, "none"), RUNTIME_WITH_HELPER).contains("not in this build"));
+    }
+
+    private File helperFile() {
+        return new File(dir, HostedRun.AUDIO_HELPER);
     }
 
     @Test
@@ -343,6 +360,33 @@ public class HostedRunTest {
         assertFalse(new File(HostedRun.out(root), HostedRun.LOG).exists());
         assertEquals("last run\n", new String(Files.readAllBytes(new File(HostedRun.out(root), HostedRun.LOG_PREV).toPath()),
                 StandardCharsets.US_ASCII));
+    }
+
+    @Test
+    public void aStartAlsoClearsWhatTheOverlayLeftForThePhoneButNotTheRest() throws IOException {
+        // the last brightness would be on the screen until xnuhost publishes a new one, a last vibration would be acted on again
+        File root = new File(dir, "hosted27");
+        HostedRun.prepare(root);
+        File session = HostedRun.session(root);
+        for (String name : new String[] {"brightness", "brightness.tmp", "haptic", "haptic.tmp", "display-power", "display-power.tmp",
+                "ready", "return.request"}) {
+            Files.write(new File(session, name).toPath(), "1\n".getBytes(StandardCharsets.US_ASCII));
+        }
+        // what stays: the guest's own pid file, the app's copies of the phone's state (rewritten at the start), the nameservers' file
+        for (String name : new String[] {"xnuhost.pid", "resolv.conf", "threads"}) {
+            Files.write(new File(session, name).toPath(), "x\n".getBytes(StandardCharsets.US_ASCII));
+        }
+        Files.createDirectories(new File(session, "power_supply/battery").toPath());
+        Files.write(new File(session, "power_supply/battery/capacity").toPath(), "50\n".getBytes(StandardCharsets.US_ASCII));
+        HostedRun.prepare(root);
+        for (String name : HostedRun.STALE_SESSION_FILES) {
+            assertFalse(name, new File(session, name).exists());
+        }
+        assertTrue(new File(session, "xnuhost.pid").exists() && new File(session, "resolv.conf").exists() && new File(session, "threads").exists());
+        assertTrue(new File(session, "power_supply/battery/capacity").exists());
+        // the list names the three overlay files
+        List<String> stale = Arrays.asList(HostedRun.STALE_SESSION_FILES);
+        assertTrue(stale.contains("brightness") && stale.contains("haptic") && stale.contains("display-power"));
     }
 
     // -- the settings

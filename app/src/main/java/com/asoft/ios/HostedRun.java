@@ -177,29 +177,34 @@ final class HostedRun {
     }
 
     /**
-     * Why the audio helper beside @engine is not the one runtime.json records (null: it is, or this build has none or
-     * records none: iOS 27 then runs without sound, audioNote says so). Another file under that name would be started by
-     * xnuhost with the app's rights, so a helper that is there must be the recorded one.
+     * Why the audio helper beside @engine is not the one runtime.json records (null: it is, or this build has none: iOS 27
+     * then runs without sound, audioNote says so). Another file under that name would be started by xnuhost with the app's
+     * rights, so a helper that is there must be the recorded one: runtime.json without an entry for it, or with no hash, is a
+     * refusal too (a check that passes when there is nothing to check against checks nothing).
      */
     static String helperProblem(File engine, String runtimeJson) {
-        Map<?, ?> m = helperEntry(runtimeJson);
         File helper = audioHelperFile(engine);
-        if (m == null || !helper.isFile()) {
+        if (!helper.isFile()) {
             return null;
+        }
+        Map<?, ?> m = helperEntry(runtimeJson);
+        if (m == null) {
+            return "The audio helper (" + AUDIO_HELPER + ") is in this build but runtime.json records none";
         }
         double size = MiniJson.num(m, "size", -1);
         String sha = MiniJson.str(m, "sha256");
+        if (sha.isEmpty()) {
+            return "runtime.json records no SHA-256 for the audio helper (" + AUDIO_HELPER + ")";
+        }
         if (size >= 0 && helper.length() != (long) size) {
             return "The audio helper is " + helper.length() + " bytes, runtime.json records " + (long) size;
         }
-        if (!sha.isEmpty()) {
-            String got = sha256(helper);
-            if (got == null) {
-                return "The audio helper could not be read";
-            }
-            if (!got.equalsIgnoreCase(sha)) {
-                return "The audio helper's SHA-256 is " + got.substring(0, 8) + ", runtime.json records " + sha.substring(0, 8);
-            }
+        String got = sha256(helper);
+        if (got == null) {
+            return "The audio helper could not be read";
+        }
+        if (!got.equalsIgnoreCase(sha)) {
+            return "The audio helper's SHA-256 is " + got.substring(0, 8) + ", runtime.json records " + sha.substring(0, 8);
         }
         return null;
     }
@@ -371,8 +376,16 @@ final class HostedRun {
     // -- before a start
 
     /**
-     * The folders, and what a run before left that would mislead this one: the "ready" marker (a first frame is not
-     * on screen yet), a return request, and the last log kept as xnuhost.prev.log.
+     * What a run before left in the session folder that would mislead this one: the "ready" marker (a first frame is not on
+     * screen yet), a return request, the guest's display power, and the overlay's files for the phone's hardware (the last
+     * brightness would be put on the screen until xnuhost publishes a new one, and a last vibration acted on again).
+     */
+    static final String[] STALE_SESSION_FILES = {"ready", "return.request", "display-power", "display-power.tmp", "brightness",
+            "brightness.tmp", "haptic", "haptic.tmp"};
+
+    /**
+     * The folders, and what a run before left that would mislead this one (STALE_SESSION_FILES), and the last log kept as
+     * xnuhost.prev.log.
      */
     static void prepare(File root) throws IOException {
         File[] dirs = {image(root), data(root), session(root), out(root)};
@@ -381,8 +394,9 @@ final class HostedRun {
                 throw new IOException("cannot make " + d.getPath());
             }
         }
-        Files.deleteIfExists(new File(session(root), "ready").toPath());
-        Files.deleteIfExists(new File(session(root), "return.request").toPath());
+        for (String stale : STALE_SESSION_FILES) {
+            Files.deleteIfExists(new File(session(root), stale).toPath());
+        }
         File log = new File(out(root), LOG);
         if (log.isFile()) {
             File prev = new File(out(root), LOG_PREV);

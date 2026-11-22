@@ -38,6 +38,18 @@ public class HostedNetTest {
     }
 
     @Test
+    public void theResolvConfIsOneNameserverALineWithXnuhostsDefaultsWhenNoneIsUsable() {
+        // what HostedOverlay writes when the phone's network changes (libslirp uses the first line)
+        assertEquals("nameserver 192.168.1.1\nnameserver 8.8.8.8\n", HostedNet.resolvConf(Arrays.asList("192.168.1.1", "8.8.8.8")));
+        assertEquals("nameserver 10.0.0.2\n", HostedNet.resolvConf(Arrays.asList("fe80::1", "10.0.0.2", "10.0.0.2")));
+        assertEquals("nameserver 8.8.8.8\nnameserver 1.1.1.1\n", HostedNet.resolvConf(Collections.<String>emptyList()));
+        assertEquals("nameserver 8.8.8.8\nnameserver 1.1.1.1\n", HostedNet.resolvConf(Arrays.asList("2001:db8::1", "127.0.0.1", "0.0.0.0")));
+        assertEquals("nameserver 8.8.8.8\nnameserver 1.1.1.1\n", HostedNet.resolvConf(null));
+        // the same filter as the command line's
+        assertEquals(Arrays.asList("1.1.1.1", "2.2.2.2", "3.3.3.3"), HostedNet.usable(Arrays.asList("1.1.1.1", "2.2.2.2", "3.3.3.3", "4.4.4.4")));
+    }
+
+    @Test
     public void theSettingIsOneOfXnuhostsOwnKeys() {
         // what HostedRun.command accepts as a --set value: lower case key, no space
         String s = HostedNet.dnsSet(Arrays.asList("192.168.1.1", "8.8.8.8"));
