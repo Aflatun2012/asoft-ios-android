@@ -21,7 +21,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -213,7 +212,8 @@ public class HostedService extends Service {
                 return;
             }
             List<String> cmd = HostedRun.command(HostedRun.engineFile(this).getPath(), HostedRun.image(root),
-                    HostedRun.data(root), HostedRun.session(root), HostedPrefs.ramMiB(this), new ArrayList<>());
+                    HostedRun.data(root), HostedRun.session(root), HostedPrefs.ramMiB(this),
+                    HostedPrefs.extraSets(HostedPrefs.renderFast(this)));
             String[] env = HostedRun.environment(System.getenv());
             note("start: " + String.join(" ", cmd.subList(1, cmd.size())) + " | MemAvailable " + Helper.available(this) / 1_000_000
                     + " MB, free " + getFilesDir().getUsableSpace() / 1_000_000 + " MB");

@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout box;
     private final Panel p26 = new Panel(Guest.IOS26), p16 = new Panel(Guest.IOS16), pWatch = new Panel(Guest.WATCH);
-    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, updateValue, logsValue, footer, engineLog;
+    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, hostedRenderValue, updateValue, logsValue, footer, engineLog;
     private LinearLayout updateBar, advanced;
     private TextView updateText, updateNote, updateGet, updateDismiss;
     /**
@@ -435,6 +435,8 @@ public class MainActivity extends Activity {
         setupScreenValue = row(settings, "Keep screen on during setup", v -> toggleSetupScreen());
         wadbValue = row(settings, "Wireless debugging", v -> wirelessDebugging());
         ((View) wadbValue.getParent()).setVisibility(WirelessAdb.supported() ? View.VISIBLE : View.GONE);
+        hostedRenderValue = row(settings, "iOS 27 screen quality", v -> toggleHostedRender());
+        ((View) hostedRenderValue.getParent()).setVisibility(HostedDevice.panelShown(this) ? View.VISIBLE : View.GONE);
         updateValue = row(settings, "Check for updates", v -> {
             UpdateCheck.setEnabled(this, !UpdateCheck.enabled(this));
             showUpdate();
@@ -1446,6 +1448,7 @@ public class MainActivity extends Activity {
         boolean can = MemoryCleaner.supported(this);
         freeRamValue.setText(can ? MemoryCleaner.enabled(this) ? "On" : "Off" : "Pair first");
         setupScreenValue.setText(SetupService.keepScreen(this) ? "On" : "Off");
+        hostedRenderValue.setText(HostedPrefs.renderLabel(HostedPrefs.renderFast(this)));
         int records = CrashReport.files(this).size();
         logsValue.setText(records == 0 ? "" : records == 1 ? "1 record" : records + " records");
         String pairing = WadbPairService.state;
@@ -1485,6 +1488,23 @@ public class MainActivity extends Activity {
      * The setup's screen wake lock: the display stays on while a setup runs, even with another screen showing,
      * so Android does not move the app to its slow cores when the screen sleeps. Default on; off here.
      */
+    /** iOS 27's screen quality (HostedPrefs.renderFast): fast or full, for the next start. */
+    private void toggleHostedRender() {
+        boolean fast = HostedPrefs.renderFast(this);
+        new AlertDialog.Builder(this)
+                .setTitle("iOS 27 screen quality: " + HostedPrefs.renderLabel(fast))
+                .setMessage("Fast draws iOS at two thirds of the phone's resolution and scales it up: less work for the GPU and "
+                        + "the CPU, so the phone stays cooler and Android, which keeps running beside iOS 27, has more room. "
+                        + "Full draws every pixel. It takes effect the next time iOS 27 starts"
+                        + (HostedService.running() ? " (it runs now)." : "."))
+                .setPositiveButton(fast ? "Use full" : "Use fast", (d, w) -> {
+                    HostedPrefs.setRenderFast(this, !fast);
+                    showSettings();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void toggleSetupScreen() {
         if (SetupService.keepScreen(this)) {
             SetupService.setKeepScreen(this, false);

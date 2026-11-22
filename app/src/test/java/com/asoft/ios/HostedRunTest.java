@@ -324,4 +324,20 @@ public class HostedRunTest {
         assertFalse(HostedDevice.modelOk("SM-S928B"));
         assertFalse(HostedDevice.modelOk(null));
     }
+    @Test
+    public void theScreenQualityIsXnuhostsRenderFastWhenOn() {
+        // fast is the default: two thirds of the panel (960 x 2080 at @2x), for a phone that keeps Android running beside iOS
+        assertEquals(java.util.Collections.singletonList("render=fast"), HostedPrefs.extraSets(true));
+        assertTrue(HostedPrefs.extraSets(false).isEmpty());
+        assertEquals("Fast", HostedPrefs.renderLabel(true));
+        assertEquals("Full", HostedPrefs.renderLabel(false));
+        java.util.List<String> fast = HostedRun.command("/lib/libxnuhost.so", new java.io.File("/i"), new java.io.File("/d"),
+                new java.io.File("/s"), 4096, HostedPrefs.extraSets(true));
+        int at = fast.indexOf("render=fast");
+        assertTrue(fast.toString(), at > 0 && "--set".equals(fast.get(at - 1)));
+        // the full-quality command has no render setting at all (xnuhost's unset is full)
+        java.util.List<String> full = HostedRun.command("/lib/libxnuhost.so", new java.io.File("/i"), new java.io.File("/d"),
+                new java.io.File("/s"), 4096, HostedPrefs.extraSets(false));
+        assertFalse(full.toString(), full.toString().contains("render"));
+    }
 }

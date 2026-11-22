@@ -2,6 +2,9 @@ package com.asoft.ios;
 
 import android.content.Context;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The hosted XNU mode's few settings (iOS 27 without root: HostedService, HostedRun). Pure numbers apart from the
  * preference file, so they are unit-tested (HostedRunTest).
@@ -32,6 +35,36 @@ final class HostedPrefs {
 
     static void setRamMiB(Context c, int mib) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_RAM, clampRam(mib)).apply();
+    }
+
+    private static final String KEY_RENDER_FAST = "render-fast";
+
+    /**
+     * The screen quality: fast (the default) has xnuhost draw iOS at two thirds of the panel (960 x 2080 at @2x on the S25
+     * Ultra, where full is 1440 x 3120 at @3x): less for the GPU and the CPU to do, so the phone stays cooler and Android,
+     * which keeps running beside the guest here, keeps more room. It is xnuhost's own render=fast; the screen takes the
+     * frame's size from the engine's hello, so nothing else changes. Read when a run starts.
+     */
+    static boolean renderFast(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RENDER_FAST, true);
+    }
+
+    static void setRenderFast(Context c, boolean fast) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RENDER_FAST, fast).apply();
+    }
+
+    /** The "key=value" settings a run adds to xnuhost's command line for the screen quality (HostedRun.command's extraSets). */
+    static List<String> extraSets(boolean renderFast) {
+        List<String> sets = new ArrayList<>();
+        if (renderFast) {
+            sets.add("render=fast");
+        }
+        return sets;
+    }
+
+    /** What the setting row and the panel call the quality. */
+    static String renderLabel(boolean renderFast) {
+        return renderFast ? "Fast" : "Full";
     }
 
     /**
