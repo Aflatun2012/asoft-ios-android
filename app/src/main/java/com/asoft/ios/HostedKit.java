@@ -22,12 +22,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntUnaryOperator;
 
 /**
  * The kit step of the hosted setup: the OneiOS text files and the signed iOS binaries that the seed job runs, fetched as
  * one tar from the release the plan names (HostedSetupPlan.Kit), checked against the pins and unpacked into setup/kit/.
  * Nothing in it is Apple's. The tar is 36.8 MB, so there is no resume: it is written to kit.tar.part and renamed once its
  * size and SHA-256 are the pinned ones, and a stop or a damaged transfer starts it again.
+ *
+ * The kernel job's kit (HostedSetupPlan.KernelKit, setup/kernelkit/) is the same thing with other pins, words and folders:
+ * the code here is written for a Spec, which says which kit, where it goes, what it is called to the user and what source it
+ * has. run(Env) is the helper kit's; run(Env, Spec) takes any. The kernel kit holds the hosted kernel (xnu.macho), which is
+ * never an asset of an APK (OneiOS's tree has no licence yet): its Spec has no stream, only a file in import/ and the download.
  *
  * Idempotent: a setup/kit/ that holds exactly the pinned files (every size and SHA-256) is the result and nothing is
  * fetched; a whole kit.tar that was not unpacked yet is unpacked without a new download. Any file the tar has and the
@@ -45,6 +51,8 @@ final class HostedKit {
      * message is its own answer (OwnAnswer), a stop with no record to share.
      */
     static final String NOT_PUBLISHED = "The iOS 27 helper files are not published yet";
+    /** The same for the kernel kit (its stop is an own answer too). */
+    static final String KERNEL_NOT_PUBLISHED = "The iOS 27 kernel files are not published yet";
 
     static File tar(File root) {
         return new File(root, "setup/kit.tar");
@@ -52,6 +60,67 @@ final class HostedKit {
 
     static File dir(File root) {
         return new File(root, "setup/kit");
+    }
+
+    /** The kernel kit's tar and folder (the tar is deleted once it is unpacked, as the helper kit's). */
+    static File kernelTar(File root) {
+        return new File(root, "setup/kernelkit.tar");
+    }
+
+    static File kernelDir(File root) {
+        return new File(root, "setup/kernelkit");
+    }
+
+    /** Which kit a run makes, and everything that differs between the helper kit and the kernel kit. */
+    static final class Spec {
+        /** The progress step id the lines are reported under. */
+        final String step;
+        /** What the screens call the files: "iOS 27 helper files". */
+        final String noun;
+        /** What the text of a 404 starts with, and what it says after it. */
+        final String notPublished, notPublishedTail;
+        final HostedSetupPlan.Kit kit;
+        final File tar, dir, tmp;
+        /** A local path that stands in for the plan's url (the file the user put in import/, a test's), or null. */
+        final String url;
+        /** A stream of the whole tar when the url names none, or null (never for the kernel kit). */
+        final HostedSetupCore.KitStream stream;
+        /** Maps this class's 0-100 of progress into the caller's own (the kernel step shows the kit as its first part). */
+        final IntUnaryOperator pct;
+
+        Spec(String step, String noun, String notPublished, String notPublishedTail, HostedSetupPlan.Kit kit, File tar, File dir,
+                File tmp, String url, HostedSetupCore.KitStream stream, IntUnaryOperator pct) {
+            this.step = step;
+            this.noun = noun;
+            this.notPublished = notPublished;
+            this.notPublishedTail = notPublishedTail;
+            this.kit = kit;
+            this.tar = tar;
+            this.dir = dir;
+            this.tmp = tmp;
+            this.url = url;
+            this.stream = stream;
+            this.pct = pct;
+        }
+    }
+
+    /** The helper kit of @e: setup/kit, the plan's "kit", the url or stream the shell gave. */
+    static Spec helper(HostedSetupCore.Env e) throws IOException {
+        return new Spec(STEP, "iOS 27 helper files", NOT_PUBLISHED,
+                " This build knows where they will be, but nobody has uploaded them yet.", e.plan.needKit(), tar(e.root), dir(e.root),
+                new File(e.root, "setup/kit.tmp"), e.kitUrl, e.kitUrl == null ? e.kitStream : null, p -> p);
+    }
+
+    /**
+     * The kernel kit of @e: setup/kernelkit, the plan's "kernelKit", the file in import/ (Env.kernelKitUrl) or the download. Its
+     * percent goes to 0-@top of the kernel step, so that the job after it has the rest.
+     */
+    static Spec kernel(HostedSetupCore.Env e, int top) throws IOException {
+        return new Spec(HostedSetupCore.KERNEL, "iOS 27 kernel files", KERNEL_NOT_PUBLISHED,
+                " This build knows where they will be, but nobody has uploaded them yet. Until then, choose a kernel.kc that was built "
+                        + "on a PC, or copy the file under that name to the import folder and tap Resume.",
+                e.plan.needKernelKit().kit, kernelTar(e.root), kernelDir(e.root), new File(e.root, "setup/kernelkit.tmp"), e.kernelKitUrl,
+                null, p -> p * top / 100);
     }
 
     private static String mb(long bytes) {
@@ -127,13 +196,18 @@ final class HostedKit {
 
     /** The kit step: setup/kit/ made and checked. */
     static void run(HostedSetupCore.Env e) throws IOException {
-        HostedSetupPlan.Kit kit = e.plan.needKit();
-        File tar = tar(e.root), dir = dir(e.root), tmp = new File(e.root, "setup/kit.tmp");
+        run(e, helper(e));
+    }
+
+    /** The step for any kit: @s's folder made and checked. */
+    static void run(HostedSetupCore.Env e, Spec s) throws IOException {
+        HostedSetupPlan.Kit kit = s.kit;
+        File tar = s.tar, dir = s.dir, tmp = s.tmp;
         tar.getParentFile().mkdirs();
         HostedSetupCore.stopCheck(e);
-        e.progress.step(STEP, -1, "Checking the iOS 27 helper files");
+        e.progress.step(s.step, -1, "Checking the " + s.noun);
         if (problem(dir, kit, e.cancelled) == null) {
-            e.progress.step(STEP, 100, "The iOS 27 helper files are here");
+            e.progress.step(s.step, s.pct.applyAsInt(100), "The " + s.noun + " are here");
             HostedSetupCore.deleteTree(tar);
             return;
         }
@@ -141,15 +215,15 @@ final class HostedKit {
         HostedSetupCore.deleteTree(tmp);
         if (!tarWhole(tar, kit)) {
             tar.delete();
-            fetch(e, kit);
+            fetch(e, s);
         }
         HostedSetupCore.stopCheck(e);
-        e.progress.step(STEP, 95, "Unpacking the iOS 27 helper files");
+        e.progress.step(s.step, s.pct.applyAsInt(95), "Unpacking the " + s.noun);
         try {
             TarIo.read(tar, tar.length(), tmp);
             String why = problem(tmp, kit, e.cancelled);
             if (why != null) {
-                throw new IOException("The iOS 27 helper files are not what the pins say: " + why);
+                throw new IOException("The " + s.noun + " are not what the pins say: " + why);
             }
             Files.move(tmp.toPath(), dir.toPath(), StandardCopyOption.ATOMIC_MOVE);
         } finally {
@@ -157,7 +231,7 @@ final class HostedKit {
         }
         // the tar did its work: the folder is the result
         tar.delete();
-        e.progress.step(STEP, 100, "The iOS 27 helper files are here (" + kit.files.size() + " files)");
+        e.progress.step(s.step, s.pct.applyAsInt(100), "The " + s.noun + " are here (" + kit.files.size() + " files)");
     }
 
     /** @tar is the whole pinned tar (size and SHA-256), from a download that finished before the unpack was. */
@@ -165,19 +239,20 @@ final class HostedKit {
         return tar.isFile() && tar.length() == kit.size && HostedSetupCore.digest(tar, "SHA-256").equals(kit.sha256);
     }
 
-    private static void fetch(HostedSetupCore.Env e, HostedSetupPlan.Kit kit) throws IOException {
-        HostedSetupCore.KitStream own = e.kitUrl == null ? e.kitStream : null;
-        String url = own != null ? "the app's own copy" : e.kitUrl != null ? e.kitUrl : kit.url;
-        String doing = own != null ? "Copying the iOS 27 helper files: " : "Downloading the iOS 27 helper files: ";
-        File part = new File(tar(e.root).getPath() + ".part");
+    private static void fetch(HostedSetupCore.Env e, Spec s) throws IOException {
+        HostedSetupPlan.Kit kit = s.kit;
+        HostedSetupCore.KitStream own = s.url == null ? s.stream : null;
+        String url = own != null ? "the app's own copy" : s.url != null ? s.url : kit.url;
+        String doing = own != null ? "Copying the " + s.noun + ": " : "Downloading the " + s.noun + ": ";
+        File part = new File(s.tar.getPath() + ".part");
         part.delete();
-        e.progress.step(STEP, 0, doing + "0.0 of " + mb(kit.size) + " MB");
+        e.progress.step(s.step, s.pct.applyAsInt(0), doing + "0.0 of " + mb(kit.size) + " MB");
         MessageDigest d = sha256();
         long got = 0;
         boolean ok = false;
         InputStream in = null;
         try (OutputStream out = new FileOutputStream(part)) {
-            in = own != null ? own.open() : open(url);
+            in = own != null ? own.open() : open(url, s);
             byte[] buf = new byte[1 << 18];
             long lastReport = 0;
             int n;
@@ -185,7 +260,7 @@ final class HostedKit {
                 HostedSetupCore.stopCheck(e);
                 got += n;
                 if (got > kit.size) {
-                    throw new IOException("The iOS 27 helper files are bigger than the pinned " + kit.size + " bytes: " + url
+                    throw new IOException("The " + s.noun + " are bigger than the pinned " + kit.size + " bytes: " + url
                             + " is not the file this build was made for");
                 }
                 d.update(buf, 0, n);
@@ -193,16 +268,16 @@ final class HostedKit {
                 long now = System.nanoTime();
                 if (now - lastReport > 250_000_000L) {
                     lastReport = now;
-                    e.progress.step(STEP, (int) Math.min(90, 90 * got / kit.size),
+                    e.progress.step(s.step, s.pct.applyAsInt((int) Math.min(90, 90 * got / kit.size)),
                             doing + mb(got) + " of " + mb(kit.size) + " MB");
                 }
             }
             ok = true;
         } catch (UnknownHostException ex) {
-            throw new IOException("The phone could not look up the server of the iOS 27 helper files (" + host(url) + "): no internet "
+            throw new IOException("The phone could not look up the server of the " + s.noun + " (" + host(url) + "): no internet "
                     + "connection, or a Private DNS, VPN or ad blocker that does not answer for it. Tap Resume once it is reachable.");
         } catch (SocketTimeoutException ex) {
-            throw new IOException("The server of the iOS 27 helper files (" + host(url) + ") stopped answering. Tap Resume to try again.");
+            throw new IOException("The server of the " + s.noun + " (" + host(url) + ") stopped answering. Tap Resume to try again.");
         } finally {
             if (in != null) {
                 try {
@@ -218,10 +293,10 @@ final class HostedKit {
         String sha = HostedHashList.hex(d.digest());
         if (got != kit.size || !sha.equals(kit.sha256)) {
             part.delete();
-            throw new IOException("The iOS 27 helper files: damaged in transfer (" + got + " bytes, SHA-256 " + sha.substring(0, 16)
+            throw new IOException("The " + s.noun + ": damaged in transfer (" + got + " bytes, SHA-256 " + sha.substring(0, 16)
                     + "...; pinned " + kit.size + " bytes, " + kit.sha256.substring(0, 16) + "...); they will be fetched again");
         }
-        Files.move(part.toPath(), tar(e.root).toPath(), StandardCopyOption.REPLACE_EXISTING);
+        Files.move(part.toPath(), s.tar.toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
     private static MessageDigest sha256() throws IOException {
@@ -241,7 +316,7 @@ final class HostedKit {
     }
 
     /** The body of @url: an http(s) GET with the redirects followed by hand (a release asset goes through one), or a local file. */
-    private static InputStream open(String url) throws IOException {
+    private static InputStream open(String url, Spec s) throws IOException {
         if (!url.startsWith("https://") && !url.startsWith("http://")) {
             return new FileInputStream(new File(url));
         }
@@ -256,19 +331,19 @@ final class HostedKit {
                 String loc = c.getHeaderField("Location");
                 c.disconnect();
                 if (loc == null) {
-                    throw new IOException("The server of the iOS 27 helper files sent HTTP " + code + " without a place to go to");
+                    throw new IOException("The server of the " + s.noun + " sent HTTP " + code + " without a place to go to");
                 }
                 url = new URL(new URL(url), loc).toString();
                 continue;
             }
             if (code == 404 || code == 410) {
                 c.disconnect();
-                throw new IOException(NOT_PUBLISHED + " (the server answers " + code + " for " + url.substring(url.lastIndexOf('/') + 1)
-                        + "). This build knows where they will be, but nobody has uploaded them yet.");
+                throw new IOException(s.notPublished + " (the server answers " + code + " for " + url.substring(url.lastIndexOf('/') + 1)
+                        + ")." + s.notPublishedTail);
             }
             if (code != 200) {
                 c.disconnect();
-                throw new IOException("The server of the iOS 27 helper files (" + host(url) + ") refused the download (HTTP " + code
+                throw new IOException("The server of the " + s.noun + " (" + host(url) + ") refused the download (HTTP " + code
                         + "). Tap Resume to try again.");
             }
             InputStream in = c.getInputStream();
@@ -289,6 +364,6 @@ final class HostedKit {
                 }
             };
         }
-        throw new IOException("The server of the iOS 27 helper files sent the phone round in circles (too many redirects)");
+        throw new IOException("The server of the " + s.noun + " sent the phone round in circles (too many redirects)");
     }
 }

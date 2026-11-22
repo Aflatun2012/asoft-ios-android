@@ -256,6 +256,33 @@ final class HostedSetupPlan {
         }
     }
 
+    /**
+     * What makes the kernel collection on the phone (the "kernelKit" block): one tar, the kernelcache member the job reads
+     * and what the job must give back. The tar is the kit's shape (HostedKit takes it): OneiOS's prelink tool built for the
+     * helper VM, the hosted kernel xnu.macho (built with a stand-in where UniXNU links Apple's corecrypto, so it holds none),
+     * the prelink's data files. The result is pinned byte for byte: the kernel collection, its chunk hash list and the one
+     * line the audit leaves.
+     */
+    static final class KernelKit {
+        /** The tar and its files, as for the kit. */
+        final Kit kit;
+        /** The IPSW member (its plan name) whose IM4P the job decodes: the kernelcache. */
+        final String member;
+        /** SHA-256 of the decoded kernelcache (what OneiOS's profile pins and the job checks). */
+        final String decodedSha256;
+        /** The collection the job must make, its hash list and the audit summary (size and SHA-256 each). */
+        final KitFile kernel, hashes, summary;
+
+        KernelKit(Kit kit, String member, String decodedSha256, KitFile kernel, KitFile hashes, KitFile summary) {
+            this.kit = kit;
+            this.member = member;
+            this.decodedSha256 = decodedSha256;
+            this.kernel = kernel;
+            this.hashes = hashes;
+            this.summary = summary;
+        }
+    }
+
     final String url;
     final long ipswBytes;
     final String id, version, build, device;
@@ -266,9 +293,11 @@ final class HostedSetupPlan {
     final ManifestPins manifest;
     final Seed seed;
     final Kit kit;
+    /** The kernel job's pins; null when the file has none (needKernelKit() says so). */
+    final KernelKit kernelKit;
 
     private HostedSetupPlan(String url, long ipswBytes, String id, String version, String build, String device, int chunk,
-            List<Member> members, List<FileSpec> files, ManifestPins manifest, Seed seed, Kit kit) {
+            List<Member> members, List<FileSpec> files, ManifestPins manifest, Seed seed, Kit kit, KernelKit kernelKit) {
         this.url = url;
         this.ipswBytes = ipswBytes;
         this.id = id;
@@ -281,6 +310,7 @@ final class HostedSetupPlan {
         this.manifest = manifest;
         this.seed = seed;
         this.kit = kit;
+        this.kernelKit = kernelKit;
     }
 
     ManifestPins needManifest() throws IOException {
@@ -302,6 +332,13 @@ final class HostedSetupPlan {
             throw bad("it has no \"kit\" block");
         }
         return kit;
+    }
+
+    KernelKit needKernelKit() throws IOException {
+        if (kernelKit == null) {
+            throw bad("it has no \"kernelKit\" block");
+        }
+        return kernelKit;
     }
 
     /** The member that goes to @to in the set, or null. */
@@ -613,7 +650,8 @@ final class HostedSetupPlan {
         ManifestPins manifest = top.containsKey("manifest")
                 ? manifestPins(top.get("manifest"), id, version, build, device, url, ipswBytes, MiniJson.str(source, "sha256")) : null;
         Seed seed = top.containsKey("seed") ? seed(top.get("seed")) : null;
-        Kit kit = top.containsKey("kit") ? kit(top.get("kit")) : null;
+        Kit kit = top.containsKey("kit") ? kit(top.get("kit"), "kit", "kit file") : null;
+        KernelKit kernelKit = top.containsKey("kernelKit") ? kernelKit(top.get("kernelKit"), build, members) : null;
         for (FileSpec f : files) {
             if (f.entry != null) {
                 checkEntry(f);
@@ -638,7 +676,7 @@ final class HostedSetupPlan {
                 }
             }
         }
-        return new HostedSetupPlan(url, ipswBytes, id, version, build, device, CHUNK, members, files, manifest, seed, kit);
+        return new HostedSetupPlan(url, ipswBytes, id, version, build, device, CHUNK, members, files, manifest, seed, kit, kernelKit);
     }
 
     /** The hook's place in the kit: the file whose SHA-256 is the manifest's tweaks.hook_sha256. */
@@ -819,8 +857,8 @@ final class HostedSetupPlan {
     /** The longest name a kit file may have: the in.tar of the job (ustar) holds it as kit/PATH in at most 100 bytes. */
     static final int KIT_PATH_MAX = 96;
 
-    private static Kit kit(Object o) throws IOException {
-        String what = "\"kit\"";
+    private static Kit kit(Object o, String key, String label) throws IOException {
+        String what = "\"" + key + "\"";
         Map<?, ?> m = object(o, what);
         String url = text(m, "url", what);
         if (!url.startsWith("https://") && !url.startsWith("http://")) {
@@ -833,10 +871,10 @@ final class HostedSetupPlan {
         String sha = hex(m, "sha256", 64, what, true);
         List<KitFile> files = new ArrayList<>();
         Set<String> paths = new HashSet<>();
-        for (Object f : array(m.get("files"), "\"kit.files\"")) {
-            Map<?, ?> k = object(f, "a kit file");
-            String path = path(k, "path", "a kit file");
-            String w = "kit file " + path;
+        for (Object f : array(m.get("files"), "\"" + key + ".files\"")) {
+            Map<?, ?> k = object(f, "a " + label);
+            String path = path(k, "path", "a " + label);
+            String w = label + " " + path;
             if (path.getBytes(StandardCharsets.UTF_8).length > KIT_PATH_MAX) {
                 throw bad(w + " has a name longer than " + KIT_PATH_MAX + " bytes (the job's tar holds it as kit/NAME)");
             }
@@ -848,10 +886,66 @@ final class HostedSetupPlan {
         for (String p : paths) {
             for (int i = p.indexOf('/'); i >= 0; i = p.indexOf('/', i + 1)) {
                 if (paths.contains(p.substring(0, i))) {
-                    throw bad("kit file " + p.substring(0, i) + " is a file and a folder (" + p + " is below it)");
+                    throw bad(label + " " + p.substring(0, i) + " is a file and a folder (" + p + " is below it)");
                 }
             }
         }
         return new Kit(url, size, sha, files);
+    }
+
+    /** The files the kernel job's script refuses to start without, for @build (the plan names them so that a mistake shows on the first read). */
+    static String[] kernelKitRequired(String build) {
+        return new String[] {"bin/oneios-tool", "kernel/xnu.macho", "oneios/kernel/prelink/pairs-" + build + ".json",
+                "oneios/kernel/prelink/stubs-" + build + ".json", "oneios/kernel/prelink/reviewed-" + build + "-v54.json",
+                "oneios/kernel/unixnu/profiles/os/ios-27.0.1-" + build + "/profile.toml", "oneios/external/XnuPrelink/fileset_match.py",
+                "oneios/external/XnuPrelink/kc_image.py", "oneios/external/XnuPrelink/fileset_shape.py"};
+    }
+
+    private static KitFile result(Map<?, ?> r, String key) throws IOException {
+        String what = "\"kernelKit.result." + key + "\"";
+        Map<?, ?> m = object(r.get(key), what);
+        long size = whole(m, "size", what);
+        if (size <= 0) {
+            throw bad(what + " has no size");
+        }
+        return new KitFile(key, size, hex(m, "sha256", 64, what, true));
+    }
+
+    private static KernelKit kernelKit(Object o, String build, List<Member> members) throws IOException {
+        String what = "\"kernelKit\"";
+        Map<?, ?> m = object(o, what);
+        Kit kit = kit(o, "kernelKit", "kernel kit file");
+        for (String need : kernelKitRequired(build)) {
+            if (kit.file(need) == null) {
+                throw bad(what + " has no file " + need + " (the job script needs it)");
+            }
+        }
+        Map<?, ?> kc = object(m.get("kernelcache"), what + "'s kernelcache");
+        String member = text(kc, "member", what + "'s kernelcache");
+        Member found = null;
+        for (Member mem : members) {
+            if (mem.name.equals(member)) {
+                found = mem;
+            }
+        }
+        if (found == null || !"kernelcache".equals(found.role) || !found.input) {
+            throw bad(what + "'s kernelcache member \"" + member + "\" is not the plan's kernelcache input");
+        }
+        String decoded = hex(kc, "decodedSha256", 64, what + "'s kernelcache", true);
+        Map<?, ?> r = object(m.get("result"), what + "'s result");
+        KitFile kernel = result(r, "kernel"), hashes = result(r, "hashes"), summary = result(r, "summary");
+        if (kernel.size < HostedKernelImport.MIN_BYTES || kernel.size > HostedKernelImport.MAX_BYTES) {
+            throw bad(what + "'s kernel is " + kernel.size + " bytes, outside what a kernel collection is");
+        }
+        long list = HostedHashList.listSize(kernel.size, CHUNK);
+        if (hashes.size != list) {
+            throw bad(what + "'s hash list is pinned at " + hashes.size + " bytes, a list of " + kernel.size + " bytes in chunks of " + CHUNK
+                    + " is " + list);
+        }
+        if (summary.size > 4096) {
+            throw bad(what + "'s audit summary is " + summary.size + " bytes, it is one line");
+        }
+        return new KernelKit(kit, member, decoded, new KitFile("kernel.kc", kernel.size, kernel.sha256),
+                new KitFile("kernel.kc.hashes", hashes.size, hashes.sha256), new KitFile("kernel.kc.binds.summary", summary.size, summary.sha256));
     }
 }

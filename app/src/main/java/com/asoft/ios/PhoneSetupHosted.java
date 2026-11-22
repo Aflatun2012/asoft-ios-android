@@ -30,7 +30,9 @@ import java.util.function.BooleanSupplier;
  *   verify   every file made so far against the pins
  *   kit      OneiOS's text files and signed iOS binaries, as one tar from a release of this app's repository (HostedKit)
  *   seed     the Data seed and the overlay, made in the helper VM from os.img and the kit (HostedSeedJob)
- *   kernel   the kernel collection the user built on a PC, taken in from import/ (HostedSetupCore.kernel)
+ *   kernel   the kernel collection: a kernel built on a PC and brought in import/ (it wins), else made here from Apple's
+ *            kernelcache and the kernel kit in the helper VM (HostedKernelJob), else the setup says what would bring one
+ *            (HostedSetupCore.kernel)
  *   manifest manifest.json written from the pins and everything made, then the whole set checked (HostedManifest)
  *
  * The step table is what the screens, SetupService, the space check and the records read; nothing else lists steps.
@@ -49,7 +51,7 @@ final class PhoneSetupHosted {
             {"verify", "Check every file against Apple's pins"},
             {"kit", "OneiOS's helper files, about 37 MB"},
             {"seed", "Make iOS's Data seed (helper VM)"},
-            {"kernel", "Take in the kernel built on a PC"},
+            {"kernel", "Make iOS's kernel collection (helper VM)"},
             {"manifest", "Write the manifest and check the whole set"},
     };
 
@@ -186,7 +188,9 @@ final class PhoneSetupHosted {
      * there); the lists and the check are kilobytes. The kit is a 37 MB tar and its unpacked files. The seed job peaks with
      * its scratch disk (the copy of /private/var 1.2 GB, the seed 1.3 GB and the binaries: 2.6 GB, a sparse file), the out
      * disk (the seed as a tar, 1.3 GB) and then, once the scratch disk is deleted, the unpacked answer (1.3 GB): 5.5 GB at
-     * most. The kernel is a 96 MB copy and its list; the manifest 10 KB.
+     * most. The kernel: the kernel kit's 40 MB tar and the 40 MB of its unpacked files (the tar goes when it is unpacked), the job's
+     * in.tar (the kit and the 23 MB kernelcache, 65 MB), its scratch disk (a sparse file, 0.4 GB used) and out tar (94 MB), then the
+     * unpacked collection (94 MB), its taking in (94 MB again, the .part file): 0.6 GB at most. The manifest 10 KB.
      */
     static double addGB(String step) {
         switch (step) {
@@ -194,7 +198,7 @@ final class PhoneSetupHosted {
             case "decrypt": return 5.6;
             case "seed": return 5.5;
             case "kit": return 0.1;
-            case "kernel": return 0.1;
+            case "kernel": return 0.6;
             case "manifest": return 0.05;
             default: return 0.1;
         }
@@ -215,20 +219,51 @@ final class PhoneSetupHosted {
         return 0;
     }
 
-    /** The fetch or the kit step is not done yet and has to go to the network (a kit in import/ needs none). */
+    /**
+     * The fetch, the kit step or the kernel step is not done yet and has to go to the network (a kit in import/ needs none, nor a
+     * kernel brought there, nor one already in the image folder).
+     */
     static boolean downloadLeft(Context c) {
         if (!done(c, "fetch")) {
             return true;
         }
-        if (done(c, "kit")) {
-            return false;
-        }
         try {
             HostedSetupPlan plan = plan(c);
-            return localKit(root(c), plan) == null && kitAsset(c, plan) == null;
+            if (!done(c, "kit") && localKit(root(c), plan) == null && kitAsset(c, plan) == null) {
+                return true;
+            }
+            return !done(c, "kernel") && kernelDownloadLeft(root(c), plan);
         } catch (IOException e) {
             return true;
         }
+    }
+
+    /**
+     * The kernel step would go to the network: the plan has a kernel kit, no kernel is in the image folder or in import/, and the kit's
+     * tar is not in import/ either (a kernel made once leaves the kit folder, so the folder alone is no reason to stay offline).
+     */
+    static boolean kernelDownloadLeft(File root, HostedSetupPlan plan) {
+        if (plan.kernelKit == null) {
+            return false;
+        }
+        File brought = new File(HostedKernelImport.importDir(root), HostedKernelImport.KERNEL);
+        return !new File(HostedRun.image(root), HostedKernelImport.KERNEL).isFile() && !brought.isFile() && localKernelKit(root, plan) == null
+                && !HostedKit.kernelDir(root).isDirectory();
+    }
+
+    /**
+     * The kernel kit's tar when it is already on the phone: a file in import/ under the name the release gives it
+     * (hosted27-kernel-kit-24A446.tar) is taken instead of the download, checked against the pins all the same (HostedKit). There is no
+     * asset for it in any build: the kernel in it is OneiOS's hosted layer, which no APK carries while OneiOS's tree has no licence. Null when
+     * there is none.
+     */
+    static String localKernelKit(File root, HostedSetupPlan plan) {
+        if (plan.kernelKit == null) {
+            return null;
+        }
+        String url = plan.kernelKit.kit.url;
+        File f = new File(HostedKernelImport.importDir(root), url.substring(url.lastIndexOf('/') + 1));
+        return f.isFile() ? f.getPath() : null;
     }
 
     /**
@@ -270,7 +305,7 @@ final class PhoneSetupHosted {
     // -- the run ----------------------------------------------------------------------------------------
 
     /**
-     * Runs the steps that are not done. @cpus is the helper VM's (the seed). A Refetch from a step (a file it could not go on
+     * Runs the steps that are not done. @cpus is the helper VM's (the seed, the kernel). A Refetch from a step (a file it could not go on
      * from was dropped and the step that makes it cleared) goes back to the first step, once.
      */
     static void run(Context c, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled, IpswFetch[] current) throws IOException {
@@ -284,6 +319,10 @@ final class PhoneSetupHosted {
                 Unpack::punchHole, step -> clearDone(c, step), plan.url);
         env.hold = () -> holdWhileHot(c, p, cancelled);
         env.kitUrl = localKit(root(c), plan);
+        env.kernelKitUrl = localKernelKit(root(c), plan);
+        if (plan.kernelKit != null) {
+            env.kernelJob = (e, kitDir, to) -> HostedKernelJob.run(c, e, cpus, kitDir, to);
+        }
         String asset = kitAsset(c, plan);
         if (asset != null) {
             env.kitStream = () -> c.getAssets().open(asset);

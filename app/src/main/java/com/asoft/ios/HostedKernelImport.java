@@ -17,10 +17,11 @@ import java.util.function.LongConsumer;
 
 /**
  * The hosted kernel collection (kernel.kc), taken from a file the user built on a PC (option D of
- * notes/HOSTED-XNU-APP-PLAN.md). OneiOS's rule (docs/building.md) is that this kernel links Apple's corecrypto and is
- * built locally and never released, so the app cannot ship it, fetch it from our release or make it on the phone yet:
- * the user builds it once on a PC (kernel/build-hosted.sh and kernel/prelink/build.sh) and hands the file over, with
- * kernel.kc.hashes from the same build if they have it.
+ * notes/HOSTED-XNU-APP-PLAN.md). OneiOS's rule (docs/building.md) is that the kernel of its own build links Apple's corecrypto
+ * and is built locally and never released, so the user builds it once on a PC (kernel/build-hosted.sh and
+ * kernel/prelink/build.sh) and hands the file over, with kernel.kc.hashes from the same build if they have it. A kernel made on
+ * the phone (HostedKernelJob, from a kernel kit whose kernel links no corecrypto) is the other way to get one; a file brought
+ * here always wins over it, and takes the same checks.
  *
  * What is checked is what a wrong file would trip over, not a signature (there is none): the size band, the Mach-O
  * header (64-bit ARM, an MH_FILESET collection) and that the build the set is for (24A446) is named inside it; the hash
@@ -41,6 +42,22 @@ final class HostedKernelImport {
     /** Where the user puts the files (adb push, or the picker's copy): files/hosted27/import. */
     static File importDir(File root) {
         return new File(root, IMPORT_DIR);
+    }
+
+    /**
+     * What the setup says when no kernel has been brought and none can be made: what would bring one, in words for the screen. With
+     * a plan that has the kernel kit it names the kit's file (the release's name) as the first way, and the PC-built kernel as the other.
+     */
+    static String neededText(File dir, HostedSetupPlan plan) {
+        if (plan == null || plan.kernelKit == null) {
+            return neededText(dir);
+        }
+        String url = plan.kernelKit.kit.url;
+        String name = url.substring(url.lastIndexOf('/') + 1);
+        return NEEDED + " the setup makes iOS 27's kernel on this phone from Apple's kernelcache and a helper file, " + name + " (about "
+                + Math.round(plan.kernelKit.kit.size / 1e6) + " MB, downloaded by the setup once it is published, or copied to " + dir.getPath()
+                + " as it is); or choose a kernel.kc that was built on a PC (OneiOS's kernel/build-hosted.sh, then kernel/prelink/build.sh), or "
+                + "copy kernel.kc (and kernel.kc.hashes) to " + dir.getPath() + ". Then tap Resume.";
     }
 
     /** What the setup says when no kernel has been brought: how to bring one, in words for the screen. */
