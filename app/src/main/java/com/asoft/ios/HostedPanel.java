@@ -14,8 +14,9 @@ import java.io.File;
 import java.util.Locale;
 
 /**
- * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): the dev build on the S25 Ultra only
- * (HostedDevice). It starts the mode when the image set is there (HostedImage) and otherwise says what is missing and
+ * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): in the dev build, where the phone gate
+ * (HostedDevice) says whether this phone can run it, and why not when it cannot. It starts the mode when the image set
+ * is there (HostedImage) and otherwise says what is missing and
  * opens Set up (SetupHostedScreen), which makes the set from Apple's servers; while that setup runs it shows how far it
  * is; while the mode runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files
  * itself while its window shows, so MainActivity only adds it.
@@ -35,6 +36,8 @@ final class HostedPanel extends LinearLayout {
     private boolean ready;
     /** The primary button opens Set up (there is nothing to start: the set is missing or being made). */
     private boolean opensSetup;
+    /** What the last check found about this phone (HostedDevice.check). */
+    private HostedGate.Verdict verdict;
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
@@ -157,8 +160,11 @@ final class HostedPanel extends LinearLayout {
             HostedImage.Check image = HostedImage.check(HostedRun.image(root));
             boolean filesIn = PhoneSetupHosted.installed(activity);
             String state = HostedService.state();
+            // the phone's checks (the engine's self-check runs once and is kept): not on the UI thread
+            HostedGate.Verdict gate = HostedDevice.check(activity);
             post(() -> {
                 checking = false;
+                verdict = gate;
                 apply(state, image, engine, filesIn);
             });
         }, "hosted-panel").start();
@@ -217,7 +223,7 @@ final class HostedPanel extends LinearLayout {
             stop.setVisibility(GONE);
             device.show(null, false, false);
         } else {
-            String why = HostedDevice.problem(activity);
+            String why = verdict == null ? null : verdict.problem();
             boolean needsSet = false;
             if (why == null && !image.ok) {
                 // the set is missing or not whole: Set up makes it (and a set copied in by hand works as well)
@@ -231,9 +237,11 @@ final class HostedPanel extends LinearLayout {
             problem = why == null ? "" : why;
             setStatus(0xff48484a, ready ? "Ready" : "Not ready");
             String what = image.ok ? image.name + " · " + HostedImage.gb(image.bytes) + "\n" : "";
+            // a phone that passes the gate but was not tried says so
+            String note = ready && verdict != null && verdict.note != null ? "\n" + verdict.note : "";
             detail.setText((why != null ? why : what + String.format(Locale.ROOT,
                     "Starts with a boot: the first picture after about a minute, the home screen after about three. RAM %d GB.",
-                    HostedPrefs.ramMiB(activity) / 1024)) + (last.isEmpty() ? "" : "\n" + last));
+                    HostedPrefs.ramMiB(activity) / 1024) + note) + (last.isEmpty() ? "" : "\n" + last));
             primary.setText(needsSet ? "Set up" : "Start");
             fillPrimary(!ready && !needsSet);
             stop.setVisibility(GONE);
