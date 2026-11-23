@@ -105,4 +105,22 @@ final class HostedNet {
         }
         return sets;
     }
+
+    /**
+     * What the log says at a start about the guest's DNS: the nameservers it forwards to, or, with none usable (@sets has no wifi-dns=:
+     * the phone is offline, or its default network has only IPv6 ones), that xnuhost falls back to 8.8.8.8 and 1.1.1.1 and those answer only
+     * if the phone reaches the internet. On the S25 on 2026-11-23 the phone was offline for every K2 run, nothing the guest asked ever
+     * resolved, and the log did not say so.
+     */
+    static String startNote(List<String> sets) {
+        for (String s : sets) {
+            if (s.startsWith("wifi-dns=")) {
+                return "network: the guest's DNS is forwarded to " + s.substring("wifi-dns=".length()).replace(",", ", ")
+                        + " (the phone's default network's nameservers)";
+            }
+        }
+        return "network: no usable IPv4 nameserver on the phone's default network (offline, or IPv6 only): the guest's DNS goes to 8.8.8.8 and 1.1.1.1 and"
+                + " is answered only if the phone has internet; without it nothing the guest asks resolves, iOS's captive check times out and it will"
+                + " not rejoin its known open network by itself";
+    }
 }

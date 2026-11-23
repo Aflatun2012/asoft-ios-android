@@ -31,6 +31,16 @@ public class HostedNetTest {
     }
 
     @Test
+    public void theStartNoteSaysWhichNameserversTheGuestGetsOrThatItHasNone() {
+        String with = HostedNet.startNote(Arrays.asList("render=fast", "wifi-dns=192.168.1.1,8.8.8.8"));
+        org.junit.Assert.assertTrue(with, with.contains("forwarded to 192.168.1.1, 8.8.8.8"));
+        // offline (or IPv6 only): no wifi-dns= was made, and the note says what that means for the guest
+        String none = HostedNet.startNote(Collections.singletonList("render=fast"));
+        org.junit.Assert.assertTrue(none, none.contains("no usable IPv4 nameserver") && none.contains("8.8.8.8 and 1.1.1.1") && none.contains("internet"));
+        org.junit.Assert.assertTrue(HostedNet.startNote(Collections.<String>emptyList()).contains("no usable IPv4 nameserver"));
+    }
+
+    @Test
     public void noUsableServerLeavesXnuhostItsDefaults() {
         assertNull(HostedNet.dnsSet(null));
         assertNull(HostedNet.dnsSet(Collections.<String>emptyList()));

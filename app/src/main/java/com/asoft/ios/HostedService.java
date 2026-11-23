@@ -234,6 +234,7 @@ public class HostedService extends Service {
             // the overlay mode's network: the host's nameservers for xnuhost's wifi=user (HostedNet)
             List<String> sets = new java.util.ArrayList<>(HostedPrefs.extraSets(HostedPrefs.renderFast(this)));
             sets.addAll(HostedNet.sets(this));
+            note(HostedNet.startNote(sets));
             List<String> cmd = HostedRun.command(HostedRun.engineFile(this).getPath(), HostedRun.image(root),
                     HostedRun.data(root), HostedRun.session(root), HostedPrefs.ramMiB(this), sets);
             note(HostedRun.audioNote(HostedRun.engineFile(this), runtimeJson()));
