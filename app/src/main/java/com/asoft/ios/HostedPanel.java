@@ -367,6 +367,24 @@ final class HostedPanel extends LinearLayout {
         if (limitChecking) {
             return;
         }
+        // where the rooted mode can run, Start asks which way; elsewhere it is the rootless start as before
+        if (StartChoice.asks(RootedDevice.fits(RootedDevice.here()))) {
+            chooseMode();
+        } else {
+            startWithoutRoot();
+        }
+    }
+
+    /** The rootless start: the child process limit first, then the memory sheet and the service. */
+    private void startWithoutRoot() {
+        if (limitChecking) {
+            return;
+        }
+        // reached from the dialogs as well, so the one-at-a-time rule is looked at again
+        if (HostedService.running() || Guest.running() || Guest.setupOwns() || SetupService.busy()) {
+            Toast.makeText(activity, "Only one iOS at a time: turn the other off first", Toast.LENGTH_LONG).show();
+            return;
+        }
         // Android's child process limit first (HostedPhantom): with it on, iOS 27 is cut off within moments, so the start
         // is a screen with the steps instead. It may ask adb through the Wireless debugging pairing: off the UI thread.
         limitChecking = true;
@@ -388,6 +406,80 @@ final class HostedPanel extends LinearLayout {
                 askAndStart();
             });
         }, "hosted-limit").start();
+    }
+
+    /** Start on a phone the rooted mode fits: with root (RootedActivity) or without (the hosted start). */
+    private void chooseMode() {
+        new AlertDialog.Builder(activity)
+                .setTitle(StartChoice.TITLE)
+                .setMessage(StartChoice.QUESTION)
+                .setPositiveButton(StartChoice.WITH_ROOT, (d, w) -> startWithRoot())
+                .setNegativeButton(StartChoice.WITHOUT_ROOT, (d, w) -> startWithoutRoot())
+                .setNeutralButton(StartChoice.CANCEL, null)
+                .show();
+    }
+
+    /**
+     * The rooted start: asks for root once (the root manager's question comes now), then opens the rooted screen, which
+     * starts on its own. The child process limit is a rootless matter and is not checked here.
+     */
+    private void startWithRoot() {
+        String busy = RootedBusy.now(activity);
+        if (busy != null) {
+            new AlertDialog.Builder(activity).setTitle("Not now").setMessage(busy).setPositiveButton("OK", null).show();
+            return;
+        }
+        if (RootedJob.state().busy()) {
+            // the rooted mode is doing something: its screen shows what
+            activity.startActivity(new Intent(activity, RootedActivity.class));
+            return;
+        }
+        final boolean[] cancelled = {false};
+        final AlertDialog asking = new AlertDialog.Builder(activity)
+                .setTitle(StartChoice.ASKING_TITLE)
+                .setMessage(StartChoice.ASKING_TEXT)
+                .setCancelable(false)
+                .setNegativeButton(StartChoice.CANCEL, null)
+                .create();
+        asking.setCanceledOnTouchOutside(false);
+        // the grant goes on by itself when cancelled; only its answer is forgotten
+        final RootedJob.Listener[] me = new RootedJob.Listener[1];
+        final boolean[] sawGranting = {false};
+        me[0] = s -> {
+            if (s.phase == RootedJob.Phase.GRANTING) {
+                sawGranting[0] = true;
+                return;
+            }
+            if (!sawGranting[0]) {
+                return;
+            }
+            RootedJob.unlisten(me[0]);
+            if (asking.isShowing()) {
+                asking.dismiss();
+            }
+            if (cancelled[0] || activity.isFinishing() || activity.isDestroyed()) {
+                return;
+            }
+            if (StartChoice.afterGrant(s.grant) == StartChoice.Next.ROOTED_SCREEN) {
+                activity.startActivity(new Intent(activity, RootedActivity.class).putExtra(RootedActivity.EXTRA_START, true));
+            } else {
+                new AlertDialog.Builder(activity)
+                        .setTitle(StartChoice.noRootTitle(s.grant))
+                        .setMessage(StartChoice.noRootText(s.grant))
+                        .setPositiveButton(StartChoice.START_WITHOUT_ROOT, (d, w) -> startWithoutRoot())
+                        .setNegativeButton(StartChoice.TRY_AGAIN, (d, w) -> startWithRoot())
+                        .setNeutralButton(StartChoice.CANCEL, null)
+                        .show();
+            }
+        };
+        asking.setOnShowListener(d -> asking.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            cancelled[0] = true;
+            RootedJob.unlisten(me[0]);
+            asking.dismiss();
+        }));
+        asking.show();
+        RootedJob.listen(me[0]);
+        RootedJob.grant(activity);
     }
 
     /** At the Start tap, before the (possibly slow) read: the panel says so, and the poll's redraws keep saying it until the read is done. */

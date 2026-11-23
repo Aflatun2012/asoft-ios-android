@@ -30,8 +30,17 @@ public class RootedActivity extends Activity {
     /** The device drawing's colours on home and here: iOS 27's own. */
     static final int[] TINT = {0xffff9a5c, 0xffe84a8a, 0xff7a4ad8};
 
+    /** Set by HostedPanel's "With root": run a fresh check and, when the state page offers Start iOS 27, ask it once. */
+    static final String EXTRA_START = "com.asoft.ios.extra.ROOTED_START";
+
     private LinearLayout box;
     private RootedPrefs prefs;
+    /** From EXTRA_START; survives the warnings page and a turn of the screen, cleared when the one fresh check has been answered. */
+    private boolean startWanted;
+    /** The fresh check for startWanted is posted or running. */
+    private boolean startChecking;
+    /** The fresh check was seen running: the IDLE before that is the state from earlier. */
+    private boolean startSawChecking;
     private int versionCode;
     private boolean warningsAgain;
     private String shownKey = "";
@@ -44,6 +53,11 @@ public class RootedActivity extends Activity {
         super.onCreate(saved);
         DevNight.apply(this);
         prefs = new RootedPrefs(this);
+        if (saved == null) {
+            startWanted = getIntent().getBooleanExtra(EXTRA_START, false);
+        } else {
+            startWanted = saved.getBoolean(EXTRA_START, false);
+        }
         try {
             versionCode = (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
@@ -58,6 +72,12 @@ public class RootedActivity extends Activity {
         box.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 32));
         scroll.addView(box);
         setContentView(scroll);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean(EXTRA_START, startWanted);
     }
 
     @Override
@@ -205,6 +225,7 @@ public class RootedActivity extends Activity {
         String key = pageKey(s);
         if (key.equals(shownKey)) {
             progress(s);
+            startStep(s);
             return;
         }
         shownKey = key;
@@ -225,6 +246,61 @@ public class RootedActivity extends Activity {
             statePage(s);
         }
         progress(s);
+        startStep(s);
+    }
+
+    /**
+     * The start the user asked for on home (startWanted): once the state page can show (warnings read, nothing busy), one
+     * fresh check (a status cached from earlier in the run may be old); when it has answered, the same Start question the
+     * button asks, if the page offers that button. Otherwise the page stays and says what is missing.
+     */
+    private void startStep(RootedJob.State s) {
+        if (!startWanted || RootedDevice.whyNot(RootedDevice.here()) != null || s.openLog != null || warningsAgain
+                || prefs.warningsRead() < versionCode) {
+            return;
+        }
+        if (!startChecking) {
+            if (s.busy()) {
+                return;
+            }
+            startChecking = true;
+            // not from inside the drawing code: the job's own update comes back through the listener
+            box.post(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                RootedJob.State now = RootedJob.state();
+                if (now.busy()) {
+                    // a check already running (onResume's own) is as fresh as one started now; anything else: try again at its end
+                    startChecking = now.phase == RootedJob.Phase.CHECKING;
+                    return;
+                }
+                RootedJob.check(this);
+            });
+            return;
+        }
+        if (s.phase == RootedJob.Phase.CHECKING) {
+            startSawChecking = true;
+            return;
+        }
+        if (!startSawChecking || s.busy()) {
+            return;
+        }
+        startChecking = false;
+        startSawChecking = false;
+        startWanted = false;
+        final RootedStatus st = s.status;
+        final RootedCheck ck = s.check;
+        if (s.failed || st == null || ck == null) {
+            return;
+        }
+        if (!st.sessionOpen && (ck.ready() || !ck.preflightAsked && ck.mayStart() && ck.setUp())) {
+            box.post(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    askStart();
+                }
+            });
+        }
     }
 
     /** What decides the page; the byte counts do not (they only move the bar). */
