@@ -26,6 +26,16 @@ final class HostedK2Fixture {
     /** JUnit's working directory is the app/ module folder. */
     static final File PINS = new File("../setup/hosted27.json");
 
+    /**
+     * Where the kit tar @tarName with the SHA-256 @sha256 is published: an asset of the release of the app's repository whose tag
+     * is the name without ".tar", a dash and the hash's first eight digits. The real pins must name exactly this, so pins that
+     * change without their address fail the build instead of sending a phone to the kit before them.
+     */
+    static String releaseUrl(String tarName, String sha256) {
+        String tag = tarName.substring(0, tarName.length() - ".tar".length()) + "-" + sha256.substring(0, 8);
+        return "https://github.com/" + CrashReport.REPO + "/releases/download/" + tag + "/" + tarName;
+    }
+
     /** The real kit's paths (setup/hosted27.json kit.files), in its order. */
     static final String[] KIT_PATHS = {
             "bin/NativeAdrenoMetal.build.json", "bin/NativeAdrenoMetal.bundle/Info.plist", "bin/NativeAdrenoMetal.bundle/NativeAdrenoMetal",

@@ -508,6 +508,21 @@ public class HostedKitTest {
     }
 
     @Test
+    public void aRedirectNeverLeadsFromHttpsToPlainHttp() throws Exception {
+        // a release asset's own redirect: https on to https, a relative place resolved against where it came from
+        assertEquals("https://release-assets.example/a/kit.tar",
+                HostedKit.hop("https://github.example/dl/kit.tar", "https://release-assets.example/a/kit.tar", "iOS 27 helper files"));
+        assertEquals("https://github.example/asset/kit.tar", HostedKit.hop("https://github.example/dl/kit.tar", "/asset/kit.tar", "iOS 27 helper files"));
+        // the tests' own plain server may send on to itself
+        assertEquals("http://127.0.0.1:8080/asset/kit.tar", HostedKit.hop("http://127.0.0.1:8080/release/kit.tar", "/asset/kit.tar", "iOS 27 helper files"));
+        IOException e = assertThrows(IOException.class,
+                () -> HostedKit.hop("https://github.example/dl/kit.tar", "http://elsewhere.example/kit.tar", "iOS 27 helper files"));
+        assertTrue(e.getMessage(), e.getMessage().contains("not https"));
+        assertTrue(e.getMessage(), e.getMessage().contains("github.example"));
+        assertTrue(e.getMessage(), e.getMessage().contains("elsewhere.example"));
+    }
+
+    @Test
     public void a404SaysTheHelperFilesAreNotPublishedYet() throws Exception {
         Server s = server();
         IOException e = assertThrows(IOException.class, () -> HostedKit.run(env(s.url("/release/hosted27-kit-24A446.tar"))));

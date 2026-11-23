@@ -54,8 +54,9 @@ public class HostedKernelKitPlanTest {
     @Test
     public void theRealPinsHaveTheKernelKitAndWhatTheJobGaveWhenItWasMade() throws IOException {
         HostedSetupPlan.KernelKit k = HostedSetupPlan.load(PINS).needKernelKit();
-        // the tar, as a release asset next to the helper kit's name
-        assertEquals("https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446/hosted27-kernel-kit-24A446.tar",
+        // the tar, as a release asset like the helper kit's: the tag ends in the tar's own SHA-256, so a changed kit is a new address
+        assertEquals(HostedK2Fixture.releaseUrl("hosted27-kernel-kit-24A446.tar", k.kit.sha256), k.kit.url);
+        assertEquals("https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446-6ce991c2/hosted27-kernel-kit-24A446.tar",
                 k.kit.url);
         assertEquals(39598080L, k.kit.size);
         assertEquals("6ce991c2731dd0f059e155ef96496f202f48e969027e191c20721905c34bfe2b", k.kit.sha256);

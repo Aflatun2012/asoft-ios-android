@@ -291,7 +291,7 @@
   ]
  },
  "kit": {
-  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kit-24A446/hosted27-kit-24A446.tar",
+  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kit-24A446-d7368375/hosted27-kit-24A446.tar",
   "size": 36853760,
   "sha256": "d73683755e991f4d05bc4ba429ab770a9fbcdceaeb598bee57e6dec7dfe66bc2",
   "files": [
@@ -423,7 +423,7 @@
   ]
  },
  "kernelKit": {
-  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446/hosted27-kernel-kit-24A446.tar",
+  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446-6ce991c2/hosted27-kernel-kit-24A446.tar",
   "size": 39598080,
   "sha256": "6ce991c2731dd0f059e155ef96496f202f48e969027e191c20721905c34bfe2b",
   "files": [
