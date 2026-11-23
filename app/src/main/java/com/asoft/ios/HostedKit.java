@@ -30,6 +30,11 @@ import java.util.function.IntUnaryOperator;
  * Nothing in it is Apple's. The tar is 36.8 MB, so there is no resume: it is written to kit.tar.part and renamed once its
  * size and SHA-256 are the pinned ones, and a stop or a damaged transfer starts it again.
  *
+ * Where a kit is published: an asset of a release of the app's own repository whose tag is the tar's name without ".tar", a
+ * dash and the first eight hex digits of the tar's SHA-256 (hosted27-kit-24A446-d7368375). A kit that changes gets a new tag,
+ * so a build always finds the tar it pins, however many kits came after it (HostedSetupPlanTest and HostedKernelKitPlanTest
+ * hold the real pins to that).
+ *
  * The kernel job's kit (HostedSetupPlan.KernelKit, setup/kernelkit/) is the same thing with other pins, words and folders:
  * the code here is written for a Spec, which says which kit, where it goes, what it is called to the user and what source it
  * has. run(Env) is the helper kit's; run(Env, Spec) takes any. The kernel kit holds the hosted kernel (xnu.macho), which is
@@ -372,6 +377,19 @@ final class HostedKit {
         }
     }
 
+    /**
+     * Where a redirect from @from to @location leads. An https address never goes on to a plain http one: the pins would still
+     * catch a changed tar, but the phone would have said what it fetches, and from where, in the clear.
+     */
+    static String hop(String from, String location, String noun) throws IOException {
+        String to = new URL(new URL(from), location).toString();
+        if (from.startsWith("https://") && !to.startsWith("https://")) {
+            throw new IOException("The server of the " + noun + " (" + host(from) + ") sent the phone on to an address that is not https ("
+                    + host(to) + "): not followed");
+        }
+        return to;
+    }
+
     /** The body of @url: an http(s) GET with the redirects followed by hand (a release asset goes through one), or a local file. */
     private static InputStream open(String url, Spec s) throws IOException {
         if (!url.startsWith("https://") && !url.startsWith("http://")) {
@@ -390,7 +408,7 @@ final class HostedKit {
                 if (loc == null) {
                     throw new IOException("The server of the " + s.noun + " sent HTTP " + code + " without a place to go to");
                 }
-                url = new URL(new URL(url), loc).toString();
+                url = hop(url, loc, s.noun);
                 continue;
             }
             if (code == 404 || code == 410) {

@@ -291,7 +291,7 @@
   ]
  },
  "kit": {
-  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kit-24A446/hosted27-kit-24A446.tar",
+  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kit-24A446-d7368375/hosted27-kit-24A446.tar",
   "size": 36853760,
   "sha256": "d73683755e991f4d05bc4ba429ab770a9fbcdceaeb598bee57e6dec7dfe66bc2",
   "files": [
@@ -423,9 +423,9 @@
   ]
  },
  "kernelKit": {
-  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446/hosted27-kernel-kit-24A446.tar",
-  "size": 39587840,
-  "sha256": "0c03502ecdae0373ae80b32b7705d5f6ebc5b1485f399d29db824cd6d416ef64",
+  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446-6ce991c2/hosted27-kernel-kit-24A446.tar",
+  "size": 39598080,
+  "sha256": "6ce991c2731dd0f059e155ef96496f202f48e969027e191c20721905c34bfe2b",
   "files": [
    {
     "path": "bin/oneios-tool",
@@ -434,8 +434,8 @@
    },
    {
     "path": "kernel/xnu.macho",
-    "size": 24465696,
-    "sha256": "8152c17e022e1c63dbfe9609bbce536174cf4e38fed756a3fe1d9c4e77bac67e"
+    "size": 24466016,
+    "sha256": "110e11fb32c7cc898592117669d799fb4f6d716d9070894cb2a6abb88dfb7dbb"
    },
    {
     "path": "oneios/external/XnuPrelink/fileset_match.py",
@@ -500,11 +500,11 @@
   "result": {
    "kernel": {
     "size": 93683712,
-    "sha256": "cf89fbaebe9b0427e61799c9c8a8fa94dae1935c56fdd0e1c8baf2f8fb0f5e6b"
+    "sha256": "9c2131bbe2ed8c8f560b4adb30639b39766914415881b3e204a86fd8ed9619db"
    },
    "hashes": {
     "size": 2912,
-    "sha256": "7c3324e5706cc67fef3a97efa19f7e2d15f4ba579c6df823ceb28f3592d7a939"
+    "sha256": "25dd1fb92df7100ac04f58267248dee746c4507be28901f20fefb880e11dfd48"
    },
    "summary": {
     "size": 47,

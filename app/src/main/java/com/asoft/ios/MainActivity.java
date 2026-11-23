@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout box;
     private final Panel p26 = new Panel(Guest.IOS26), p16 = new Panel(Guest.IOS16), pWatch = new Panel(Guest.WATCH);
-    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, hostedRenderValue, updateValue, logsValue, footer, engineLog;
+    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, setupWindowValue, updateValue, logsValue, footer, engineLog;
     private LinearLayout updateBar, advanced;
     /** The rooted mode's entry (RootedActivity): only on a phone where root was found; home never asks root for anything. */
     private LinearLayout rootedPanel;
@@ -452,8 +452,9 @@ public class MainActivity extends Activity {
         setupScreenValue = row(settings, "Keep screen on during setup", v -> toggleSetupScreen());
         wadbValue = row(settings, "Wireless debugging", v -> wirelessDebugging());
         ((View) wadbValue.getParent()).setVisibility(WirelessAdb.supported() ? View.VISIBLE : View.GONE);
-        hostedRenderValue = row(settings, "iOS 27 screen quality", v -> toggleHostedRender());
-        ((View) hostedRenderValue.getParent()).setVisibility(HostedDevice.panelShown(this) ? View.VISIBLE : View.GONE);
+        // (a system's own settings, its small window among them, are in its panel's menu; the setup's are here)
+        setupWindowValue = row(settings, "Small window during setup", v -> toggleSetupWindow());
+        ((View) setupWindowValue.getParent()).setVisibility(hasSmallWindow() ? View.VISIBLE : View.GONE);
         updateValue = row(settings, "Check for updates", v -> {
             UpdateCheck.setEnabled(this, !UpdateCheck.enabled(this));
             showUpdate();
@@ -680,6 +681,9 @@ public class MainActivity extends Activity {
             m.getMenu().add(0, 2, 0, "Screen: " + (Guest.scale26(this) == 2 ? "2x (faster)" : "3x (sharp)"));
         }
         m.getMenu().add(0, 3, 0, "Memory: " + Guest.ramMiB(this, os) / 1024 + " GB");
+        if (hasSmallWindow()) {
+            m.getMenu().add(0, 8, 0, SmallWindow.menuItem(Guest.smallWindow(this, os)));
+        }
         CrashReport.Record crash = CrashReport.latestFor(this, os);     // (three small files)
         if (crash != null) {
             m.getMenu().add(0, 6, 0, "Report the last crash…");
@@ -697,6 +701,7 @@ public class MainActivity extends Activity {
                 case 4: askErase(os); break;
                 case 6: CrashReport.show(this, crash); break;
                 case 7: installIpa(); break;
+                case 8: toggleSmallWindow(os); break;
                 default: askRemove(os);
             }
             return true;
@@ -1467,7 +1472,7 @@ public class MainActivity extends Activity {
         boolean can = MemoryCleaner.supported(this);
         freeRamValue.setText(can ? MemoryCleaner.enabled(this) ? "On" : "Off" : "Pair first");
         setupScreenValue.setText(SetupService.keepScreen(this) ? "On" : "Off");
-        hostedRenderValue.setText(HostedPrefs.renderLabel(HostedPrefs.renderFast(this)));
+        setupWindowValue.setText(SmallWindow.label(SetupService.smallWindow(this)));
         int records = CrashReport.files(this).size();
         logsValue.setText(records == 0 ? "" : records == 1 ? "1 record" : records + " records");
         String pairing = WadbPairService.state;
@@ -1507,17 +1512,31 @@ public class MainActivity extends Activity {
      * The setup's screen wake lock: the display stays on while a setup runs, even with another screen showing,
      * so Android does not move the app to its slow cores when the screen sleeps. Default on; off here.
      */
-    /** iOS 27's screen quality (HostedPrefs.renderFast): fast or full, for the next start. */
-    private void toggleHostedRender() {
-        boolean fast = HostedPrefs.renderFast(this);
+    /** The phone has picture-in-picture (a low-memory phone may not): the small window's settings are shown only then. */
+    private boolean hasSmallWindow() {
+        return getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    /** The small window of @os's screen (SmallWindow, Guest.smallWindow): on or off; the open screen reads it at once. */
+    private void toggleSmallWindow(int os) {
+        boolean on = Guest.smallWindow(this, os);
+        String name = Guest.osName(os);
         new AlertDialog.Builder(this)
-                .setTitle("iOS 27 screen quality: " + HostedPrefs.renderLabel(fast))
-                .setMessage("Fast draws iOS at two thirds of the phone's resolution and scales it up: less work for the GPU and "
-                        + "the CPU, so the phone stays cooler and Android, which keeps running beside iOS 27, has more room. "
-                        + "Full draws every pixel. It takes effect the next time iOS 27 starts"
-                        + (HostedService.running() ? " (it runs now)." : "."))
-                .setPositiveButton(fast ? "Use full" : "Use fast", (d, w) -> {
-                    HostedPrefs.setRenderFast(this, !fast);
+                .setTitle(name + " in a small window: " + SmallWindow.label(on))
+                .setMessage(SmallWindow.explain(name))
+                .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> Guest.setSmallWindow(this, os, !on))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** The setup page's small window (SmallWindow, SetupService.smallWindow): on or off. */
+    private void toggleSetupWindow() {
+        boolean on = SetupService.smallWindow(this);
+        new AlertDialog.Builder(this)
+                .setTitle("Small window during setup: " + SmallWindow.label(on))
+                .setMessage(SmallWindow.setupExplain())
+                .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> {
+                    SetupService.setSmallWindow(this, !on);
                     showSettings();
                 })
                 .setNegativeButton("Cancel", null)

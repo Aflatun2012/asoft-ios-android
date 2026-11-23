@@ -239,6 +239,43 @@ public class HostedGateTest {
     }
 
     @Test
+    public void theDevWordForALimitNotSeenLiftedIsALineOfItsOwnAndNoSkip() throws java.io.IOException {
+        java.io.File f = java.io.File.createTempFile("dev-gate", ".txt");
+        try {
+            java.nio.file.Files.write(f.toPath(), Arrays.asList("# the limit screens", "ram", "  Limit-Unseen  "));
+            assertTrue(HostedGate.devNames(f, HostedGate.DEV_LIMIT_UNSEEN));
+            assertFalse(HostedGate.devNames(f, "phantom"));
+            // it is not one of the skips: the gate's own checks never see it
+            assertEquals(new HashSet<>(Arrays.asList("ram")), HostedGate.skipsOf(f));
+            assertFalse(HostedGate.SKIPPABLE.contains(HostedGate.DEV_LIMIT_UNSEEN));
+            java.nio.file.Files.write(f.toPath(), Arrays.asList("limit-unseen-not", "phantom"));
+            assertFalse(HostedGate.devNames(f, HostedGate.DEV_LIMIT_UNSEEN));
+        } finally {
+            f.delete();
+        }
+        assertFalse(HostedGate.devNames(new java.io.File(f.getPath() + ".gone"), HostedGate.DEV_LIMIT_UNSEEN));
+        assertFalse(HostedGate.devNames(null, HostedGate.DEV_LIMIT_UNSEEN));
+    }
+
+    @Test
+    public void theDevWordForALimitThatCannotBeLiftedIsItsOwnLineToo() throws java.io.IOException {
+        assertEquals("limit-cannot", HostedGate.DEV_LIMIT_CANNOT);
+        assertFalse(HostedGate.SKIPPABLE.contains(HostedGate.DEV_LIMIT_CANNOT));
+        java.io.File f = java.io.File.createTempFile("dev-gate", ".txt");
+        try {
+            java.nio.file.Files.write(f.toPath(), Arrays.asList("# the warning's screen", " Limit-Cannot "));
+            assertTrue(HostedGate.devNames(f, HostedGate.DEV_LIMIT_CANNOT));
+            // one word does not stand for the other
+            assertFalse(HostedGate.devNames(f, HostedGate.DEV_LIMIT_UNSEEN));
+            assertTrue(HostedGate.skipsOf(f).isEmpty());
+            java.nio.file.Files.write(f.toPath(), Arrays.asList("limit-unseen"));
+            assertFalse(HostedGate.devNames(f, HostedGate.DEV_LIMIT_CANNOT));
+        } finally {
+            f.delete();
+        }
+    }
+
+    @Test
     public void theGateNeverSkipsTheCpu() {
         Set<String> skippable = HostedGate.SKIPPABLE;
         assertFalse(skippable.contains("selftest"));

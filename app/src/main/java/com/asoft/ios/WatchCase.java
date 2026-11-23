@@ -27,7 +27,14 @@ final class WatchCase extends ViewGroup {
     static final int CROWN_PER_NOTCH = 30;
     private static final int NOTCH_DP = 18, HOLD_MS = 550;
 
-    private final float d;
+    /**
+     * What one dp is in pixels here: the phone's density on a full screen, less in a narrow view (the small window is a
+     * third as wide), so the band, the crown and the side button shrink with the case instead of staying full size.
+     */
+    private float d;
+    private final float density;
+    /** The narrowest view (dp) drawn at the phone's own density. */
+    private static final int FULL_WIDTH_DP = 320;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rc = new RectF();
@@ -52,7 +59,8 @@ final class WatchCase extends ViewGroup {
 
     WatchCase(Context c) {
         super(c);
-        d = c.getResources().getDisplayMetrics().density;
+        density = c.getResources().getDisplayMetrics().density;
+        d = density;
         setWillNotDraw(false);
         setBackgroundColor(Color.BLACK);
         setContentDescription("Apple Watch: the Digital Crown and the side button are on its right");
@@ -67,6 +75,7 @@ final class WatchCase extends ViewGroup {
     @Override
     protected void onMeasure(int ws, int hs) {
         int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
+        d = density * Math.min(1f, w / (FULL_WIDTH_DP * density));
         float crownRoom = dp(54), left = dp(18), bezel = dp(11), band = dp(72);
         float caseW = w - left - crownRoom;
         float screenW = caseW - 2 * bezel;

@@ -179,6 +179,40 @@ final class HostedGate {
         return s;
     }
 
+    /**
+     * A line of a dev build's dev-gate.txt that is not a skip: with it the app takes Android's child process limit as not seen
+     * lifted whatever it read (HostedPhantomAccess.local), so the refusal, the panel's warning and the screen with the steps can
+     * be looked at on a phone whose limit is lifted, without changing a setting of the phone. It makes the gate stricter, never
+     * looser.
+     */
+    static final String DEV_LIMIT_UNSEEN = "limit-unseen";
+
+    /**
+     * Another line of a dev build's dev-gate.txt that is not a skip: with it the app takes the limit as not seen lifted AND
+     * Developer options as blocked by an administrator, whatever it read, so the warning and the start from it (a phone where the
+     * limit cannot be lifted, HostedPhantom.State.CANNOT_LIFT) can be looked at on any phone without changing a setting of it.
+     * Unlike {@link #DEV_LIMIT_UNSEEN} this one can be looser: on a phone whose limit is really on it turns the refusal into the
+     * warned start. A dev build only, like the skips.
+     */
+    static final String DEV_LIMIT_CANNOT = "limit-cannot";
+
+    /** @file (a dev-gate.txt) has the line @word (spaces round it and case aside); false when it is not there or not readable. */
+    static boolean devNames(File file, String word) {
+        if (file == null || !file.isFile() || file.length() > 4096) {
+            return false;
+        }
+        try {
+            for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+                if (line.trim().toLowerCase(Locale.ROOT).equals(word)) {
+                    return true;
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            // not readable: not named
+        }
+        return false;
+    }
+
     /** {@link #skips} of a file; empty when it is not there or not readable. */
     static Set<String> skipsOf(File file) {
         if (file == null || !file.isFile() || file.length() > 4096) {

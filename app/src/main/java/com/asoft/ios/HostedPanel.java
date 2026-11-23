@@ -1,26 +1,34 @@
 package com.asoft.ios;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Locale;
 
 /**
  * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): in the dev build, where the phone gate
  * (HostedDevice) says whether this phone can run it, and why not when it cannot. Start first asks about Android's child
- * process limit (HostedPhantom) and opens its screen with the steps (HostedLimitActivity) when that is in the way. It starts
+ * process limit (HostedPhantom) and opens its screen (HostedLimitActivity) when that is in the way: the steps to lift it, or the
+ * warning with its own start on a phone where it cannot be lifted. It starts
  * the mode when the image set is there (HostedImage) and otherwise says what is missing and
  * opens Set up (SetupHostedScreen), which makes the set from Apple's servers; while that setup runs it shows how far it
  * is; while the mode runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files
- * itself while its window shows, so MainActivity only adds it.
+ * itself while its window shows, so MainActivity only adds it. A line under the state says how much room iOS 27's Data store
+ * takes and how much the phone has left (HostedData), and the "⋯" corner of the head row erases the iPhone: the Data store goes, so
+ * iOS 27 starts as new, while its image set stays.
  */
 final class HostedPanel extends LinearLayout {
     private static final long POLL_MS = 1500;
@@ -30,7 +38,7 @@ final class HostedPanel extends LinearLayout {
     private final Activity activity;
     private final DeviceView device;
     private final View dot;
-    private final TextView status, detail, primary, stop;
+    private final TextView status, detail, primary, stop, menu;
     private boolean checking, polling;
     /** What the last poll found: what the primary button does. */
     private String problem = "";
@@ -42,6 +50,12 @@ final class HostedPanel extends LinearLayout {
     private HostedPhantom.State limit;
     /** A Start is asking about the child process limit (it may ask adb: a moment). */
     private boolean limitChecking;
+    /** What the last check found about the Data store: what it takes on the phone (-1: not read yet), whether a file is there, and the phone's free room. */
+    private long dataBytes = -1, freeBytes = -1;
+    private boolean dataThere;
+    /** The Data store is being erased (off the UI thread): the button and the menu leave it alone. */
+    private boolean erasing;
+    private static final HostedData.Sizer SIZER = PhoneSetup::allocated;
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
@@ -92,6 +106,18 @@ final class HostedPanel extends LinearLayout {
         outline.setStroke(Math.max(1, dp(1)), TINT[0]);
         tag.setBackground(outline);
         ((LayoutParams) tag.getLayoutParams()).leftMargin = dp(10);
+        head.addView(new View(a), new LayoutParams(0, 1, 1f));
+        menu = new TextView(a);
+        menu.setText("⋯");        // the "more" corner, as the other panels have it
+        menu.setTextSize(22);
+        menu.setTextColor(Ui.DIM);
+        menu.setGravity(Gravity.CENTER);
+        menu.setContentDescription("More for iOS 27");
+        menu.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff), null, Ui.round(a, Color.WHITE, 20)));
+        menu.setOnClickListener(v -> showMenu());
+        // invisible, not gone: the head row keeps its height when there is nothing to erase
+        menu.setVisibility(INVISIBLE);
+        head.addView(menu, new LayoutParams(dp(40), dp(40)));
         TextView sub = Ui.text(a, col, HostedSetupText.PANEL_SUBTITLE, 12.5f, Ui.FAINT);
         sub.setLineSpacing(dp(1.5f), 1f);
 
@@ -160,6 +186,7 @@ final class HostedPanel extends LinearLayout {
         checking = true;
         final File root = HostedRun.root(activity);
         final boolean engine = HostedRun.engineFile(activity).isFile();
+        final File dataDir = HostedRun.data(root);
         new Thread(() -> {
             HostedImage.Check image = HostedImage.check(HostedRun.image(root));
             boolean filesIn = PhoneSetupHosted.installed(activity);
@@ -167,10 +194,17 @@ final class HostedPanel extends LinearLayout {
             // the phone's checks (the engine's self-check runs once and is kept) and the limit's switch: not on the UI thread
             HostedGate.Verdict gate = HostedDevice.check(activity);
             HostedPhantom.State ls = HostedPhantomAccess.state(activity, false);
+            // the store's blocks are a stat of one file, the free room one statfs
+            long data = HostedData.bytes(dataDir, SIZER);
+            boolean there = HostedData.exists(dataDir);
+            long free = activity.getFilesDir().getUsableSpace();
             post(() -> {
                 checking = false;
                 verdict = gate;
                 limit = ls;
+                dataBytes = data;
+                dataThere = there;
+                freeBytes = free;
                 apply(state, image, engine, filesIn);
             });
         }, "hosted-panel").start();
@@ -194,15 +228,20 @@ final class HostedPanel extends LinearLayout {
         boolean up = !HostedService.IDLE.equals(state);
         boolean starting = HostedService.STARTING.equals(state), stopping = HostedService.STOPPING.equals(state);
         String err = HostedService.startError;
-        String last = err != null ? "Did not run: " + firstLines(err, 2) : HostedService.lastEnd.isEmpty() ? "" : "Last run: " + HostedService.lastEnd;
+        String ended = HostedService.lastEnd(activity);
+        String last = err != null ? "Did not run: " + firstLines(err, 2) : ended.isEmpty() ? ""
+                : HostedData.lastRunLine(ended, HostedService.lastEndAt(activity), System.currentTimeMillis(), java.time.ZoneId.systemDefault());
+        // the menu has iOS 27's settings (screen, small window) and the erase: there once a set that starts is on the phone
+        // (@image is null in the first, empty fill before the check has run)
+        menu.setVisibility(image != null && image.ok || up || dataThere ? VISIBLE : INVISIBLE);
         if (up) {
             ready = true;
             opensSetup = false;
             problem = "";
             setStatus(stopping || starting ? Ui.ORANGE : Ui.GREEN, stopping ? "Stopping…" : starting ? "Starting…" : "Running");
             detail.setText(stopping ? "xnuhost ends its tasks and syncs the Data store."
-                    : starting ? "The first picture comes after about a minute, the home screen after about three."
-                    : "");
+                    : starting ? "The first picture comes after about a minute, the home screen after about three." + dataText(false, "\n", "")
+                    : dataText(true, "", ""));
             primary.setText("Open");
             fillPrimary(false);
             stop.setVisibility(stopping ? GONE : VISIBLE);
@@ -246,7 +285,7 @@ final class HostedPanel extends LinearLayout {
             opensSetup = needsSet;
             problem = why == null ? "" : why;
             setStatus(0xff48484a, ready ? "Ready" : "Not ready");
-            String what = image.ok ? image.name + " · " + HostedImage.gb(image.bytes) + "\n" : "";
+            String what = image.ok ? image.name + " · " + HostedImage.gb(image.bytes) + "\n" + dataText(false, "", "\n") : "";
             // a phone that passes the gate but was not tried says so; and Android's child process limit, which Start deals with
             String note = ready && verdict != null && verdict.note != null ? "\n" + verdict.note : "";
             String warn = ready ? HostedLimitText.panelWarning(limit) : null;
@@ -260,6 +299,15 @@ final class HostedPanel extends LinearLayout {
             stop.setVisibility(GONE);
             device.show(null, ready, false);
         }
+    }
+
+    /** The data line (and the low-room line while a run is low) between @before and @after; "" before the first check. */
+    private String dataText(boolean withLow, String before, String after) {
+        if (dataBytes < 0) {
+            return "";
+        }
+        String low = withLow ? HostedData.panelLow(freeBytes) : null;
+        return before + HostedData.panelLine(dataBytes, freeBytes) + (low == null ? "" : "\n" + low) + after;
     }
 
     private void setStatus(int color, String text) {
@@ -291,6 +339,9 @@ final class HostedPanel extends LinearLayout {
     // -- the button
 
     private void primaryAction() {
+        if (erasing) {
+            return;
+        }
         if (HostedService.running()) {
             activity.startActivity(new Intent(activity, HostedScreenActivity.class));
             return;
@@ -328,7 +379,8 @@ final class HostedPanel extends LinearLayout {
                 if (activity.isFinishing()) {
                     return;
                 }
-                if (HostedPhantom.blocksStart(ls)) {
+                if (HostedPhantom.opensLimitScreen(ls)) {
+                    // the steps to lift it, or (where it cannot be lifted) the warning, which has the start of its own
                     activity.startActivity(new Intent(activity, HostedLimitActivity.class));
                     check();
                     return;
@@ -357,5 +409,100 @@ final class HostedPanel extends LinearLayout {
             }
             check();
         });
+    }
+
+    // -- the corner menu
+
+    /** What is rarely needed for iOS 27, as the other panels' menus have it: its screen, its small window, erasing it. */
+    private void showMenu() {
+        PopupMenu m = new PopupMenu(activity, menu, Gravity.END);
+        m.getMenu().add(0, 2, 0, "Screen: " + (HostedPrefs.renderFast(activity) ? "Fast (cooler)" : "Full (sharp)"));
+        if (activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            m.getMenu().add(0, 3, 0, SmallWindow.menuItem(HostedPrefs.smallWindow(activity)));
+        }
+        // (nothing to erase, or a setup making the files: no erase)
+        if (dataThere && !setupRuns()) {
+            m.getMenu().add(0, 1, 0, "Erase the iPhone…");
+        }
+        m.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 2: chooseRender(); break;
+                case 3: chooseSmallWindow(); break;
+                default: askErase();
+            }
+            return true;
+        });
+        m.show();
+    }
+
+    /** iOS 27's screen quality (HostedPrefs.renderFast): fast or full, for the next start. */
+    private void chooseRender() {
+        boolean fast = HostedPrefs.renderFast(activity);
+        new AlertDialog.Builder(activity)
+                .setTitle("iOS 27 screen quality: " + HostedPrefs.renderLabel(fast))
+                .setMessage("Fast draws iOS at two thirds of the phone's resolution and scales it up: less work for the GPU and "
+                        + "the CPU, so the phone stays cooler and Android, which keeps running beside iOS 27, has more room. "
+                        + "Full draws every pixel. It takes effect the next time iOS 27 starts"
+                        + (HostedService.running() ? " (it runs now)." : "."))
+                .setPositiveButton(fast ? "Use full" : "Use fast", (d, w) -> HostedPrefs.setRenderFast(activity, !fast))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** iOS 27's small window (SmallWindow): on or off; the open screen reads it within a third of a second. */
+    private void chooseSmallWindow() {
+        boolean on = HostedPrefs.smallWindow(activity);
+        new AlertDialog.Builder(activity)
+                .setTitle("iOS 27 in a small window: " + SmallWindow.label(on))
+                .setMessage(SmallWindow.explain("iOS 27"))
+                .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> HostedPrefs.setSmallWindow(activity, !on))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Deletes the Data store (HostedData.erase): iOS 27 starts as new, its image set stays. Not while it runs. */
+    private void askErase() {
+        if (erasing) {
+            return;
+        }
+        if (HostedService.running()) {
+            Toast.makeText(activity, "Turn iOS 27 off first (Stop)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (setupRuns()) {
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("Erase iOS 27's iPhone?")
+                .setMessage(HostedData.eraseMessage(dataBytes))
+                .setPositiveButton("Erase", (d, w) -> erase())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void erase() {
+        erasing = true;
+        new Thread(() -> {
+            String result;
+            // a start since the question (an adb-driven one, say) would have the guest under the file
+            if (HostedService.running() || HostedService.guestAlive(activity)) {
+                result = "iOS 27 is running: turn it off first";
+            } else {
+                try {
+                    long freed = HostedData.erase(HostedRun.data(HostedRun.root(activity)), SIZER);
+                    AppLog.note(activity, "hosted: Data store erased, " + HostedData.size(freed) + " freed");
+                    result = "iOS 27's iPhone is erased: " + HostedData.size(freed) + " free again";
+                } catch (IOException e) {
+                    AppLog.note(activity, "hosted: Data store erase failed: " + e.getMessage());
+                    result = "Could not erase: " + e.getMessage();
+                }
+            }
+            String text = result;
+            activity.runOnUiThread(() -> {
+                erasing = false;
+                Toast.makeText(activity, text, Toast.LENGTH_LONG).show();
+                check();
+            });
+        }, "hosted-erase").start();
     }
 }

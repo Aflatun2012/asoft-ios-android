@@ -21,6 +21,8 @@ public class HostedLiftTest {
     static final class FakePhone implements HostedLift.Shell {
         String monitor;
         long max = -1;
+        /** The Developer switch's property; null = not set. The app never writes it. */
+        String property;
         /** Throw (adbd closed) when a write is asked for after this many have run; -1: never. */
         int failAfterWrites = -1;
         int writes;
@@ -41,6 +43,8 @@ public class HostedLiftTest {
                     out.append("---\n");
                 } else if (part.equals("device_config get activity_manager max_phantom_processes")) {
                     read(out, max < 0 ? "null" : String.valueOf(max));
+                } else if (part.equals("echo p=$(getprop " + HostedPhantom.PROPERTY + ")")) {
+                    read(out, "p=" + (property == null ? "" : property));
                 } else if (part.startsWith("settings put global " + HostedPhantom.FLAG + " ")) {
                     String v = part.substring(part.lastIndexOf(' ') + 1);
                     write(() -> monitor = v);
@@ -340,6 +344,21 @@ public class HostedLiftTest {
             fail();
         } catch (IOException e) {
             assertTrue(p.commands.isEmpty());
+        }
+    }
+
+    @Test
+    public void theSwitchsPropertyIsReadAndNeverWritten() throws IOException {
+        FakePhone p = phone(null, -1);
+        p.property = "false";
+        HostedPhantom.AdbRead before = HostedLift.read(p);
+        assertEquals("false", before.property);
+        FakeStore st = new FakeStore();
+        HostedPhantom.AdbRead after = HostedLift.apply(p, st, before);
+        assertEquals("false", after.property);
+        assertEquals("false", p.property);
+        for (String c : p.commands) {
+            assertFalse(c, c.contains("setprop"));
         }
     }
 }

@@ -107,6 +107,7 @@ public class HostedInputLinkTest {
         assertEquals(114, HostedInputLink.KEY_VOLUMEDOWN);
         assertEquals(115, HostedInputLink.KEY_VOLUMEUP);
         assertEquals(172, HostedInputLink.KEY_HOMEPAGE);
+        assertEquals(116, HostedInputLink.KEY_POWER);
     }
 
     // -- the touch frames
@@ -196,6 +197,17 @@ public class HostedInputLinkTest {
         t.key(HostedInputLink.KEY_HOMEPAGE, false);
         assertEquals(java.util.Arrays.asList(new Ev(EV_KEY, 172, 1), syn()), f.frames.get(0));
         assertEquals(java.util.Arrays.asList(new Ev(EV_KEY, 172, 0), syn()), f.frames.get(1));
+    }
+
+    @Test
+    public void theSideButtonIsLinuxsPowerKey() {
+        Frames f = new Frames();
+        HostedTouch t = new HostedTouch(f);
+        t.key(HostedInputLink.KEY_POWER, true);
+        t.key(HostedInputLink.KEY_POWER, false);
+        assertEquals(java.util.Arrays.asList(new Ev(EV_KEY, 116, 1), syn()), f.frames.get(0));
+        assertEquals(java.util.Arrays.asList(new Ev(EV_KEY, 116, 0), syn()), f.frames.get(1));
+        assertEquals(2, f.frames.size());
     }
 
     @Test

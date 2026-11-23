@@ -69,6 +69,15 @@ public class SetupService extends Service {
         return c.getSharedPreferences("setup", MODE_PRIVATE).getBoolean("keep-screen-on", true);
     }
 
+    /** The setup page's small window (SmallWindow): leaving the page while a setup runs keeps it in picture-in-picture. On unless switched off. */
+    static boolean smallWindow(Context c) {
+        return c.getSharedPreferences("setup", MODE_PRIVATE).getBoolean("small-window", true);
+    }
+
+    static void setSmallWindow(Context c, boolean on) {
+        c.getSharedPreferences("setup", MODE_PRIVATE).edit().putBoolean("small-window", on).apply();
+    }
+
     static void setKeepScreen(Context c, boolean on) {
         c.getSharedPreferences("setup", MODE_PRIVATE).edit().putBoolean("keep-screen-on", on).apply();
         SetupService s = instance;

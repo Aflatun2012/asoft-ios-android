@@ -18,8 +18,10 @@ import java.util.List;
  * What the panel's Start shows when Android's limit on an app's child processes is, or may be, in force (HostedPhantom): why
  * iOS 27 meets it, the steps in Settings (Android 14 and later have a switch in Developer options), and the app's own way
  * through its Wireless debugging pairing (WirelessAdb), which asks first and says exactly which two settings it changes and how
- * to put them back. "Check again" reads the state again (with adb when the pairing is there); for a limit the app cannot read, the
- * user can say they lifted it another way. The words are HostedLimitText; the lift and its undo are HostedLift.
+ * to put them back. "Check again" reads the state again (with adb when the pairing is there). A start needs the limit seen lifted:
+ * the user's word is not taken. Where Developer options are blocked by an administrator the limit cannot be lifted: the screen
+ * is then the warning (what Android does to iOS 27 under the limit, what to do about it) with a start of its own, shown again at
+ * every start. The words are HostedLimitText; the lift and its undo are HostedLift.
  * <p>
  * A configuration change recreates this activity while an adb call runs in its thread: what the call is doing (busy) and what it
  * said (message) live in statics, so the new instance neither starts a second call nor misses the result.
@@ -105,6 +107,7 @@ public class HostedLimitActivity extends Activity {
     private void draw() {
         box.removeAllViews();
         boolean blocks = HostedPhantom.blocksStart(state);
+        boolean warns = HostedPhantom.startsAfterWarning(state);
         boolean paired = WirelessAdb.paired(this) && !WirelessAdb.refused(this);
         String said = message;
         if (said != null) {
@@ -119,19 +122,17 @@ public class HostedLimitActivity extends Activity {
         TextView title = text(HostedLimitText.headline(state), 24, Ui.TEXT, 0);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         text(HostedLimitText.finding(state, reading), 14, Ui.DIM, 8);
-        if (blocks) {
+        if (warns) {
+            // Developer options and adb are blocked by the administrator: no steps, no lift button. What Android does to iOS 27
+            // under the limit, what to do about it, and the start from here (asked again at every start: nothing is kept)
+            text(HostedLimitText.WARNING, 14.5f, Ui.TEXT, 16);
+            text(HostedLimitText.WARNING_HEAD, 17, Ui.TEXT, 22).setTypeface(Ui.MEDIUM);
+            text(HostedLimitText.warningAdvice(), 14, Ui.DIM, 6);
+            add(Ui.capsule(this, HostedLimitText.START_ANYWAY, false, v -> startAfterWarning()), 14);
+        } else if (blocks) {
             text(HostedLimitText.WHY, 14.5f, Ui.TEXT, 16);
             drawSettingsWay();
             drawAppWay(paired);
-            if (state == HostedPhantom.State.ASSUMED_ON) {
-                Ui.line(this, box, 22, 0);
-                add(Ui.capsule(this, HostedLimitText.ACK_BUTTON, true, v -> {
-                    HostedPhantomAccess.setAck(this, true);
-                    Toast.makeText(this, "Noted. Start tries it.", Toast.LENGTH_SHORT).show();
-                    refresh(false, false);
-                }), 16);
-                text(HostedLimitText.ACK_NOTE, 12.5f, Ui.FAINT, 6);
-            }
         } else {
             text("iOS 27 can start now: go back and tap Start.", 14.5f, Ui.TEXT, 16);
         }
@@ -170,6 +171,10 @@ public class HostedLimitActivity extends Activity {
         }
         text(b.toString(), 14, Ui.DIM, 6);
         add(Ui.capsule(this, "Open Developer options", false, v -> openDeveloperOptions()), 12);
+        text(HostedLimitText.SWITCH_RESET_NOTE, 12.5f, Ui.FAINT, 8);
+        if (state == HostedPhantom.State.ASSUMED_ON) {
+            text(HostedLimitText.switchUnseenNote(), 12.5f, Ui.FAINT, 8);
+        }
     }
 
     /** The app's own way: through the Wireless debugging pairing. */
@@ -181,6 +186,34 @@ public class HostedLimitActivity extends Activity {
         }
         text(HostedLimitText.liftOffer(paired, reading.adbFailure), 14, Ui.DIM, 6);
         add(Ui.capsule(this, HostedLimitText.liftButton(paired), paired, v -> lift()), 12);
+    }
+
+    // -- the start from the warning
+
+    /**
+     * The start a phone gets where the limit cannot be lifted: what the panel's Start does once the limit is out of the way (the
+     * memory sheet, then the service and the screen), with the word that it came from the warning. The service reads the limit
+     * again and refuses a start the warning does not cover.
+     */
+    private void startAfterWarning() {
+        if (HostedService.running()) {
+            startActivity(new Intent(this, HostedScreenActivity.class));
+            finish();
+            return;
+        }
+        if (Guest.running() || Guest.setupOwns() || SetupService.busy()) {
+            Toast.makeText(this, "Only one iOS at a time: turn the other off first", Toast.LENGTH_LONG).show();
+            return;
+        }
+        LowMemory.askBeforeStart(this, "iOS 27", HostedPrefs.needBytes(HostedPrefs.ramMiB(this)), () -> {
+            try {
+                HostedService.start(this, true);
+                startActivity(new Intent(this, HostedScreenActivity.class));
+                finish();
+            } catch (RuntimeException e) {
+                Toast.makeText(this, "iOS 27 could not be started: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     // -- the app's own way

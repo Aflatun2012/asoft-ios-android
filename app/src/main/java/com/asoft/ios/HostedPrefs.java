@@ -37,6 +37,50 @@ final class HostedPrefs {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_RAM, clampRam(mib)).apply();
     }
 
+    private static final String KEY_LAST_END = "last-end", KEY_LAST_END_AT = "last-end-at";
+
+    /**
+     * How the last run ended and when (epoch ms), kept because Android often ends the app's own process right after iOS 27
+     * ended in the background, and the panel's line went with it.
+     */
+    static void setLastEnd(Context c, String text, long atMs) {
+        // commit, not apply: the run thread calls this and Android often ends the process right after, which would lose an apply;
+        // the run marker goes in the same edit, so a line and a marker are never both there for one run
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_END, text).putLong(KEY_LAST_END_AT, atMs)
+                .remove(KEY_RUN_AT).remove(KEY_RUN_LIMIT).commit();
+    }
+
+    private static final String KEY_RUN_AT = "run-at", KEY_RUN_LIMIT = "run-limit";
+
+    /**
+     * The run marker: written (commit) right after xnuhost was spawned, with when (epoch ms) and the limit state's name, and
+     * cleared by {@link #setLastEnd}. A marker that is still there when the app finds no run means the run ended without the app
+     * seeing it (HostedService.settleUnseenEnd).
+     */
+    static void setRunStarted(Context c, long atMs, String limitState) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_RUN_AT, atMs).putString(KEY_RUN_LIMIT, limitState).commit();
+    }
+
+    /** When the marked run started (epoch ms); 0 when there is no marker. */
+    static long runStartedAt(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_RUN_AT, 0);
+    }
+
+    /** The limit state's name the marked run started with; "" when there is none. */
+    static String runLimit(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RUN_LIMIT, "");
+    }
+
+    /** "" when there is none. */
+    static String lastEnd(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_END, "");
+    }
+
+    /** 0 when there is none. */
+    static long lastEndAt(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_END_AT, 0);
+    }
+
     private static final String KEY_RENDER_FAST = "render-fast";
 
     /**
@@ -51,6 +95,27 @@ final class HostedPrefs {
 
     static void setRenderFast(Context c, boolean fast) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RENDER_FAST, fast).apply();
+    }
+
+    private static final String KEY_SMALL_WINDOW = "small-window", KEY_SMALL_WINDOW_TOLD = "small-window-told";
+
+    /** The small window (SmallWindow): leaving iOS 27's screen keeps it on the display in picture-in-picture. On unless switched off. */
+    static boolean smallWindow(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SMALL_WINDOW, true);
+    }
+
+    static void setSmallWindow(Context c, boolean on) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SMALL_WINDOW, on).apply();
+    }
+
+    /** True the first time only: the small window's one explaining toast has not been shown yet (and now counts as shown). */
+    static boolean smallWindowFirstTime(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (p.getBoolean(KEY_SMALL_WINDOW_TOLD, false)) {
+            return false;
+        }
+        p.edit().putBoolean(KEY_SMALL_WINDOW_TOLD, true).apply();
+        return true;
     }
 
     /** The "key=value" settings a run adds to xnuhost's command line for the screen quality (HostedRun.command's extraSets). */

@@ -55,10 +55,14 @@
             android:name=".RootedActivity"
             android:exported="${testExported}" />
 
+        <!-- picture-in-picture: the page's small window while a setup runs (SmallWindow); the size changes are handled
+             because the small window makes them, and a recreated page would lose an import's progress -->
         <activity
             android:name=".SetupActivity"
             android:exported="false"
-            android:screenOrientation="portrait" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:screenOrientation="portrait"
+            android:supportsPictureInPicture="true" />
 
         <!-- what the app kept when something went wrong (CrashReport's records), the app's log, the GPU check's -->
         <activity
@@ -69,9 +73,10 @@
         <activity
             android:name=".ScreenActivity"
             android:exported="${testExported}"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
+            android:supportsPictureInPicture="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- exported in the debug build only: driven from adb -->
@@ -85,13 +90,16 @@
         </service>
 
         <!-- iOS 27, the hosted XNU mode (HostedService): the screen only looks at the guest the service keeps;
-             both exported in the debug build only: driven from adb. The mode is in the dev build only for now. -->
+             both exported in the debug build only: driven from adb. The mode is in the dev build only for now.
+             Picture-in-picture is its small window (SmallWindow); smallestScreenSize is among the handled changes because
+             the small window changes it, and a recreated activity would drop the picture. -->
         <activity
             android:name=".HostedScreenActivity"
             android:exported="${testExported}"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
+            android:supportsPictureInPicture="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- what Start shows when Android's child process limit is in the way (HostedPhantom): steps, and the app's own way

@@ -42,6 +42,15 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
         return sessionDir;
     }
 
+    /** The frame's size from xnuhost's hello (1440 x 3120 until there is one). */
+    int frameWidth() {
+        return screen.frameWidth();
+    }
+
+    int frameHeight() {
+        return screen.frameHeight();
+    }
+
     /** Ends the display thread and the input thread; the view is not used afterwards. */
     void release() {
         getHolder().removeCallback(this);
@@ -134,7 +143,7 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
         return true;
     }
 
-    /** A key (KEY_VOLUMEDOWN / KEY_VOLUMEUP / KEY_HOMEPAGE): press or release, each its own frame. */
+    /** A key (KEY_VOLUMEDOWN / KEY_VOLUMEUP / KEY_HOMEPAGE / KEY_POWER): press or release, each its own frame. */
     void sendKey(int code, boolean press) {
         touch.key(code, press);
     }
