@@ -39,6 +39,7 @@ public class SetupService extends Service {
         volatile String record;                 // the record of that stop (SetupRecord), for the screens' Share log; null without one
         volatile boolean running, paused, waitingForWifi, waitingForNetwork, finished, held;
         volatile String holdNote;               // while held for heat or battery: why, in plain words (HoldRule.Hold.note)
+        volatile String slowNote;               // after the screen went off, while QEMU may run on slow cores only (FirstStartDiag.slowCoresNote)
         volatile String target = "ios16";       // "ios16" (PhoneSetup) or "a26" (PhoneSetup26: iOS 26 and/or watchOS)
         volatile List<IpswFetch.Item> items = new ArrayList<>();
         volatile long received;
@@ -177,10 +178,15 @@ public class SetupService extends Service {
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Setup", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, SetupActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE);
+        // the slow-cores note goes after the text, unless a hold note is the text (heat or battery keeps priority); the big
+        // text style shows all of it when the notification is expanded
+        String slow = state.slowNote;
+        String shown = worker != null && slow != null && !(state.held && state.holdNote != null) ? text + "\n" + slow : text;
         Notification.Builder n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title(state.finished))
-                .setContentText(text)
+                .setContentText(shown)
+                .setStyle(new Notification.BigTextStyle().bigText(shown))
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setOngoing(worker != null);
@@ -196,10 +202,57 @@ public class SetupService extends Service {
                                 .setAction(state.paused || pause ? "start" : "pause"), PendingIntent.FLAG_IMMUTABLE)).build());
             }
             n.addAction(new Notification.Action.Builder(null, "Cancel",
-                    PendingIntent.getService(this, 2, new Intent(this, SetupService.class).setAction("cancel"),
-                            PendingIntent.FLAG_IMMUTABLE)).build());
+                    // the page asks "Cancel the install?" first: a mis-tap here must not delete a whole setup. (Request code 2,
+                    // not the content intent's 0, so that the two PendingIntents never merge.)
+                    PendingIntent.getActivity(this, 2, new Intent(this, SetupActivity.class)
+                            .setAction(SetupActivity.ACTION_ASK_CANCEL)
+                            .putExtra(SetupActivity.EXTRA_CANCEL_TARGET, state.target)
+                            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
         }
         return n.build();
+    }
+
+    private static volatile long coresCheckedAt;
+
+    /**
+     * Looks at the phone while a setup runs: when the screen is off and the QEMU @pid of the current step may run on slow
+     * cores only (Android gives an app the slow cores once the screen sleeps), the notification and the setup screens say
+     * so, and the note stays until QEMU has a fast core again (also after the screen is on: it is read then). @pid 0 or less
+     * (no QEMU) clears it. Changes state only
+     * while a setup runs; never throws. Called from the loops that watch the setup's QEMU (Helper, PhoneSetup, PhoneSetup26).
+     */
+    static void checkCores(Context c, int pid) {
+        try {
+            if (!state.running) {
+                return;
+            }
+            long nowMs = android.os.SystemClock.elapsedRealtime();
+            if (pid > 0 && nowMs - coresCheckedAt < 15_000) {
+                return;         // the loops pass every 0.5 to 30 s: about every 15 s is often enough
+            }
+            coresCheckedAt = nowMs;
+            boolean screenOn = true, slow = false;
+            PowerManager pm = c.getSystemService(PowerManager.class);
+            if (pm != null && pid > 0) {
+                screenOn = pm.isInteractive();
+                slow = FirstStartDiag.onlySlowCores(RunStats.cpus(pid), FirstStartDiag::readCapacity,
+                        FirstStartDiag.bestCapacity(FirstStartDiag::readCapacity));
+            }
+            String note = FirstStartDiag.slowCoresNote(state.slowNote, screenOn, slow);
+            if (java.util.Objects.equals(note, state.slowNote)) {
+                return;
+            }
+            state.slowNote = note;
+            AppLog.note(c, "setup: screen off and QEMU on slow cores only: " + (note != null ? "told the user" : "cleared"));
+            SetupService s = instance;
+            if (s != null && worker != null) {
+                String t = state.held && state.holdNote != null ? state.holdNote : state.text + (state.pct >= 0 ? " (" + state.pct + "%)" : "");
+                s.post(t, state.pct);
+            }
+        } catch (RuntimeException e) {
+            // a note about the cores must never stop a setup
+        }
     }
 
     private void post(String text, int pct) {
@@ -338,6 +391,7 @@ public class SetupService extends Service {
         cancel = false;
         state.error = null;
         state.record = null;
+        state.slowNote = null;
         Helper.memoryNote = null;
         state.finished = false;
         state.running = true;
@@ -478,6 +532,7 @@ public class SetupService extends Service {
                 state.paused = false;
                 state.held = false;
                 state.holdNote = null;
+                state.slowNote = null;
                 Helper.hold = null;
                 Helper.memoryNote = null;
                 AppExit.end(this, AppExit.SETUP);

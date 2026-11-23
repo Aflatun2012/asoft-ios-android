@@ -22,6 +22,14 @@ final class SetupCancel {
     }
 
     /**
+     * Which setup a notification's Cancel asks about: the target the notification was made for (@extra), when it is one of
+     * the two, else the one the service runs (@last, State.target). An unknown extra never reaches a Cancel, only a question.
+     */
+    static String askTarget(String extra, String last) {
+        return IOS16.equals(extra) || A26.equals(extra) ? extra : last;
+    }
+
+    /**
      * The work folder a Cancel of @target deletes (iOS 26 / watchOS: SetupService.cancelA26 trims it, and keeps the
      * part an installed OS rests on), or null for a target that is not one of the two: nothing is deleted for it.
      */

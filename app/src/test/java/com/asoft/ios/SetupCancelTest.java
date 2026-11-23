@@ -65,4 +65,13 @@ public class SetupCancelTest {
         assertSame(A26, cancelled(null, "a26"));
         assertSame(IOS16, cancelled(null, "ios16"));
     }
+
+    @Test
+    public void aNotificationCancelAsksAboutItsOwnTargetElseTheRunningOne() {
+        assertEquals("a26", SetupCancel.askTarget("a26", "ios16"));
+        assertEquals("ios16", SetupCancel.askTarget("ios16", "a26"));
+        assertEquals("a26", SetupCancel.askTarget(null, "a26"));
+        assertEquals("ios16", SetupCancel.askTarget("hosted27", "ios16"));
+        assertEquals("a26", SetupCancel.askTarget("", "a26"));
+    }
 }

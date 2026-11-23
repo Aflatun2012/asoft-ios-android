@@ -553,6 +553,11 @@ final class CrashText {
     static String sigkillText(int sdk, long lowestAvailKb) {
         String memory = "Android ends an app's processes this way when the phone is short of memory";
         if (sdk < 31) {
+            if (lowestAvailKb >= NOT_SHORT_KB) {
+                // (1 GB = 1024 * 1024 kB here, as /proc/meminfo's kB are KiB)
+                return String.format(java.util.Locale.ROOT, "; the phone did not look short of memory (at least %.1f GB available "
+                        + "the whole run), so this report cannot tell why. %s", lowestAvailKb / (1024.0 * 1024.0), memory);
+            }
             return "; " + memory;
         }
         if (lowestAvailKb >= NOT_SHORT_KB) {
@@ -796,12 +801,34 @@ final class CrashText {
 
     /** Lines that look like these words but are not a problem of the user's: the update check, the GPU check (it has its own log). */
     private static boolean routine(String l) {
-        return l.startsWith("update check") || l.startsWith("gpu check:") || l.contains("slow server");
+        return l.startsWith("update check") || l.startsWith("gpu check:") || l.contains("slow server") || isQemuCommand(l);
+    }
+
+    /**
+     * The QEMU command line the log shows (the app's "<lib>/libqemu.so -M virt ..." line, or the same with a real path): it
+     * holds words like "guest_errors" and is never a cause.
+     */
+    private static boolean isQemuCommand(String l) {
+        return l.startsWith("<lib>/") || l.contains("libqemu") && l.contains(" -M ");
+    }
+
+    /** A counter that says zero ("failed 0", "(failed 0)", "check errors 0", "errors: 0"): nothing went wrong, so it is no cause. */
+    private static final Pattern ZERO_COUNT = Pattern.compile("\\b(?:failed|failures?|errors?)\\s*:?\\s*0(?![\\w]|\\.\\d)");
+
+    /** True when @low (a lower-case line) holds @word at the start of a word: not inside "ReportCrash" or "guest_errors". */
+    private static boolean hasWord(String low, String word) {
+        for (int i = low.indexOf(word); i >= 0; i = low.indexOf(word, i + 1)) {
+            if (i == 0 || !Character.isLetterOrDigit(low.charAt(i - 1)) && low.charAt(i - 1) != '_') {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
      * The most telling line of the app's @log: the last stop, hold or error line (without its time stamp), null when the
-     * log holds only routine lines (update check, start-up, progress).
+     * log holds only routine lines (update check, start-up, progress). A telling word counts at the start of a word, and
+     * not as a counter that says zero.
      */
     static String telling(List<String> log) {
         for (int i = log.size() - 1; i >= 0; i--) {
@@ -809,9 +836,9 @@ final class CrashText {
             if (l.isEmpty() || routine(l)) {
                 continue;
             }
-            String low = l.toLowerCase(java.util.Locale.ROOT);
+            String low = ZERO_COUNT.matcher(l.toLowerCase(java.util.Locale.ROOT)).replaceAll(" ");
             for (String w : TELLING) {
-                if (low.contains(w)) {
+                if (hasWord(low, w)) {
                     return l;
                 }
             }
