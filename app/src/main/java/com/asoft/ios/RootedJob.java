@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 final class RootedJob {
     private RootedJob() {}
 
-    enum Phase { IDLE, GRANTING, CHECKING, STAGING, STARTING, RETURNING, LOG }
+    enum Phase { IDLE, GRANTING, CHECKING, STAGING, STARTING, RETURNING, LOG, TRYING }
 
     static final class State {
         Phase phase = Phase.IDLE;
@@ -262,11 +262,49 @@ final class RootedJob {
     }
 
     /**
+     * This build's session scripts and the boot screen's path into the stage, in the place of the ones there: an app update
+     * reaches the stage without a new setup. The scripts are a must; the path is optional, so its problem is returned
+     * (null = it is staged), for a dark display meanwhile is all it costs.
+     */
+    private static String stageSessionFiles(Context app, RootedRoot root) throws Failed {
+        RootedRuntime.Source src = RootedRuntime.assets(app);
+        for (String name : RootedLauncher.SESSION_SCRIPTS) {
+            byte[] b;
+            try {
+                b = src.script(name);
+            } catch (IOException e) {
+                throw new Failed(name + " is not in the app: " + e.getMessage());
+            }
+            String bad = RootedRoot.scriptProblem(b);
+            if (bad != null) {
+                throw new Failed(name + ": " + bad);
+            }
+            final byte[] data = b;
+            must(root, RootedLauncher.Verb.SCRIPT, Arrays.asList(name, Integer.toString(b.length), RootedRoot.sha256(b)),
+                    out -> out.write(data), 120_000);
+        }
+        // The boot screen's input: where this APK is.
+        final byte[] path = (app.getPackageCodePath() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        RootedRoot.Result bp = root.run(RootedLauncher.Verb.SCRIPT,
+                Arrays.asList(RootedLauncher.BOOT_PATH, Integer.toString(path.length), RootedRoot.sha256(path)),
+                out -> out.write(path), 120_000);
+        return bp.ok() ? null : bp.problem();
+    }
+
+    /**
      * The switch. The device gate and root's own preflight both have to pass, and a refusal changes nothing. This build's
      * session scripts go to the stage first, so an app update reaches it without a new setup. When it works, One UI's
      * framework stops, and this app with it.
      */
     static void startIos(Context ctx, final int versionCode) {
+        startIos(ctx, versionCode, 0);
+    }
+
+    /**
+     * The same, with a limit for the guest's "ready" (@returnMax seconds; 0 = none, root's own 600): when iOS is not up by
+     * then the session comes back by itself. Only a dev build asks for one; any other treats it as 0.
+     */
+    static void startIos(Context ctx, final int versionCode, final int returnMax) {
         start(ctx, Phase.STARTING, "Checking before the switch…", true, (app, root) -> {
             String why = RootedDevice.problem(RootedDevice.here());
             if (why != null) {
@@ -281,31 +319,68 @@ final class RootedJob {
             if (st != null && !st.ready) {
                 throw new Failed(st.notReady == null ? "A switch would not start now." : st.notReady);
             }
-            RootedRuntime.Source src = RootedRuntime.assets(app);
-            for (String name : RootedLauncher.SESSION_SCRIPTS) {
-                byte[] b;
-                try {
-                    b = src.script(name);
-                } catch (IOException e) {
-                    throw new Failed(name + " is not in the app: " + e.getMessage());
-                }
-                String bad = RootedRoot.scriptProblem(b);
-                if (bad != null) {
-                    throw new Failed(name + ": " + bad);
-                }
-                final byte[] data = b;
-                must(root, RootedLauncher.Verb.SCRIPT, Arrays.asList(name, Integer.toString(b.length), RootedRoot.sha256(b)),
-                        out -> out.write(data), 120_000);
+            String noBoot = stageSessionFiles(app, root);
+            int limit = RootedDev.on(app) ? returnMax : 0;
+            List<String> args = new ArrayList<>(Arrays.asList(Integer.toString(versionCode), "1", render));
+            if (limit > 0) {
+                args.add(Integer.toString(limit));
             }
-            // The boot screen's input: where this APK is. Optional: a refusal only means a dark display meanwhile.
-            final byte[] path = (app.getPackageCodePath() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            RootedRoot.Result bp = root.run(RootedLauncher.Verb.SCRIPT,
-                    Arrays.asList(RootedLauncher.BOOT_PATH, Integer.toString(path.length), RootedRoot.sha256(path)),
-                    out -> out.write(path), 120_000);
-            must(root, RootedLauncher.Verb.SWITCH, Arrays.asList(Integer.toString(versionCode), "1", render), null,
-                    180_000);
+            must(root, RootedLauncher.Verb.SWITCH, args, null, 180_000);
             return "Switching to iOS 27. The boot screen comes up, then iOS: a minute or more."
-                    + (bp.ok() ? "" : " (No boot screen: " + bp.problem() + ".)");
+                    + (limit > 0 ? " It comes back by itself after " + limit + " s unless iOS is up by then." : "")
+                    + (noBoot == null ? "" : " (No boot screen: " + noBoot + ".)");
+        });
+    }
+
+    /**
+     * Development builds only: this build's session scripts in the stage, then the preflight, which only reads. Nothing is
+     * stopped or started. A preflight that says no is a result, not a failure.
+     */
+    static void checkOnly(Context ctx) {
+        start(ctx, Phase.CHECKING, "Staging this build's scripts and asking the preflight…", true, (app, root) -> {
+            if (!RootedDev.on(app)) {
+                throw new Failed("The development tools are in debuggable builds only.");
+            }
+            String noBoot = stageSessionFiles(app, root);
+            readStatus(app, root);
+            RootedStatus st = state.status;
+            String extra = noBoot == null ? "" : " (No boot screen path: " + noBoot + ".)";
+            if (st != null && st.ready) {
+                return "This build's session scripts are staged. The preflight passed: a switch would start. Nothing was started."
+                        + extra;
+            }
+            return "This build's session scripts are staged. The preflight says: "
+                    + (st == null || st.notReady == null ? "a switch would not start now." : st.notReady) + extra;
+        });
+    }
+
+    /** Development builds only: the boot screen by itself over Android for @seconds, no session. */
+    static void bootScreenAlone(Context ctx, final int seconds) {
+        start(ctx, Phase.TRYING, "Showing the boot screen for " + seconds + " s…", true, (app, root) -> {
+            if (!RootedDev.on(app)) {
+                throw new Failed("The development tools are in debuggable builds only.");
+            }
+            byte[] script;
+            try (java.io.InputStream in = app.getAssets().open(RootedDev.ASSET)) {
+                script = RootedRoot.readAll(in);
+            } catch (IOException e) {
+                throw new Failed(RootedDev.ASSET + " is not in the app: " + e.getMessage());
+            }
+            String text;
+            try {
+                text = RootedDev.command(script, "bootscreen", Arrays.asList(app.getPackageCodePath(), Integer.toString(seconds)));
+            } catch (IllegalArgumentException e) {
+                throw new Failed(e.getMessage());
+            }
+            RootedRoot.Result r = root.runText(text, (seconds + 30) * 1000L);
+            if (!r.ok()) {
+                throw new Failed(r.problem());
+            }
+            String summary = RootedDev.bootScreenSummary(r.reply.rows, seconds);
+            if (summary.startsWith("The boot screen did not draw")) {
+                throw new Failed(summary);
+            }
+            return summary;
         });
     }
 

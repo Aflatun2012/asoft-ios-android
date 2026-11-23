@@ -16,6 +16,40 @@ final class RootedBootStage {
 
     static final int LAST = 10;
 
+    /** The notice the boot screen by itself shows once, in the colour an ending has (RootedDev: not run on a phone yet). */
+    static final String ALONE_NOTICE = "Sample notice: an ending is shown like this";
+
+    /** What the boot screen by itself shows at one moment. */
+    static final class Alone {
+        final int stage;
+        /** The notice line; "" = the stage's own words. */
+        final String ended;
+        /** The "Returning to Android" look. */
+        final boolean back;
+
+        Alone(int stage, String ended, boolean back) {
+            this.stage = stage;
+            this.ended = ended;
+            this.back = back;
+        }
+    }
+
+    /**
+     * The boot screen by itself, with nothing of a session to read: the bound is cut into LAST + 3 equal slots, the stages 0
+     * to LAST one after the other, then the stage 3 with a notice, then the return's look. Before the start is the first slot,
+     * after the bound the last; a bound below 1 ms counts as 1.
+     */
+    static Alone alone(long elapsedMs, long boundMs) {
+        long bound = Math.max(1, boundMs);
+        int slots = LAST + 3;
+        long at = Math.max(0, Math.min(elapsedMs, bound));
+        int slot = (int) Math.min(slots - 1, at * slots / bound);
+        if (slot <= LAST) {
+            return new Alone(slot, "", false);
+        }
+        return slot == LAST + 1 ? new Alone(3, ALONE_NOTICE, false) : new Alone(0, "", true);
+    }
+
     static final class Scan {
         /** 0 = nothing yet, else 1 to [LAST]. */
         int stage;

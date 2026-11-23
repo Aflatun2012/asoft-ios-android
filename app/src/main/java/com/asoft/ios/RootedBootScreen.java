@@ -34,6 +34,9 @@ import java.util.zip.ZipFile;
  * crash of anything else. The technique (a BLAST layer built by reflection, drawn with lockCanvas, z-order under the
  * display helper's) is that of OneOS's boot status renderer and OneiOS's display helper, both read, none copied
  * (ROOTED-MODE-CREDITS.md). Not run on a phone yet when this was written.
+ *
+ * With a fourth argument, `alone`, it is the development helper's boot screen by itself (RootedDev): it reads nothing of a
+ * session, walks through the stages by the clock (RootedBootStage.alone) and ends at the bound.
  */
 public final class RootedBootScreen {
     private RootedBootScreen() {}
@@ -69,6 +72,7 @@ public final class RootedBootScreen {
         }
         final File apk = new File(args[0]), stage = new File(args[1]);
         long bound = 1800;
+        final boolean alone = args.length > 3 && args[3].equals("alone");
         if (args.length > 2) {
             try {
                 bound = Math.max(10, Math.min(7200, Long.parseLong(args[2])));
@@ -77,6 +81,9 @@ public final class RootedBootScreen {
             }
         }
         final long started = SystemClock.elapsedRealtime(), deadline = started + bound * 1000;
+        if (alone) {
+            log("alone: the stages by the clock for " + bound + " s");
+        }
         Bitmap logo = logo(apk);
         sc = Class.forName("android.view.SurfaceControl");
         tx = Class.forName("android.view.SurfaceControl$Transaction");
@@ -119,9 +126,9 @@ public final class RootedBootScreen {
         long handedOver = 0, returning = 0;
         boolean native_ = false, first = true;
         try {
-            while (SystemClock.elapsedRealtime() < deadline && !stop.exists()) {
+            while (SystemClock.elapsedRealtime() < deadline && (alone || !stop.exists())) {
                 // xnuhost's log since the last look
-                long size0 = xnuhost.length();
+                long size0 = alone ? 0 : xnuhost.length();
                 if (size0 < offset) {
                     offset = 0;
                 }
@@ -138,9 +145,15 @@ public final class RootedBootScreen {
                         ended = e;
                     }
                 }
-                String st = text(state);
+                String st = alone ? "" : text(state);
                 boolean back = st.equals("returning") || st.equals("returned") || st.equals("failed");
-                String display0 = tail(display);
+                if (alone) {
+                    RootedBootStage.Alone al = RootedBootStage.alone(SystemClock.elapsedRealtime() - started, bound * 1000);
+                    step = al.stage;
+                    ended = al.ended;
+                    back = al.back;
+                }
+                String display0 = alone ? "" : tail(display);
                 // The display helper sets the display's projection to the panel's own mode when it connects: the layer
                 // space is that mode's pixels from then on.
                 if (!native_ && display0.contains("oneios-display: display projection set to the active mode")) {
@@ -163,7 +176,7 @@ public final class RootedBootScreen {
                     shown = "";
                 }
                 // iOS has the screen: the display helper's layer is above this one
-                boolean up = RootedBootStage.helperDraws(display0, new File(stage, "session/ready").exists());
+                boolean up = !alone && RootedBootStage.helperDraws(display0, new File(stage, "session/ready").exists());
                 if (up && handedOver == 0) {
                     handedOver = SystemClock.elapsedRealtime();
                     log("iOS draws: leaving");

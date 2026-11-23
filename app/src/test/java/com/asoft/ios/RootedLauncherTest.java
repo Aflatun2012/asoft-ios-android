@@ -64,6 +64,22 @@ public class RootedLauncherTest {
     }
 
     @Test
+    public void switchTakesAnOptionalReturnLimitOf30To600Seconds() {
+        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "60").isEmpty());
+        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "fast", "30").isEmpty());
+        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "600").isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "29").isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "601").isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "abc").isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "60", "1").isEmpty());
+        assertEquals("switch takes 2 to 4 arguments, got 5", problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "60", "1").get(0));
+        assertEquals("switch: the return limit is 30 to 600 seconds", problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "29").get(0));
+        assertEquals(30, RootedLauncher.RETURN_MIN);
+        assertEquals(600, RootedLauncher.RETURN_MAX);
+        assertTrue(RootedLauncher.launcher(RootedLauncher.Verb.SWITCH, a("8", "1", "full", "60"), SHA, 26_000).contains("set -- switch 8 1 full 60\n"));
+    }
+
+    @Test
     public void aKeptRenderSettingIsTakenOnlyWhenItIsOneOfTheSizes() {
         assertEquals("full", RootedLauncher.render(null));
         assertEquals("full", RootedLauncher.render(""));

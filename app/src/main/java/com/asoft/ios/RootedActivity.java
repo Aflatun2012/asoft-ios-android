@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -404,6 +405,10 @@ public class RootedActivity extends Activity {
                 "Faster draws iOS at two thirds of the panel's pixels per side and scales it up. Taken at the next start.",
                 fast ? "Faster" : "Full", flip);
 
+        if (RootedDev.on(this)) {
+            devTools(st);
+        }
+
         lastSession(s, st);
 
         TextView again = Ui.link(this, "Read the warnings again", Ui.LINK, v -> {
@@ -411,6 +416,19 @@ public class RootedActivity extends Activity {
             render(RootedJob.state());
         });
         box.addView(again, Ui.top(dp(20)));
+    }
+
+    /** Development builds only: the tools of RootedDev and this build's own preflight. None of them starts a session. */
+    private void devTools(RootedStatus st) {
+        TextView h = text("For development", 13, Ui.DIM);
+        h.setTypeface(Ui.MEDIUM);
+        h.setPadding(dp(18), dp(26), dp(18), dp(10));
+        LinearLayout g = group(0);
+        row(g, "Preflight with this build's scripts", "Puts this build's session scripts in the stage, in the place of the ones there, "
+                + "and asks the preflight. Nothing is stopped or started.", "Run", st.sessionOpen ? null : v -> askCheckOnly());
+        row(g, "Boot screen by itself", "Shows the boot screen over Android for " + RootedDev.BOOT_SECONDS
+                + " seconds, walking through its lines, then removes it. No session is started.", "Show",
+                st.sessionOpen ? null : v -> askBootScreen());
     }
 
     /** How the last session ended and its logs: the second half of the page, once there has been one. */
@@ -477,6 +495,27 @@ public class RootedActivity extends Activity {
 
     // -- what asks first
 
+    private void askCheckOnly() {
+        new AlertDialog.Builder(this)
+                .setTitle("Stage this build's scripts?")
+                .setMessage("The two session scripts and the boot screen's path in " + RootedLauncher.STAGE + " are replaced by this "
+                        + "build's. An app that staged its own puts them back at its next start.\n\n"
+                        + "Then the preflight runs: it only reads. Android keeps running.")
+                .setPositiveButton("Stage and check", (d, w) -> RootedJob.checkOnly(this))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void askBootScreen() {
+        new AlertDialog.Builder(this)
+                .setTitle("Show the boot screen?")
+                .setMessage("It covers the display for " + RootedDev.BOOT_SECONDS + " seconds and goes by itself. Nothing of Android "
+                        + "is stopped.")
+                .setPositiveButton("Show", (d, w) -> RootedJob.bootScreenAlone(this, RootedDev.BOOT_SECONDS))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void askStart() {
         String busy = RootedBusy.now(this);
         if (busy != null) {
@@ -487,16 +526,29 @@ public class RootedActivity extends Activity {
                     .show();
             return;
         }
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder start = new AlertDialog.Builder(this)
                 .setTitle("Start iOS 27?")
                 .setMessage("Android's framework stops now. Calls, SMS, alarms and notifications stop with it, emergency calls "
                         + "included, and Android's apps close without saving.\n\n"
                         + "The display shows the boot screen for a minute or more (dark if it cannot be drawn). To come back, hold "
                         + "Volume Up and Volume Down together for 3 seconds; if Android cannot be brought back in place, the phone restarts.\n\n"
                         + "Experimental. The phone gets hot. Tested on the Galaxy S25 Ultra only.")
-                .setPositiveButton("Start iOS 27", (d, w) -> RootedJob.startIos(this, versionCode))
-                .setNegativeButton("Cancel", null)
-                .show();
+                .setNegativeButton("Cancel", null);
+        if (RootedDev.on(this)) {
+            // a first switch test: unchecked every time, so that it never sticks to a later start
+            final CheckBox back = new CheckBox(this);
+            back.setText("Come back by itself after " + RootedDev.RETURN_FIRST + " s unless iOS is up (first switch test)");
+            back.setTextColor(Ui.TEXT);
+            LinearLayout pad = new LinearLayout(this);
+            pad.setPadding(dp(20), dp(6), dp(20), 0);
+            pad.addView(back);
+            start.setView(pad);
+            start.setPositiveButton("Start iOS 27",
+                    (d, w) -> RootedJob.startIos(this, versionCode, back.isChecked() ? RootedDev.RETURN_FIRST : 0));
+        } else {
+            start.setPositiveButton("Start iOS 27", (d, w) -> RootedJob.startIos(this, versionCode));
+        }
+        start.show();
     }
 
     private void askBack() {

@@ -90,6 +90,49 @@ public class RootedBootStageTest {
     }
 
     @Test
+    public void theBootScreenByItselfWalksTheStagesThenTheNoticeThenTheReturn() {
+        long bound = 13_000;
+        int slots = RootedBootStage.LAST + 3;
+        int[] seen = new int[RootedBootStage.LAST + 1];
+        for (int i = 0; i < slots; i++) {
+            RootedBootStage.Alone a = RootedBootStage.alone(i * bound / slots + 1, bound);
+            if (i <= RootedBootStage.LAST) {
+                assertEquals(i, a.stage);
+                assertEquals("", a.ended);
+                assertFalse(a.back);
+                seen[i]++;
+            } else if (i == RootedBootStage.LAST + 1) {
+                assertEquals(3, a.stage);
+                assertEquals(RootedBootStage.ALONE_NOTICE, a.ended);
+                assertFalse(a.back);
+            } else {
+                assertEquals(0, a.stage);
+                assertEquals("", a.ended);
+                assertTrue(a.back);
+            }
+        }
+        for (int n : seen) {
+            assertEquals(1, n);
+        }
+        // a slot's first millisecond belongs to it, the one before to the slot before
+        assertEquals(1, RootedBootStage.alone(1000, bound).stage);
+        assertEquals(0, RootedBootStage.alone(999, bound).stage);
+    }
+
+    @Test
+    public void theBootScreenByItselfHoldsItsEdges() {
+        assertEquals(0, RootedBootStage.alone(-5, 10_000).stage);
+        assertFalse(RootedBootStage.alone(-5, 10_000).back);
+        assertTrue(RootedBootStage.alone(10_000, 10_000).back);
+        assertTrue(RootedBootStage.alone(99_999_999, 10_000).back);
+        // a bound below 1 ms counts as 1: the first moment is slot 0, anything later the last
+        assertEquals(0, RootedBootStage.alone(0, 0).stage);
+        assertFalse(RootedBootStage.alone(0, -3).back);
+        assertTrue(RootedBootStage.alone(1, 0).back);
+        assertTrue(RootedBootStage.alone(5, -3).back);
+    }
+
+    @Test
     public void garbageAndStampsAreHarmless() {
         assertEquals(0, scan(0, "", "no stamp guest Darwin Kernel Version", "[x] guest Darwin").stage);
         assertEquals(3, scan(0, "guest Darwin Kernel Version 25").stage);

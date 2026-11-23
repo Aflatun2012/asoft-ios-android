@@ -40,6 +40,8 @@ public class RootedScriptTest {
     }
 
     private static final String[] SCRIPTS = {"oneios_root.sh", "oneios_switch.sh", "oneios_return.sh"};
+    /** The three above are adapted from another project; the development helper is ours alone and checked the same way. */
+    private static final String[] ALL_SCRIPTS = {"oneios_root.sh", "oneios_switch.sh", "oneios_return.sh", "asoft_dev.sh"};
 
     private static byte[] script(String name) throws IOException {
         return Files.readAllBytes(new File(assetsDir(), name).toPath());
@@ -49,7 +51,7 @@ public class RootedScriptTest {
 
     @Test
     public void theScriptsAreLfTextForAndroidsShell() throws IOException {
-        for (String n : SCRIPTS) {
+        for (String n : ALL_SCRIPTS) {
             byte[] b = script(n);
             for (byte x : b) {
                 assertTrue(n + " has a CR: a CRLF checkout cannot run under Android's sh", x != '\r');
@@ -271,7 +273,7 @@ public class RootedScriptTest {
     @Test
     public void theScriptsAreSyntaxCheckedByTheShell() throws IOException {
         assumeTrue(root != null);
-        for (String n : SCRIPTS) {
+        for (String n : ALL_SCRIPTS) {
             run("sh -n " + q(sh(new File(assetsDir(), n).toPath())));
         }
     }
@@ -405,10 +407,43 @@ public class RootedScriptTest {
     }
 
     @Test
+    public void aSwitchWithAReturnLimitBehavesLikeOneWithoutAndABadLimitIsAUsageRefusal() throws Exception {
+        assumeTrue(root != null);
+        stage();
+        RootedRuntime.stage(makeRuntime("0.1.30-s25"), source(), direct(), QUIET);
+        stageImage();
+        RootedRoot.Result plain = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1", "full"), null, 60_000);
+        RootedRoot.Result limited = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1", "full", "60"), null, 60_000);
+        assertFalse(limited.ok());
+        assertEquals(plain.reply.refused, limited.reply.refused);
+        if (elfRuns) {
+            assertTrue(limited.reply.refused, limited.reply.refused.contains("nothing was started"));
+        } else {
+            assertEquals("xnuhost is not an arm64 program", limited.reply.refused);
+        }
+        for (String ok : new String[] {"30", "600"}) {
+            RootedRoot.Result edge = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1", "fast", ok), null, 60_000);
+            assertFalse(edge.ok());
+            assertFalse(edge.reply.refused, edge.reply.refused.startsWith("usage:"));
+        }
+        for (String bad : new String[] {"29", "601", "0", "abc", "4294967356", "-60", "6e1"}) {
+            RootedRoot.Result no = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1", "full", bad), null, 60_000);
+            assertFalse(bad, no.ok());
+            assertEquals(Integer.valueOf(RootedReply.EXIT_USAGE), lastEnd.exitCode);
+            assertEquals("usage: switch returnMax '" + bad + "'", no.reply.refused);
+        }
+        RootedRoot.Result five = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1", "full", "60", "1"), null, 60_000);
+        assertFalse(five.ok());
+        assertEquals(Integer.valueOf(RootedReply.EXIT_USAGE), lastEnd.exitCode);
+        assertTrue(five.reply.refused, five.reply.refused.startsWith("usage: switch <versionCode> <ack> [full|fast] [returnMax]"));
+        assertFalse(Files.exists(root.resolve("data/local/tmp/oneios/switch.log")));
+    }
+
+    @Test
     public void theRenderSizeGoesFromTheAppToXnuhostOnlyAsFullOrFast() throws IOException {
         String rootSh = new String(script("oneios_root.sh"), StandardCharsets.UTF_8);
         assertTrue(rootSh.contains("case \"$render\" in full|fast) ;;"));
-        assertTrue(rootSh.contains("ONEIOS_ACK_EXPERIMENTAL=1 ONEIOS_RENDER=\"$render\" \"$BB\" nsenter -t 1 -m -- \"$BB\" setsid"));
+        assertTrue(rootSh.contains("ONEIOS_ACK_EXPERIMENTAL=1 ONEIOS_RENDER=\"$render\" ONEIOS_RETURN_MAX=\"$rmax\" \"$BB\" nsenter -t 1 -m -- \"$BB\" setsid"));
         String switchSh = new String(script("oneios_switch.sh"), StandardCharsets.UTF_8);
         int from = switchSh.indexOf("    --inner)");
         int to = switchSh.indexOf("    --stop-loop)");
@@ -515,6 +550,165 @@ public class RootedScriptTest {
             // put the good one back for the next try
             assertTrue(stagePath(r, good).ok());
         }
+    }
+
+    // -- the development helper (asoft_dev.sh), on the fake root
+
+    private static final String DEV_APK = "/data/app/~~t1-aB==/com.asoft.ios.dev-q9==/base.apk";
+
+    private static String devText() throws IOException {
+        return new String(script("asoft_dev.sh"), StandardCharsets.UTF_8);
+    }
+
+    /** What the helper runs, as `su -c` would get it: the fake root's environment, then the text RootedDev.command gives. */
+    private RootedRoot.Result runDev(String exports, String text) throws IOException {
+        Path f = root.resolve("dev-" + System.nanoTime() + ".sh");
+        Files.write(f, (exports + text).getBytes(StandardCharsets.UTF_8));
+        RootedReply reply = new RootedReply();
+        RootedShell.End end = new RootedShell("sh " + q(sh(f)), SH).run(null, reply::accept, () -> 60_000, 120_000);
+        lastEnd = end;
+        return new RootedRoot.Result(reply, end);
+    }
+
+    private String devExports(Path fakeBin) {
+        return "export ONEIOS_TEST_ROOT=" + q(sh(root)) + "\n" + (fakeBin == null ? "" : "export PATH=" + q(sh(fakeBin)) + ":\"$PATH\"\n");
+    }
+
+    /** A stand-in for app_process: it says what it was given, as the real one's class would say what it did. */
+    private Path standIn() throws IOException {
+        Path bin = root.resolve("fakebin");
+        Files.createDirectories(bin);
+        Files.write(bin.resolve("app_process"), ("#!/bin/sh\necho \"CLASSPATH=$CLASSPATH\" >&2\necho \"ARGS $*\" >&2\n"
+                + "echo \"rooted-bootscreen: first frame after 5 ms\" >&2\n").getBytes(StandardCharsets.UTF_8));
+        run("chmod 755 " + q(sh(bin.resolve("app_process"))));
+        return bin;
+    }
+
+    private void devApk() throws IOException {
+        Path apk = root.resolve(DEV_APK.substring(1));
+        Files.createDirectories(apk.getParent());
+        Files.write(apk, "not really an apk".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String devWords(String apk, String seconds) {
+        return "set -- 'bootscreen' '" + apk + "' '" + seconds + "'\n";
+    }
+
+    @Test
+    public void theDevScriptShowsTheBootScreenByItselfThroughTheAppProcess() throws Exception {
+        assumeTrue(root != null);
+        assumeTrue(!shellOut("id -u").equals("0"));
+        devApk();
+        Path bin = standIn();
+        RootedRoot.Result r = runDev(devExports(bin),
+                RootedDev.command(script("asoft_dev.sh"), "bootscreen", Arrays.asList(DEV_APK, "10")));
+        assertTrue(r.reply.refused + " " + r.reply.log, r.ok());
+        assertEquals("bootscreen", r.reply.ok);
+        assertEquals(Arrays.asList("Showing the boot screen for 10 s"), r.reply.steps);
+        String t = sh(root);
+        assertEquals(Arrays.asList("CLASSPATH=" + t + DEV_APK,
+                "ARGS /system/bin com.asoft.ios.RootedBootScreen " + t + DEV_APK + " " + t + "/data/local/tmp/oneios 10 alone",
+                "rooted-bootscreen: first frame after 5 ms"), r.reply.rows);
+        assertEquals("The boot screen was shown for 10 s (first frame after 5 ms).", RootedDev.bootScreenSummary(r.reply.rows, 10));
+        assertFalse("it writes no file", Files.exists(root.resolve("data/local/tmp/oneios")));
+    }
+
+    @Test
+    public void theDevScriptRefusesWhatIsNotThisAppsApkOrAFileOrTheSecondsOrAnOpenSession() throws Exception {
+        assumeTrue(root != null);
+        assumeTrue(!shellOut("id -u").equals("0"));
+        Path bin = standIn();
+        String ex = devExports(bin);
+        String body = devText();
+        // not this app's apk, or not a plain path: a usage refusal, exit 3
+        for (String bad : new String[] {"/data/app/x/com.evil.app/base.apk", "/data/local/tmp/com.asoft.ios/base.apk",
+            "/data/app/../../tmp/com.asoft.ios/base.apk", "/data/app/a b/com.asoft.ios/base.apk", "/data/app/x/com.asoft.ios/base.apk;reboot", ""}) {
+            RootedRoot.Result no = runDev(ex, devWords(bad, "30") + body);
+            assertFalse(bad, no.ok());
+            assertEquals(bad, Integer.valueOf(RootedReply.EXIT_USAGE), lastEnd.exitCode);
+            assertTrue(no.reply.refused, no.reply.refused.startsWith("usage:"));
+        }
+        // the seconds
+        devApk();
+        for (String bad : new String[] {"9", "61", "0", "abc", "090", ""}) {
+            RootedRoot.Result no = runDev(ex, devWords(DEV_APK, bad) + body);
+            assertFalse(bad, no.ok());
+            assertEquals(bad, Integer.valueOf(RootedReply.EXIT_USAGE), lastEnd.exitCode);
+            assertTrue(no.reply.refused, no.reply.refused.startsWith("usage:"));
+        }
+        // a word that is not the verb, and one argument too many
+        assertEquals(Integer.valueOf(RootedReply.EXIT_USAGE),
+                runDev(ex, "set -- 'reboot' '" + DEV_APK + "' '30'\n" + body).end.exitCode);
+        assertEquals(Integer.valueOf(RootedReply.EXIT_USAGE),
+                runDev(ex, devWords(DEV_APK, "30").replace("'30'", "'30' '30'") + body).end.exitCode);
+        // the right shape, no such file
+        Files.delete(root.resolve(DEV_APK.substring(1)));
+        RootedRoot.Result gone = runDev(ex, devWords(DEV_APK, "30") + body);
+        assertFalse(gone.ok());
+        assertEquals(Integer.valueOf(RootedReply.EXIT_REFUSED), lastEnd.exitCode);
+        assertTrue(gone.reply.refused, gone.reply.refused.contains("is not a plain file"));
+        // a link is not a plain file
+        devApk();
+        Path real = root.resolve("real.apk");
+        Files.move(root.resolve(DEV_APK.substring(1)), real);
+        if (new ProcessBuilder("sh", "-c", "ln -s " + q(sh(real)) + " " + q(sh(root.resolve(DEV_APK.substring(1))))).start().waitFor() == 0
+                && Files.isSymbolicLink(root.resolve(DEV_APK.substring(1)))) {
+            RootedRoot.Result link = runDev(ex, devWords(DEV_APK, "30") + body);
+            assertFalse(link.ok());
+            assertTrue(link.reply.refused, link.reply.refused.contains("is not a plain file"));
+            Files.delete(root.resolve(DEV_APK.substring(1)));
+        }
+        Files.deleteIfExists(root.resolve(DEV_APK.substring(1)));
+        Files.move(real, root.resolve(DEV_APK.substring(1)));
+        // an open session of this boot owns the display
+        Path ctl = root.resolve("data/local/tmp/oneios/control");
+        Files.createDirectories(ctl);
+        Files.createDirectories(root.resolve("proc/sys/kernel/random"));
+        Files.write(root.resolve("proc/sys/kernel/random/boot_id"), "11111111-2222-3333-4444-555555555555\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(ctl.resolve("boot"), "11111111-2222-3333-4444-555555555555\n".getBytes(StandardCharsets.UTF_8));
+        for (String open : new String[] {"starting", "running", "returning"}) {
+            Files.write(ctl.resolve("state"), (open + "\n").getBytes(StandardCharsets.UTF_8));
+            RootedRoot.Result busy = runDev(ex, devWords(DEV_APK, "30") + body);
+            assertFalse(open, busy.ok());
+            assertEquals(Integer.valueOf(RootedReply.EXIT_REFUSED), lastEnd.exitCode);
+            assertTrue(busy.reply.refused, busy.reply.refused.contains("session is open"));
+            assertTrue("nothing was started", busy.reply.rows.isEmpty());
+        }
+        // a finished session, or one of another boot, does not
+        Files.write(ctl.resolve("state"), "returned\n".getBytes(StandardCharsets.UTF_8));
+        assertTrue(runDev(ex, devWords(DEV_APK, "30") + body).ok());
+        Files.write(ctl.resolve("state"), "running\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(ctl.resolve("boot"), "99999999-2222-3333-4444-555555555555\n".getBytes(StandardCharsets.UTF_8));
+        assertTrue(runDev(ex, devWords(DEV_APK, "30") + body).ok());
+    }
+
+    @Test
+    public void theDevScriptRefusesWithoutAnAppProcess() throws Exception {
+        assumeTrue(root != null);
+        assumeTrue(!shellOut("id -u").equals("0"));
+        // a machine that is not a phone has none; where one is found on the path this check cannot be made
+        assumeTrue(shellOut("command -v app_process").isEmpty());
+        devApk();
+        RootedRoot.Result r = runDev(devExports(null), RootedDev.command(script("asoft_dev.sh"), "bootscreen", Arrays.asList(DEV_APK, "10")));
+        assertFalse(r.ok());
+        assertEquals(Integer.valueOf(RootedReply.EXIT_REFUSED), lastEnd.exitCode);
+        assertTrue(r.reply.refused, r.reply.refused.contains("no app_process"));
+    }
+
+    @Test
+    public void theDevScriptNeedsATestRootThatIsNeverRoot() throws IOException {
+        String t = devText();
+        assertTrue(t.contains("ONEIOS_TEST_ROOT is for tests, never as root"));
+        assertTrue(t.startsWith("#!/system/bin/sh\n"));
+    }
+
+    @Test
+    public void theRendererTheDevScriptStartsIsInTheApp() throws IOException {
+        String t = devText();
+        assertTrue(t.contains(RootedBootScreen.class.getName()));
+        assertTrue(t.contains("/system/bin " + RootedBootScreen.class.getName() + " \"$T$apk\" \"$STAGE\" \"$secs\" alone"));
+        assertEquals("com.asoft.ios.RootedBootScreen", RootedBootScreen.class.getName());
+        assertTrue(t.contains("CLASSPATH=\"$T$apk\""));
     }
 
     /** A script body run from a file: a Windows command line mangles a script's quotes on the way to sh. */

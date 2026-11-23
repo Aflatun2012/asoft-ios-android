@@ -82,6 +82,9 @@ final class RootedLauncher {
 
     static final long LOG_CHUNK_MAX = 1048576;
 
+    /** The switch's optional fourth argument: the watcher's limit, in seconds, for the guest's "ready" (600 without one). */
+    static final int RETURN_MIN = 30, RETURN_MAX = 600;
+
     private static final Pattern TOKEN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._+,/-]{0,199}$");
     private static final Pattern DEC = Pattern.compile("^[0-9]{1,18}$");
     private static final Pattern HEX64 = Pattern.compile("^[0-9a-f]{64}$");
@@ -195,8 +198,8 @@ final class RootedLauncher {
                 }
                 break;
             case SWITCH:
-                if (args.size() != 2 && args.size() != 3) {
-                    p.add("switch takes 2 or 3 arguments, got " + args.size());
+                if (args.size() < 2 || args.size() > 4) {
+                    p.add("switch takes 2 to 4 arguments, got " + args.size());
                 }
                 arg(verb, args, 0, DEC, "a versionCode", p);
                 if (args.size() > 1 && !args.get(1).equals("0") && !args.get(1).equals("1")) {
@@ -204,6 +207,12 @@ final class RootedLauncher {
                 }
                 if (args.size() > 2 && !RENDERS.contains(args.get(2))) {
                     p.add("switch: the render size is full or fast");
+                }
+                if (args.size() > 3) {
+                    long n = DEC.matcher(args.get(3)).matches() ? Long.parseLong(args.get(3)) : 0;
+                    if (n < RETURN_MIN || n > RETURN_MAX) {
+                        p.add("switch: the return limit is " + RETURN_MIN + " to " + RETURN_MAX + " seconds");
+                    }
                 }
                 break;
             default:

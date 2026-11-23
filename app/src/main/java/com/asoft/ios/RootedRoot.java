@@ -154,6 +154,15 @@ final class RootedRoot {
                 input = null;
                 break;
         }
+        return exec(command, input, silenceMs);
+    }
+
+    /** A text of its own through the same `su -c` (RootedDev's tools): no stdin, the same cancel tracking. */
+    Result runText(String command, long silenceMs) {
+        return exec(command, null, silenceMs);
+    }
+
+    private Result exec(String command, RootedShell.Feed input, long silenceMs) {
         RootedShell sh = new RootedShell(command, launch);
         running.add(sh);
         RootedReply reply = new RootedReply();
