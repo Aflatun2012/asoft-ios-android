@@ -1,71 +1,107 @@
 package com.asoft.ios;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
- * What the last iOS sessions left behind, as the root script's read-only `logs` verb gives it: for each log its
- * size, the time of its last line and its last lines (`@@RESULT log <id> <size> <mtime>`, then `| <id> <line>`),
- * and how the last one ended. Also the words for it: the log names, and a one-line account of how xnuhost's log ends
- * ([ending]). Pure (RootedLogsTest).
+ * The logs of the last sessions as the root script gives them (R-4.11 {@code logs}, R-4.12 {@code logfile}, the
+ * session row of R-4.4, the outcome of a return in R-7.40), read from the rows of a {@link RootedReply}, and the words
+ * the screen uses for them. It is pure (no files, no Android, no processes). Covered by {@code RootedLogsTest}.
  */
 final class RootedLogs {
     private RootedLogs() {}
 
-    static final class Entry {
+    /** One log of a {@code logs} answer. */
+    static final class Log {
+        /** As R-4.11 lists them. */
         final String id;
-        final long size, mtimeSec;
-        final List<String> lines = new ArrayList<>();
+        /** Bytes. */
+        final long length;
+        /** Epoch seconds. */
+        final long changedSec;
+        /** Its last lines, in order. */
+        final List<String> lastLines;
 
-        Entry(String id, long size, long mtimeSec) {
+        private Log(String id, long length, long changedSec, List<String> lastLines) {
             this.id = id;
-            this.size = size;
-            this.mtimeSec = mtimeSec;
+            this.length = length;
+            this.changedSec = changedSec;
+            this.lastLines = lastLines;
         }
 
-        String title() {
-            return RootedLogs.title(id);
+        String heading() {
+            return RootedLogs.heading(id);
         }
     }
 
-    /** The logs of a `logs` answer, in the script's order (this session's first). */
-    static List<Entry> parse(List<String> results, List<String> rows) {
-        Map<String, Entry> byId = new LinkedHashMap<>();
-        for (String r : results) {
-            String[] w = r.trim().split(" +");
-            if (w.length >= 4 && w[0].equals("log") && RootedLauncher.validLogId(w[1])) {
-                byId.put(w[1], new Entry(w[1], num(w[2]), num(w[3])));
-            }
+    /** One window of a log, a {@code logfile} answer. */
+    static final class Piece {
+        final String id;
+        /** The file's size. */
+        final long total;
+        /** First byte of the first line given. */
+        final long offset;
+        /** The byte after the last line given. */
+        final long upTo;
+        final List<String> lines;
+
+        private Piece(String id, long total, long offset, long upTo, List<String> lines) {
+            this.id = id;
+            this.total = total;
+            this.offset = offset;
+            this.upTo = upTo;
+            this.lines = lines;
         }
-        for (String row : rows) {
-            int sp = row.indexOf(' ');
-            if (sp <= 0) {
-                continue;
-            }
-            Entry e = byId.get(row.substring(0, sp));
-            if (e != null) {
-                e.lines.add(row.substring(sp + 1));
-            }
-        }
-        return new ArrayList<>(byId.values());
     }
 
-    /** True when the answer says a session is open. */
-    static boolean sessionOpen(List<String> results) {
-        for (String r : results) {
-            String[] w = r.trim().split(" +");
-            if (w.length >= 2 && w[0].equals("session")) {
-                return w[1].equals("open");
+    /** The logs of a {@code logs} answer, in the order of its rows. */
+    static List<Log> list(List<String> results, List<String> rows) {
+        Map<String, long[]> numbers = new LinkedHashMap<>();
+        if (results != null) {
+            for (String row : results) {
+                String[] w = words(row);
+                if (w.length >= 4 && w[0].equals("log") && RootedLauncher.validLogId(w[1])) {
+                    numbers.put(w[1], new long[] {number(w[2]), number(w[3])});
+                }
             }
         }
-        return false;
+        Map<String, List<String>> lines = new LinkedHashMap<>();
+        for (String id : numbers.keySet()) {
+            lines.put(id, new ArrayList<String>());
+        }
+        if (rows != null) {
+            for (String row : rows) {
+                int space = row == null ? -1 : row.indexOf(' ');
+                if (space < 0) {
+                    continue;
+                }
+                List<String> own = lines.get(row.substring(0, space));
+                if (own != null) {
+                    own.add(row.substring(space + 1));
+                }
+            }
+        }
+        List<Log> out = new ArrayList<>();
+        for (Map.Entry<String, long[]> e : numbers.entrySet()) {
+            out.add(new Log(e.getKey(), e.getValue()[0], e.getValue()[1],
+                    Collections.unmodifiableList(lines.get(e.getKey()))));
+        }
+        return out;
     }
 
-    static String title(String id) {
+    /** Whether the answer's session row says open (read by {@link RootedStatus}, which owns that rule). */
+    static boolean saysOpen(List<String> results) {
+        return RootedStatus.parse(results, Collections.<String>emptyList()).sessionOpen;
+    }
+
+    /** The screen's name for a log id. */
+    static String heading(String id) {
+        if (id == null) {
+            return "";
+        }
         switch (id) {
             case "session":
                 return "iOS session (xnuhost)";
@@ -74,85 +110,59 @@ final class RootedLogs {
             case "return":
                 return "The return";
             case "display":
-                return "Display helper";
+                return "Screen helper";
             case "feeder":
-                return "Watchdog feeder";
+                return "Watchdog keeper";
             default:
-                return id.startsWith("xnuhost-") ? "Earlier session " + id.substring(8) : id;
+                String prefix = "xnuhost-";
+                if (id.startsWith(prefix) && RootedLauncher.validLogId(id)) {
+                    return "An earlier session (" + id.substring(prefix.length()) + ")";
+                }
+                return id;
         }
     }
 
-    /** A `logfile` answer's rows: (`@@RESULT chunk <id> <size> <start> <end>`, then `| line`). */
-    static final class Chunk {
-        final String id;
-        final long size, start, end;
-        final List<String> lines;
-
-        Chunk(String id, long size, long start, long end, List<String> lines) {
-            this.id = id;
-            this.size = size;
-            this.start = start;
-            this.end = end;
-            this.lines = lines;
+    /** The window of a {@code logfile} answer; null when the answer has no chunk row. */
+    static Piece piece(List<String> results, List<String> rows) {
+        if (results == null) {
+            return null;
         }
-    }
-
-    static Chunk chunk(List<String> results, List<String> rows) {
-        for (String r : results) {
-            String[] w = r.trim().split(" +");
-            if (w.length >= 5 && w[0].equals("chunk")) {
-                return new Chunk(w[1], num(w[2]), num(w[3]), num(w[4]), new ArrayList<>(rows));
+        for (String row : results) {
+            String[] w = words(row);
+            if (w.length > 0 && w[0].equals("chunk")) {
+                // Only the first chunk row counts; a short one or one with a bad id means no piece.
+                if (w.length < 5 || !RootedLauncher.validLogId(w[1])) {
+                    return null;
+                }
+                List<String> copy = new ArrayList<>();
+                if (rows != null) {
+                    for (String r : rows) {
+                        if (r != null) {
+                            copy.add(r);
+                        }
+                    }
+                }
+                return new Piece(w[1], number(w[2]), number(w[3]), number(w[4]), Collections.unmodifiableList(copy));
             }
         }
         return null;
     }
 
-    private static final Pattern STAMP = Pattern.compile("^\\[ *[0-9]+\\.[0-9]{3}\\] ");
-
-    /**
-     * How the log that ends with @lines ended, in a line, or "" when it says nothing of an end: a kernel panic, the
-     * reason xnuhost gave for stopping ("stopping: ..."), or its exit code, as the session script reads the same log.
-     */
-    static String ending(List<String> lines) {
-        String panic = "", why = "", code = "", err = "";
-        for (String raw : lines) {
-            String line = STAMP.matcher(raw).replaceFirst("");
-            if (line.startsWith("guest ")) {
-                String t = line.replaceFirst("^guest +", "");
-                Matcher m = Pattern.compile("^panic\\(cpu [0-9]+ caller 0x[0-9a-f]+\\): (.*)$").matcher(t);
-                if (panic.isEmpty() && m.matches()) {
-                    panic = m.group(1);
-                }
-            } else if (line.startsWith("xnuhost I ")) {
-                String t = line.substring(10);
-                if (t.startsWith("xnuhost: session ABI ")) {
-                    panic = why = code = err = "";
-                } else if (t.startsWith("stopping: ")) {
-                    why = t.substring(10).replaceFirst(" \\(reason [0-9]+, code [0-9]+\\)$", "");
-                } else if (t.matches("^exit [0-9]+$")) {
-                    code = t.substring(5);
-                }
-            } else if (line.startsWith("xnuhost E ")) {
-                err = line.substring(10);
-            }
+    /** How a session ended, from the lines of its log; "" when nothing says. */
+    static String howEnded(List<String> lines) {
+        RootedBootStage.Reading r = RootedBootStage.follow(lines, 0);
+        String ended = r.howEnded();
+        if (!ended.isEmpty()) {
+            return ended;
         }
-        if (!panic.isEmpty()) {
-            return "iOS stopped: kernel panic: " + panic;
-        }
-        if (!why.isEmpty()) {
-            return "iOS stopped: " + why + (code.isEmpty() ? "" : " (xnuhost exit " + code + ")");
-        }
-        if (!code.isEmpty()) {
-            return "xnuhost ended with exit " + code + (err.isEmpty() ? "" : ": " + err);
-        }
-        if (!err.isEmpty()) {
-            return "xnuhost ended: " + err;
+        if (!r.lastFault.isEmpty()) {
+            return "The engine ended: " + r.lastFault;
         }
         return "";
     }
 
-    /** How the last return went, for the screen: "inplace" and the like in words. */
-    static String returnWords(String kind) {
+    /** The screen's line for the kind of return {@code return.outcome} names. */
+    static String returnLine(String kind) {
         if (kind == null) {
             return "";
         }
@@ -168,7 +178,37 @@ final class RootedLogs {
         }
     }
 
-    private static long num(String s) {
+    /** The words of a row, separated by one or more spaces. */
+    private static String[] words(String row) {
+        List<String> out = new ArrayList<>();
+        if (row != null) {
+            int at = 0;
+            while (at < row.length()) {
+                if (row.charAt(at) == ' ') {
+                    at++;
+                    continue;
+                }
+                int end = row.indexOf(' ', at);
+                if (end < 0) {
+                    end = row.length();
+                }
+                out.add(row.substring(at, end));
+                at = end;
+            }
+        }
+        return out.toArray(new String[0]);
+    }
+
+    /** A decimal long (ASCII digits only); anything else reads as 0. */
+    private static long number(String s) {
+        if (s.isEmpty()) {
+            return 0;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) < '0' || s.charAt(i) > '9') {
+                return 0;
+            }
+        }
         try {
             return Long.parseLong(s);
         } catch (NumberFormatException e) {

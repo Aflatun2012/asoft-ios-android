@@ -36,7 +36,7 @@ import java.util.zip.ZipFile;
  * (ROOTED-MODE-CREDITS.md). Not run on a phone yet when this was written.
  *
  * With a fourth argument, `alone`, it is the development helper's boot screen by itself (RootedDev): it reads nothing of a
- * session, walks through the stages by the clock (RootedBootStage.alone) and ends at the bound.
+ * session, walks through the stages by the clock (RootedBootStage.sample) and ends at the bound.
  */
 public final class RootedBootScreen {
     private RootedBootScreen() {}
@@ -135,12 +135,12 @@ public final class RootedBootScreen {
                 if (size0 > offset) {
                     List<String> lines = new ArrayList<>();
                     offset = readNew(xnuhost, offset, lines);
-                    RootedBootStage.Scan s = RootedBootStage.scan(lines, step);
+                    RootedBootStage.Reading s = RootedBootStage.follow(lines, step);
                     step = s.stage;
-                    if (s.newBoot) {
+                    if (s.bootBegan) {
                         ended = "";
                     }
-                    String e = s.ending();
+                    String e = s.howEnded();
                     if (!e.isEmpty()) {
                         ended = e;
                     }
@@ -148,10 +148,10 @@ public final class RootedBootScreen {
                 String st = alone ? "" : text(state);
                 boolean back = st.equals("returning") || st.equals("returned") || st.equals("failed");
                 if (alone) {
-                    RootedBootStage.Alone al = RootedBootStage.alone(SystemClock.elapsedRealtime() - started, bound * 1000);
+                    RootedBootStage.Sample al = RootedBootStage.sample(SystemClock.elapsedRealtime() - started, bound * 1000);
                     step = al.stage;
-                    ended = al.ended;
-                    back = al.back;
+                    ended = al.notice;
+                    back = al.goingBack;
                 }
                 String display0 = alone ? "" : tail(display);
                 // The display helper sets the display's projection to the panel's own mode when it connects: the layer
@@ -176,7 +176,7 @@ public final class RootedBootScreen {
                     shown = "";
                 }
                 // iOS has the screen: the display helper's layer is above this one
-                boolean up = !alone && RootedBootStage.helperDraws(display0, new File(stage, "session/ready").exists());
+                boolean up = !alone && RootedBootStage.helperHasPicture(display0, new File(stage, "session/ready").exists());
                 if (up && handedOver == 0) {
                     handedOver = SystemClock.elapsedRealtime();
                     log("iOS draws: leaving");
@@ -192,7 +192,7 @@ public final class RootedBootScreen {
                 }
                 long seconds = (SystemClock.elapsedRealtime() - started) / 1000;
                 String title = back ? "Returning to Android" : "iOS 27";
-                String line = back ? (ended.isEmpty() ? "" : ended) : !ended.isEmpty() ? ended : RootedBootStage.text(step);
+                String line = back ? (ended.isEmpty() ? "" : ended) : !ended.isEmpty() ? ended : RootedBootStage.caption(step);
                 String key = size[0] + "x" + size[1] + "|" + title + "|" + line + "|" + step + "|" + (seconds / 5);
                 if (!key.equals(shown)) {
                     shown = key;
@@ -250,7 +250,7 @@ public final class RootedBootScreen {
             p.setColor(0xff26262a);
             c.drawRoundRect(new RectF((w - bw) / 2, by, (w + bw) / 2, by + bh), bh, bh, p);
             p.setColor(0xffe4e4ea);
-            c.drawRoundRect(new RectF((w - bw) / 2, by, (w - bw) / 2 + bw * step / RootedBootStage.LAST, by + bh), bh, bh, p);
+            c.drawRoundRect(new RectF((w - bw) / 2, by, (w - bw) / 2 + bw * step / RootedBootStage.TOP, by + bh), bh, bh, p);
             y = by + bh;
         }
         p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.NORMAL));

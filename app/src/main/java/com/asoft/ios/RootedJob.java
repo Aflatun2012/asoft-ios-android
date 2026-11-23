@@ -29,13 +29,13 @@ final class RootedJob {
     static final class State {
         Phase phase = Phase.IDLE;
         /** The grant, as asked in this run of the app; null = not asked yet. */
-        RootedGrant.Result grant;
+        RootedGrant.Reading grant;
         /** What root last said is staged; null = not read yet. */
         RootedStatus status;
         /** What the screen shows of it: the set, what is left to put, the preflight; null = not read yet. */
         RootedCheck check;
         /** The logs of the last sessions; null = not read. */
-        List<RootedLogs.Entry> logs;
+        List<RootedLogs.Log> logs;
         /** One log read whole (its end): its id and lines; null = none open. */
         String openLog;
         List<String> openLines;
@@ -157,7 +157,7 @@ final class RootedJob {
     }
 
     private static RootedRoot.Result must(RootedRoot root, RootedLauncher.Verb verb, List<String> args,
-            RootedShell.Feed feed, long silenceMs) throws Failed {
+            RootedShell.Source feed, long silenceMs) throws Failed {
         RootedRoot.Result r = root.run(verb, args, feed, silenceMs);
         if (!r.ok()) {
             throw new Failed(r.problem());
@@ -177,15 +177,15 @@ final class RootedJob {
     static void grant(Context ctx) {
         final Context app = ctx.getApplicationContext();
         start(ctx, Phase.GRANTING, "Waiting for the root manager's answer…", false, (c, r) -> {
-            RootedGrant.Result g = RootedGrant.ask();
+            RootedGrant.Reading g = RootedGrant.ask();
             State s = state.copy();
             s.grant = g;
             update(s);
-            if (!g.granted()) {
-                throw new Failed(g.words());
+            if (!g.isRoot()) {
+                throw new Failed(g.line());
             }
             new RootedPrefs(app).setGranted(true);
-            return g.words();
+            return g.line();
         });
     }
 
@@ -314,20 +314,20 @@ final class RootedJob {
             List<String> args = Arrays.asList(c.runtime.xnuhost, Integer.toString(c.runtime.sessionAbi),
                     new RootedPrefs(app).render());
             RootedRoot.Result r = root.run(RootedLauncher.Verb.PREFLIGHT, args, null, 600_000);
-            if (r.end.cancelled) {
+            if (r.end.stopped) {
                 throw new Failed("stopped");
             }
-            if (r.end.error != null) {
-                throw new Failed(r.end.error);
+            if (r.end.fault != null) {
+                throw new Failed(r.end.fault);
             }
             c = r.ok() ? c.withPreflight(true, null) : c.withPreflight(false, r.problem());
         }
-        List<RootedLogs.Entry> logs = null;
+        List<RootedLogs.Log> logs = null;
         if (st.stagePresent
                 && (st.lastReturn != null || st.sessionOpen || st.sessionState != null && !st.sessionState.equals("never"))) {
             RootedRoot.Result lr = root.run(RootedLauncher.Verb.LOGS, new ArrayList<String>(), null, 120_000);
             if (lr.ok()) {
-                logs = RootedLogs.parse(lr.reply.results, lr.reply.rows);
+                logs = RootedLogs.list(lr.reply.results, lr.reply.rows);
             }
         }
         State s = state.copy();
@@ -336,12 +336,12 @@ final class RootedJob {
         s.logs = logs;
         // the grant is known to be good: the status ran as root
         if (s.grant == null) {
-            s.grant = new RootedGrant.Result(RootedGrant.State.GRANTED, 0, "", "");
+            s.grant = new RootedGrant.Reading(RootedGrant.Answer.ALLOWED, 0, "", "");
         }
         update(s);
         RootedPrefs p = new RootedPrefs(app);
         p.setGranted(true);
-        int home = HomeLine.of(RootedDevice.supported(RootedDevice.here()), c);
+        int home = HomeLine.of(RootedDevice.fits(RootedDevice.here()), c);
         p.setHome(home, HomeLine.detail(home, c));
         return c;
     }
@@ -362,7 +362,7 @@ final class RootedJob {
      */
     static void startIos(Context ctx, final int versionCode, final int returnMax) {
         start(ctx, Phase.STARTING, "Checking before the start…", true, (app, root) -> {
-            String why = RootedDevice.problem(RootedDevice.here());
+            String why = RootedDevice.whyNot(RootedDevice.here());
             if (why != null) {
                 throw new Failed(why);
             }
@@ -434,7 +434,7 @@ final class RootedJob {
     static void back(Context ctx) {
         start(ctx, Phase.RETURNING, "Returning to Android…", true, (app, root) -> {
             RootedRoot.Result r = must(root, RootedLauncher.Verb.RETURN, new ArrayList<String>(), null, 120_000);
-            return "return nothing".equals(r.reply.ok) ? "No iOS session is open."
+            return "return nothing".equals(r.reply.okText) ? "No iOS session is open."
                     : "Returning to Android. If it cannot be done in place, the phone restarts.";
         });
     }
@@ -444,7 +444,7 @@ final class RootedJob {
         start(ctx, Phase.LOG, "Reading the session logs…", true, (app, root) -> {
             RootedRoot.Result r = must(root, RootedLauncher.Verb.LOGS, new ArrayList<String>(), null, 120_000);
             State s = state.copy();
-            s.logs = RootedLogs.parse(r.reply.results, r.reply.rows);
+            s.logs = RootedLogs.list(r.reply.results, r.reply.rows);
             update(s);
             return s.logs.isEmpty() ? "The phone has no session logs yet." : null;
         });
@@ -452,9 +452,9 @@ final class RootedJob {
 
     /** One log's end, up to 256 KiB, whole lines. */
     static void openLog(Context ctx, final String id) {
-        start(ctx, Phase.LOG, "Reading " + RootedLogs.title(id) + "…", true, (app, root) -> {
+        start(ctx, Phase.LOG, "Reading " + RootedLogs.heading(id) + "…", true, (app, root) -> {
             RootedRoot.Result r = must(root, RootedLauncher.Verb.LOGFILE, Arrays.asList(id, "0", "262144"), null, 120_000);
-            RootedLogs.Chunk c = RootedLogs.chunk(r.reply.results, r.reply.rows);
+            RootedLogs.Piece c = RootedLogs.piece(r.reply.results, r.reply.rows);
             State s = state.copy();
             s.openLog = id;
             s.openLines = c == null ? new ArrayList<String>() : c.lines;

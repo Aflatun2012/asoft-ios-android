@@ -67,7 +67,7 @@ public class RootedActivity extends Activity {
         render(RootedJob.state());
         RootedJob.State s = RootedJob.state();
         // root was allowed here before: its manager remembers, so what is staged is read without a page of asking
-        if (RootedDevice.supported(RootedDevice.here()) && prefs.warningsRead() >= versionCode && prefs.grantedBefore()
+        if (RootedDevice.fits(RootedDevice.here()) && prefs.warningsRead() >= versionCode && prefs.grantedBefore()
                 && s.status == null && !s.busy() && s.message == null) {
             RootedJob.check(this);
         }
@@ -212,7 +212,7 @@ public class RootedActivity extends Activity {
         barText = null;
         box.removeAllViews();
         header();
-        String unsupported = RootedDevice.problem(RootedDevice.here());
+        String unsupported = RootedDevice.whyNot(RootedDevice.here());
         if (unsupported != null) {
             unsupportedPage(unsupported);
         } else if (s.openLog != null) {
@@ -230,7 +230,7 @@ public class RootedActivity extends Activity {
     /** What decides the page; the byte counts do not (they only move the bar). */
     private String pageKey(RootedJob.State s) {
         return s.phase + "|" + (s.status != null ? System.identityHashCode(s.status) : 0) + "|"
-                + (s.grant != null ? s.grant.state.name() : "-") + "|" + s.message + "|" + s.failed + "|" + s.openLog + "|"
+                + (s.grant != null ? s.grant.answer.name() : "-") + "|" + s.message + "|" + s.failed + "|" + s.openLog + "|"
                 + (s.logs == null ? -1 : System.identityHashCode(s.logs)) + "|" + warningsAgain + "|" + prefs.warningsRead()
                 + "|" + (s.openLines == null ? -1 : s.openLines.size());
     }
@@ -436,15 +436,15 @@ public class RootedActivity extends Activity {
         h.setPadding(dp(18), dp(26), dp(18), dp(10));
         LinearLayout g = group(0);
         if (st.lastReturn != null) {
-            row(g, RootedLogs.returnWords(st.lastReturn),
+            row(g, RootedLogs.returnLine(st.lastReturn),
                     st.lastReturn.equals("failsafe") && st.lastReturnDetail != null ? st.lastReturnDetail : "",
                     st.lastReturnAt > 0 ? when(st.lastReturnAt) : "", null);
         }
         String ending = "";
         if (s.logs != null) {
-            for (RootedLogs.Entry e : s.logs) {
+            for (RootedLogs.Log e : s.logs) {
                 if (e.id.equals("session") || ending.isEmpty() && e.id.startsWith("xnuhost-")) {
-                    ending = RootedLogs.ending(e.lines);
+                    ending = RootedLogs.howEnded(e.lastLines);
                     if (e.id.equals("session")) {
                         break;
                     }
@@ -455,8 +455,8 @@ public class RootedActivity extends Activity {
             row(g, ending, "", "", null);
         }
         if (s.logs != null) {
-            for (final RootedLogs.Entry e : s.logs) {
-                row(g, e.title(), "", bytes(e.size) + (e.mtimeSec > 0 ? "  ·  " + when(e.mtimeSec) : ""),
+            for (final RootedLogs.Log e : s.logs) {
+                row(g, e.heading(), "", bytes(e.length) + (e.changedSec > 0 ? "  ·  " + when(e.changedSec) : ""),
                         v -> RootedJob.openLog(this, e.id));
             }
         } else {
@@ -465,7 +465,7 @@ public class RootedActivity extends Activity {
     }
 
     private void logPage(RootedJob.State s) {
-        TextView t = text(RootedLogs.title(s.openLog), 20, Ui.TEXT);
+        TextView t = text(RootedLogs.heading(s.openLog), 20, Ui.TEXT);
         t.setTypeface(Ui.MEDIUM);
         t.setPadding(dp(4), dp(20), 0, 0);
         final List<String> lines = s.openLines == null ? new ArrayList<String>() : s.openLines;
@@ -473,7 +473,7 @@ public class RootedActivity extends Activity {
         LinearLayout a = new LinearLayout(this);
         a.setOrientation(LinearLayout.HORIZONTAL);
         a.setPadding(-dp(14), dp(8), 0, dp(4));
-        a.addView(Ui.link(this, "Share as a file", Ui.LINK, v -> CrashReport.shareFile(this, RootedLogs.title(s.openLog), all)));
+        a.addView(Ui.link(this, "Share as a file", Ui.LINK, v -> CrashReport.shareFile(this, RootedLogs.heading(s.openLog), all)));
         a.addView(Ui.link(this, "Close", Ui.LINK, v -> RootedJob.closeLog()));
         box.addView(a);
         if (s.busy()) {

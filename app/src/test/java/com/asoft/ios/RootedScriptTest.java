@@ -131,6 +131,21 @@ public class RootedScriptTest {
     }
 
     @Test
+    public void theManifestQueriesListTheRootManagersRootDetectLooksFor() throws IOException {
+        String manifest = new String(Files.readAllBytes(new File(assetsDir(), "../../AndroidManifest.xml").toPath()),
+                StandardCharsets.UTF_8);
+        int from = manifest.indexOf("<queries>");
+        int to = manifest.indexOf("</queries>");
+        assertTrue(from >= 0 && to > from);
+        java.util.regex.Matcher m = Pattern.compile("<package android:name=\"([^\"]+)\"").matcher(manifest.substring(from, to));
+        List<String> listed = new ArrayList<>();
+        while (m.find()) {
+            listed.add(m.group(1));
+        }
+        assertEquals(Arrays.asList(RootDetect.MANAGER_APPS), listed);
+    }
+
+    @Test
     public void thePhonesTheSessionScriptListsAreTheOnesTheAppOffers() throws IOException {
         String t = text("asoft_session.sh");
         int from = t.indexOf("# DEVICES-BEGIN");
@@ -150,9 +165,9 @@ public class RootedScriptTest {
         assertEquals(table, block);
         // and the app's gate says yes to exactly those
         for (String[] row : RootedDevice.PHONES) {
-            assertNull(RootedDevice.problem(new RootedDevice.Phone(row[0] + "B", row[1], row[2])));
-            assertNotNull(RootedDevice.problem(new RootedDevice.Phone(row[0] + "B", row[1], "SM0000")));
-            assertNotNull(RootedDevice.problem(new RootedDevice.Phone(row[0] + "B", "other", row[2])));
+            assertNull(RootedDevice.whyNot(new RootedDevice.Phone(row[0] + "B", row[1], row[2])));
+            assertNotNull(RootedDevice.whyNot(new RootedDevice.Phone(row[0] + "B", row[1], "SM0000")));
+            assertNotNull(RootedDevice.whyNot(new RootedDevice.Phone(row[0] + "B", "other", row[2])));
         }
         // the block is nowhere else in the scripts
         for (String n : new String[] {"asoft_root.sh", "asoft_return.sh", "asoft_dev.sh"}) {
@@ -206,7 +221,7 @@ public class RootedScriptTest {
         return "'" + s.replace("'", "'\\''") + "'";
     }
 
-    private RootedShell.End lastEnd;
+    private RootedShell.Outcome lastEnd;
 
     private static void run(String cmd) throws IOException {
         try {
@@ -339,7 +354,7 @@ public class RootedScriptTest {
         // nothing else but status may install, and without a stage the other verbs are refused
         RootedRoot.Result logs = verb(app, RootedLauncher.Verb.LOGS);
         assertFalse(logs.ok());
-        assertNotNull(logs.reply.refused);
+        assertNotNull(logs.reply.refusedText);
         assertFalse(Files.exists(stage()));
     }
 
@@ -398,7 +413,7 @@ public class RootedScriptTest {
         RootedRoot.Result wrong = app.run(RootedLauncher.Verb.PUT,
                 Arrays.asList("asoft_session.sh", Integer.toString(other.length), RootedRoot.sha256(good)), out -> out.write(other), 60_000);
         assertFalse(wrong.ok());
-        assertNotNull(wrong.reply.refused);
+        assertNotNull(wrong.reply.refusedText);
         assertFalse(Files.exists(stage().resolve("bin/asoft_session.sh")));
         // a CR in a script, and a script that does not start the way Android's sh needs
         byte[] cr = "#!/system/bin/sh\r\necho hi\r\n".getBytes(StandardCharsets.UTF_8);
@@ -423,8 +438,8 @@ public class RootedScriptTest {
         // every verb but setup and status refuses, and nothing the tampered script says is believed
         RootedRoot.Result swapped = put(app, "asoft_session.sh", script("asoft_session.sh"));
         assertFalse(swapped.ok());
-        assertNotNull(swapped.reply.refused);
-        assertNull(swapped.reply.ok);
+        assertNotNull(swapped.reply.refusedText);
+        assertNull(swapped.reply.okText);
         assertFalse(Files.exists(stage().resolve("bin/asoft_session.sh")));
         RootedRoot.Result logs = verb(app, RootedLauncher.Verb.LOGS);
         assertFalse(logs.ok());
@@ -492,28 +507,28 @@ public class RootedScriptTest {
         Files.write(stage().resolve("start.log"), start.getBytes(StandardCharsets.UTF_8));
         RootedRoot.Result r = verb(app, RootedLauncher.Verb.LOGS);
         assertTrue(String.valueOf(r.problem()), r.ok());
-        assertFalse(RootedLogs.sessionOpen(r.reply.results));
-        List<RootedLogs.Entry> logs = RootedLogs.parse(r.reply.results, r.reply.rows);
+        assertFalse(RootedLogs.saysOpen(r.reply.results));
+        List<RootedLogs.Log> logs = RootedLogs.list(r.reply.results, r.reply.rows);
         assertEquals(2, logs.size());
         assertEquals("session", logs.get(0).id);
         assertEquals("start", logs.get(1).id);
-        assertEquals(session.length(), logs.get(0).size);
-        assertEquals(3, logs.get(0).lines.size());
-        assertEquals("The start", logs.get(1).title());
-        assertEquals("iOS stopped: a return was asked (xnuhost exit 0)", RootedLogs.ending(logs.get(0).lines));
+        assertEquals(session.length(), logs.get(0).length);
+        assertEquals(3, logs.get(0).lastLines.size());
+        assertEquals("The start", logs.get(1).heading());
+        assertEquals("iOS ended: a return was asked (engine exit code 0)", RootedLogs.howEnded(logs.get(0).lastLines));
         RootedRoot.Result f = verb(app, RootedLauncher.Verb.LOGFILE, "start", "0", "100000");
         assertTrue(String.valueOf(f.problem()), f.ok());
-        RootedLogs.Chunk c = RootedLogs.chunk(f.reply.results, f.reply.rows);
+        RootedLogs.Piece c = RootedLogs.piece(f.reply.results, f.reply.rows);
         assertNotNull(c);
         assertEquals("start", c.id);
-        assertEquals(start.length(), c.size);
-        assertEquals(0, c.start);
-        assertEquals(start.length(), c.end);
+        assertEquals(start.length(), c.total);
+        assertEquals(0, c.offset);
+        assertEquals(start.length(), c.upTo);
         assertEquals(Arrays.asList(start.split("\n")), c.lines);
         // a log that is not there is a refusal, not a failure of the app
         RootedRoot.Result gone = verb(app, RootedLauncher.Verb.LOGFILE, "feeder", "0", "1000");
         assertFalse(gone.ok());
-        assertNotNull(gone.reply.refused);
+        assertNotNull(gone.reply.refusedText);
     }
 
     // -- the development helper (asoft_dev.sh), on the fake root
@@ -525,7 +540,7 @@ public class RootedScriptTest {
         Path f = root.resolve("dev-" + System.nanoTime() + ".sh");
         Files.write(f, (exports + text).getBytes(StandardCharsets.UTF_8));
         RootedReply reply = new RootedReply();
-        RootedShell.End end = new RootedShell("sh " + q(sh(f)), SH).run(null, reply::accept, () -> 60_000, 120_000);
+        RootedShell.Outcome end = new RootedShell("sh " + q(sh(f)), SH).run(null, reply::add, () -> 60_000, 120_000);
         lastEnd = end;
         return new RootedRoot.Result(reply, end);
     }
@@ -561,8 +576,8 @@ public class RootedScriptTest {
         standIn();
         RootedRoot.Result r = runDev(devExports(),
                 RootedDev.command(script("asoft_dev.sh"), "bootscreen", Arrays.asList(DEV_APK, "10")));
-        assertTrue(r.reply.refused + " " + r.reply.log, r.ok());
-        assertEquals("bootscreen", r.reply.ok);
+        assertTrue(r.reply.refusedText + " " + r.reply.otherLines, r.ok());
+        assertEquals("bootscreen", r.reply.okText);
         String t = sh(root);
         assertEquals(Arrays.asList("CLASSPATH=" + t + DEV_APK,
                 "ARGS /system/bin com.asoft.ios.RootedBootScreen " + t + DEV_APK + " " + t + "/data/adb/asoft-ios 10 alone",
@@ -583,28 +598,28 @@ public class RootedScriptTest {
             "/data/app/../../tmp/com.asoft.ios/base.apk", "/data/app/a b/com.asoft.ios/base.apk", "/data/app/x/com.asoft.ios/base.apk;reboot", ""}) {
             RootedRoot.Result no = runDev(ex, devWords(bad, "30") + body);
             assertFalse(bad, no.ok());
-            assertEquals(bad, Integer.valueOf(RootedReply.EXIT_USAGE), lastEnd.exitCode);
-            assertTrue(no.reply.refused, no.reply.refused.startsWith("usage:"));
+            assertEquals(bad, Integer.valueOf(RootedReply.CODE_USAGE), lastEnd.exit);
+            assertTrue(no.reply.refusedText, no.reply.refusedText.startsWith("usage:"));
         }
         // the seconds
         devApk();
         for (String bad : new String[] {"9", "61", "0", "abc", "090", ""}) {
             RootedRoot.Result no = runDev(ex, devWords(DEV_APK, bad) + body);
             assertFalse(bad, no.ok());
-            assertEquals(bad, Integer.valueOf(RootedReply.EXIT_USAGE), lastEnd.exitCode);
-            assertTrue(no.reply.refused, no.reply.refused.startsWith("usage:"));
+            assertEquals(bad, Integer.valueOf(RootedReply.CODE_USAGE), lastEnd.exit);
+            assertTrue(no.reply.refusedText, no.reply.refusedText.startsWith("usage:"));
         }
         // a word that is not the verb, and one argument too many
-        assertEquals(Integer.valueOf(RootedReply.EXIT_USAGE),
-                runDev(ex, "set -- 'reboot' '" + DEV_APK + "' '30'\n" + body).end.exitCode);
-        assertEquals(Integer.valueOf(RootedReply.EXIT_USAGE),
-                runDev(ex, devWords(DEV_APK, "30").replace("'30'", "'30' '30'") + body).end.exitCode);
+        assertEquals(Integer.valueOf(RootedReply.CODE_USAGE),
+                runDev(ex, "set -- 'reboot' '" + DEV_APK + "' '30'\n" + body).end.exit);
+        assertEquals(Integer.valueOf(RootedReply.CODE_USAGE),
+                runDev(ex, devWords(DEV_APK, "30").replace("'30'", "'30' '30'") + body).end.exit);
         // the right shape, no such file
         Files.delete(root.resolve(DEV_APK.substring(1)));
         RootedRoot.Result gone = runDev(ex, devWords(DEV_APK, "30") + body);
         assertFalse(gone.ok());
-        assertEquals(Integer.valueOf(RootedReply.EXIT_REFUSED), lastEnd.exitCode);
-        assertTrue(gone.reply.refused, gone.reply.refused.contains("regular file"));
+        assertEquals(Integer.valueOf(RootedReply.CODE_REFUSED), lastEnd.exit);
+        assertTrue(gone.reply.refusedText, gone.reply.refusedText.contains("regular file"));
         // a link is not a regular file
         devApk();
         Path real = root.resolve("real.apk");
@@ -613,7 +628,7 @@ public class RootedScriptTest {
                 && Files.isSymbolicLink(root.resolve(DEV_APK.substring(1)))) {
             RootedRoot.Result link = runDev(ex, devWords(DEV_APK, "30") + body);
             assertFalse(link.ok());
-            assertTrue(link.reply.refused, link.reply.refused.contains("regular file"));
+            assertTrue(link.reply.refusedText, link.reply.refusedText.contains("regular file"));
             Files.delete(root.resolve(DEV_APK.substring(1)));
         }
         Files.deleteIfExists(root.resolve(DEV_APK.substring(1)));
@@ -628,8 +643,8 @@ public class RootedScriptTest {
             Files.write(ctl.resolve("state"), (open + "\n").getBytes(StandardCharsets.UTF_8));
             RootedRoot.Result busy = runDev(ex, devWords(DEV_APK, "30") + body);
             assertFalse(open, busy.ok());
-            assertEquals(Integer.valueOf(RootedReply.EXIT_REFUSED), lastEnd.exitCode);
-            assertTrue(busy.reply.refused, busy.reply.refused.contains("session is open"));
+            assertEquals(Integer.valueOf(RootedReply.CODE_REFUSED), lastEnd.exit);
+            assertTrue(busy.reply.refusedText, busy.reply.refusedText.contains("session is open"));
             assertTrue("nothing was started", busy.reply.rows.isEmpty());
         }
         // a finished session, or one of another boot, does not
@@ -647,8 +662,8 @@ public class RootedScriptTest {
         devApk();
         RootedRoot.Result r = runDev(devExports(), RootedDev.command(script("asoft_dev.sh"), "bootscreen", Arrays.asList(DEV_APK, "10")));
         assertFalse(r.ok());
-        assertEquals(Integer.valueOf(RootedReply.EXIT_REFUSED), lastEnd.exitCode);
-        assertTrue(r.reply.refused, r.reply.refused.contains("app_process"));
+        assertEquals(Integer.valueOf(RootedReply.CODE_REFUSED), lastEnd.exit);
+        assertTrue(r.reply.refusedText, r.reply.refusedText.contains("app_process"));
     }
 
     @Test
@@ -672,42 +687,42 @@ public class RootedScriptTest {
     public void theShellFeedsStdinAndReadsLinesAndTheExitCode() {
         assumeTrue(root != null);
         List<String> lines = new ArrayList<>();
-        RootedShell.End end = new RootedShell("cat; echo '@@OK done'", SH).run(out -> out.write("@@RESULT fed 1\nplain\n".getBytes(StandardCharsets.UTF_8)),
+        RootedShell.Outcome end = new RootedShell("cat; echo '@@OK done'", SH).run(out -> out.write("@@RESULT fed 1\nplain\n".getBytes(StandardCharsets.UTF_8)),
                 lines::add, () -> 20_000, 60_000);
-        assertEquals(Integer.valueOf(0), end.exitCode);
+        assertEquals(Integer.valueOf(0), end.exit);
         assertEquals(Arrays.asList("@@RESULT fed 1", "plain", "@@OK done"), lines);
-        assertEquals(21, end.written);
-        assertNull(end.error);
-        assertFalse(end.killed);
+        assertEquals(21, end.sent);
+        assertNull(end.fault);
+        assertFalse(end.cutOff);
     }
 
     @Test
     public void aFeedThatFailsEndsTheShellSoRootNeverTakesAShortFileForAWholeOne() {
         assumeTrue(root != null);
-        RootedShell.End end = new RootedShell("exec sleep 30", SH).run(out -> {
+        RootedShell.Outcome end = new RootedShell("exec sleep 30", SH).run(out -> {
             out.write("partial".getBytes(StandardCharsets.UTF_8));
             throw new IOException("the asset ended");
         }, line -> {}, () -> 20_000, 60_000);
-        assertNull(end.exitCode);
-        assertTrue(end.killed);
-        assertNotNull(end.error);
-        assertTrue(end.error, end.error.contains("the asset ended"));
+        assertNull(end.exit);
+        assertTrue(end.cutOff);
+        assertNotNull(end.fault);
+        assertTrue(end.fault, end.fault.contains("the asset ended"));
     }
 
     @Test
     public void aShellThatSaysNothingForTooLongIsEnded() {
         assumeTrue(root != null);
-        RootedShell.End end = new RootedShell("exec sleep 3", SH).run(null, l -> {}, () -> 600, 60_000);
-        assertTrue(end.killed);
-        assertNull(end.exitCode);
+        RootedShell.Outcome end = new RootedShell("exec sleep 3", SH).run(null, l -> {}, () -> 600, 60_000);
+        assertTrue(end.cutOff);
+        assertNull(end.exit);
     }
 
     @Test
     public void aCancelledShellNeverStarts() {
         RootedShell s = new RootedShell("echo '@@OK never'", SH);
-        s.cancel();
-        RootedShell.End end = s.run(null, l -> org.junit.Assert.fail("it ran"), () -> 1000, 1000);
-        assertTrue(end.cancelled);
-        assertNull(end.exitCode);
+        s.stop();
+        RootedShell.Outcome end = s.run(null, l -> org.junit.Assert.fail("it ran"), () -> 1000, 1000);
+        assertTrue(end.stopped);
+        assertNull(end.exit);
     }
 }

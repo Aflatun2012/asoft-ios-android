@@ -2,7 +2,9 @@
 
 Facts for the credit and the licence notices of the rooted mode (iOS 27 on the phone's own kernel). They are not the
 public wording; that is the project owner's. Written 2026-11-16 from the two upstream clones on this PC, read only;
-sections 1 and 2 rewritten on 2026-11-23, when the shell side was written anew and OneOS's three scripts were removed.
+sections 1 and 2 rewritten on 2026-11-23, when the shell side was written anew and OneOS's three scripts were removed,
+and section 1's Java part the same day, when the seven Java classes that were rewrites of OneOS's Kotlin were written
+anew.
 
 ## 1. OneOS
 
@@ -67,31 +69,70 @@ busybox ash on the PC) and are new code as well.
 
 ### Java files
 
-No Kotlin file is in the repository. Written from the specification, by an author who saw neither OneOS's Kotlin nor
-the earlier Java (2026-11-23):
+No Kotlin file is in the repository, and since 2026-11-23 no Java file here is a rewrite of an upstream file. Written
+from a description, by authors who saw neither OneOS's Kotlin nor the earlier Java:
 
-| Here (`app/src/main/java/com/asoft/ios/`) | What it is |
-| --- | --- |
-| `RootedLauncher.java` | the verbs, their argument rules, the filling of the launcher text |
-| `RootedStatus.java` | the reading of `status`'s rows |
-| `RootedSet.java` | the set's `runtime.json` and `manifest.json` (replaces `RootedRuntime.java`, removed) |
-
-Not a rewrite of an upstream file, but not clean-room work either (their authors had read OneOS's app code and the
-files of the next table): `RootedCheck.java`, `RootedJob.java`, `RootedRoot.java`, `RootedActivity.java`,
-`RootedDev.java`, `RootedAsk.java`, `RootedBusy.java`, `RootedPrefs.java`, `HomeLine.java`. The order of the root calls
-they make is the specification's (`setup`, `status`, `put`, `start`), not OneOS's.
-
-Still Java rewrites of what an upstream Kotlin file does; treat them as derivative works (Apache-2.0):
-
-| Here (`app/src/main/java/com/asoft/ios/`) | Upstream path (under `app-android/`) | Blob |
+| Here (`app/src/main/java/com/asoft/ios/`) | What it is | Written from |
 | --- | --- | --- |
-| `RootedShell.java` (`su -c` with a fed stdin, watchdog) | `core/root/src/main/kotlin/.../core/root/RootShell.kt` | 84982a8fb1 |
-| `RootedReply.java` (`@@STEP/@@INFO/@@RESULT/@@OK/@@REFUSED/@@FAILED`) | `core/root/src/main/kotlin/.../core/root/RootScript.kt` (`RootReply`) | 197bf25302 |
-| `RootedGrant.java` (`su -c id`) | `core/root/src/main/kotlin/.../core/root/SuProbe.kt`, `core/model/src/main/kotlin/.../core/model/Root.kt` (`RootRules.parseIdOutput`) | 7cadc700e5, ec26258081 |
-| `RootDetect.java` (`su` files and root-manager apps, nothing run as root; the manager package list) | `core/root/src/main/kotlin/.../core/root/RootProbe.kt`, `Root.kt` (`RootRules.MANAGER_PACKAGES`) | 6c2f20e453, ec26258081 |
-| `RootedDevice.java` (which phones) | the same three ids as the gate in OneOS's `oneios_switch.sh` and `OneiosSystem.PROFILE_IDS` in `Oneios.kt` | |
-| `RootedLogs.java` (`ending`), `RootedBootStage.java` | the stage markers and the `why_ended` rule of OneOS's `oneios_switch.sh` (`log_scan`), as Java | 650ea1bbff |
-| `RootedBootScreen.java` (the boot screen, below) | `switcher/patches/OneOSBootStatus.java`, read for the technique only; and OneiOS's `runtime/display/java/OneiOSDisplay.java` (blob 819c66a083, MIT per its SPDX header) | 3afeaf8d12 |
+| `RootedLauncher.java` | the verbs, their argument rules, the filling of the launcher text | `docs/rooted-session-spec.md` |
+| `RootedStatus.java` | the reading of `status`'s rows | the same |
+| `RootedSet.java` | the set's `runtime.json` and `manifest.json` (replaces `RootedRuntime.java`, removed) | the same |
+| `RootedShell.java` | one command as root: `su -c` with a fed standard input, read line by line, two limits | `docs/rooted-java-spec.md` section 1 |
+| `RootedGrant.java` | `su -c id`, once | section 2 |
+| `RootDetect.java` | `su` files and root-manager apps, nothing run as root | section 3 |
+| `RootedDevice.java` | which phones the mode is offered on | section 4 |
+| `RootedReply.java` | what one verb answered | section 5 |
+| `RootedBootStage.java` | how far iOS's boot has got, read from the engine's log | section 6 |
+| `RootedLogs.java` | the answers of `logs` and `logfile`, and the words for them | section 7 |
+
+Until 2026-11-23 the last seven were Java rewrites of what an upstream Kotlin file does (`RootShell.kt`,
+`RootScript.kt`, `SuProbe.kt`, `RootProbe.kt`, `Root.kt`, `Oneios.kt`, and the stage markers of OneOS's
+`oneios_switch.sh`; the table with paths and blobs is in this file's history). How they were written anew, so that
+the statement above can be judged:
+
+1. A description was written first, `docs/rooted-java-spec.md`. Its writer had read the earlier Java and OneOS's
+   Kotlin. It says what each class has to do, and it fixes this project's own names for every type, field and method
+   the app calls and this project's own wording for every text on the screen; it holds no code of either.
+2. The seven classes and their tests were written from that description and the specification alone, by two authors
+   who were shown neither the earlier Java nor the Kotlin. The reviews (two passes for `RootedShell`) were made under
+   the same rule, and their findings went back as rule numbers. The description was amended after the reviews and
+   after the first build inside the app (Android's class library has no `ProcessHandle`); the file in `docs/` is the
+   amended one. The callers were then changed to the new names by someone who did not write the classes.
+3. What is the same as in OneOS because it is a fact or an interface, not text:
+   - the eight root-manager package names and the five folders an `su` file is looked for in, in the same order as
+     `RootRules.MANAGER_PACKAGES` in `Root.kt` and `EXTRA_DIRS` in `RootProbe.kt` (the selection is OneOS's);
+   - the two phones (model prefix, device, SoC, name);
+   - the lines of the engine's and the display helper's logs that the boot stages are read from (OneiOS's own
+     lines), `uid=` and `context=` of `id`;
+   - the answer format and the row words of the root scripts (above).
+4. Measured against the nine Kotlin files the earlier classes were rewrites of (`core/root/.../RootShell.kt`,
+   `RootScript.kt`, `SuProbe.kt`, `RootProbe.kt`, `OneiosRoot.kt`, `SessionLogs.kt`, `core/model/.../Root.kt`,
+   `Oneios.kt`, `OneiosLogs.kt`, at `51d86bf`):
+   - trimmed lines of 30 or more characters in both: 0 of 495 (the earlier seven classes: 2);
+   - string literals of 6 or more characters in both: 38 of 112, all of the kinds of point 3;
+   - text literals (14 or more characters, with a space) also found anywhere in OneOS's tree: 12, the log
+     lines of point 3 and the two phone names (the earlier seven: 33, among them the stage captions, the log
+     headings and the ending sentences, which now have this project's own wording);
+   - identifiers in both, the common words of the two languages left out: 87, ordinary words (`line`, `stage`,
+     `steps`, `results`, `uid`, `phone`, `source`, `outcome`); the earlier seven had 105, among them the names of
+     the types and methods.
+5. The same measure against the earlier seven Java classes (commit `cceb463`): 40 of 495 lines of 30 or more
+   characters are in both. They are import lines, the two fact tables of point 3, lines the fixed names force
+   (`Phone(String model, String device, String soc) {`, `static synchronized Phone here() {`), short Java idioms
+   (`Thread.currentThread().interrupt();`), and screen texts that the description kept on purpose because they were
+   this project's own wording in the earlier classes (`Back in Android, in place.`, `This phone has no su that this
+   app can run.`); none of those texts is in OneOS's tree (that is what the count of 12 above says).
+
+Not a rewrite of an upstream file, but not clean-room work either (their authors had read OneOS's app code):
+`RootedCheck.java`, `RootedJob.java`, `RootedRoot.java`, `RootedActivity.java`, `RootedDev.java`, `RootedAsk.java`,
+`RootedBusy.java`, `RootedPrefs.java`, `HomeLine.java`. The order of the root calls they make is the specification's
+(`setup`, `status`, `put`, `start`), not OneOS's.
+
+Read for the technique only:
+
+| Here (`app/src/main/java/com/asoft/ios/`) | Upstream path | Blob |
+| --- | --- | --- |
+| `RootedBootScreen.java` (the boot screen, below) | `switcher/patches/OneOSBootStatus.java`; and OneiOS's `runtime/display/java/OneiOSDisplay.java` (blob 819c66a083, MIT per its SPDX header) | 3afeaf8d12 |
 
 `RootedBootScreen` is this app's own boot screen (the ASoftware logo on black, how far iOS's boot has got, the way back), run as
 root by the session script with `app_process` and the app's APK as its class path. Its technique is the one both references
@@ -107,9 +148,9 @@ on 2026-11-16 from https://asoftware.com.tr/assets/v3/img/logo.webp at the owner
 Not taken from OneOS: its UI (screens, layouts, strings, colours, icons), its onboarding, its boot screen files and icon, the Android
 guest systems and everything that stages or switches them, the hardware checks screen, the logs screen's code, the
 download of the runtime from GitHub releases, the image import (`.tar.zst` reading), its tests, and since 2026-11-23 its
-session scripts.
+session scripts and the Kotlin classes of its root layer (which seven Java classes here used to be rewrites of).
 
-### OneOS's NOTICE (verbatim, for the notice a distribution of the derived Java files has to carry)
+### OneOS's NOTICE (verbatim; kept here for the day a notice has to be carried)
 
 ```
 OneOS
@@ -137,11 +178,11 @@ Galaxy and One UI are trademarks of Samsung Electronics; Android and Pixel of
 Google LLC; ColorOS of OPPO. OneOS is not affiliated with any of them.
 ```
 
-Apache-2.0 section 4 for the derived Java files: the licence text is in `licenses/` and the attribution notice above
-is in this file. Only `RootedShell.java` says in its class comment what it was adapted from; the other derived classes
-of the table do not carry such a notice yet (either they get one, or they are written anew from a description as the
-shell files were: not done). For the APK (binary form) the notice has to be shipped with it or shown by the app
-(4(d)); neither is done yet.
+Apache-2.0 section 4: until 2026-11-23 seven Java classes here were derivative works of OneOS's Kotlin and needed
+this notice. They are written anew (above), and no file here is OneOS's text or a rewrite of one. What is left of
+OneOS on the Java side is what point 3 lists and what its readers' knowledge left in the callers. Whether that still
+asks for the notice is the project owner's judgement; the licence text stays in `licenses/` and the notice above
+stays in this file either way. No class comment says "adapted from OneOS" any more, because none is.
 
 ## 2. OneLineage: closed by the rewrite (2026-11-23)
 

@@ -4,74 +4,129 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * What one verb of the root script printed, line by line (the script's own wire format, docs in its header):
- * `@@STEP`, `@@INFO`, `@@RESULT <row>`, the closing `@@OK <what>`, or `@@REFUSED <why>` / `@@FAILED <why>`, and
- * `| <text>` for the lines a log verb passes on. Anything else is kept as plain output. Pure (RootedReplyTest).
+ * What one verb of the root script answered (R-4.2): the lines of one answer, taken as they arrive and held apart by
+ * kind (steps, result rows, data rows, the closing line, everything else), and the words for "did it work" and "what
+ * went wrong". It is pure (no files, no Android, no processes). Covered by {@code RootedReplyTest}.
  */
 final class RootedReply {
-    /** The script's exit codes. */
-    static final int EXIT_OK = 0, EXIT_REFUSED = 2, EXIT_USAGE = 3, EXIT_FAILED = 4;
+    static final int CODE_DONE = 0;
+    static final int CODE_REFUSED = 2;
+    static final int CODE_USAGE = 3;
+    static final int CODE_FAILED = 4;
 
-    private static final int MAX_LOG = 200, MAX_ROWS = 4000;
+    private static final int TEXT_MAX = 500;
+    private static final int ROWS_MAX = 4000;
+    private static final int OTHER_MAX = 200;
+    private static final int LIST_MAX = 1000;
 
-    final List<String> steps = new ArrayList<>(), infos = new ArrayList<>(), results = new ArrayList<>(),
-            log = new ArrayList<>(), rows = new ArrayList<>();
-    String ok, refused, failed;
+    /** The last other line that came, also when it was not kept (cut at 500); null while none came. */
+    private String lastOther;
 
-    /** Takes one line; returns the step text when it was `@@STEP`, else null. */
-    String accept(String line) {
-        String l = line;
-        while (l.endsWith("\r") || l.endsWith("\n")) {
-            l = l.substring(0, l.length() - 1);
-        }
-        if (l.startsWith("@@STEP ")) {
-            String s = rest(l, "@@STEP");
-            steps.add(s);
-            return s;
-        } else if (l.startsWith("@@INFO ")) {
-            infos.add(rest(l, "@@INFO"));
-        } else if (l.startsWith("@@RESULT ")) {
-            results.add(rest(l, "@@RESULT"));
-        } else if (l.equals("@@OK") || l.startsWith("@@OK ")) {
-            ok = rest(l, "@@OK");
-        } else if (l.equals("@@REFUSED") || l.startsWith("@@REFUSED ")) {
-            refused = rest(l, "@@REFUSED");
-        } else if (l.equals("@@FAILED") || l.startsWith("@@FAILED ")) {
-            failed = rest(l, "@@FAILED");
-        } else if (l.startsWith("| ") || l.equals("|")) {
-            if (rows.size() < MAX_ROWS) {
-                rows.add(l.length() > 2 ? l.substring(2) : "");
-            }
-        } else if (log.size() < MAX_LOG) {
-            log.add(l.length() > 500 ? l.substring(0, 500) : l);
-        }
-        return null;
-    }
+    /** The texts of the {@code @@STEP} lines, in order. */
+    final List<String> steps = new ArrayList<>();
+    /** The rows of the {@code @@RESULT} lines, in order. */
+    final List<String> results = new ArrayList<>();
+    /** The texts of the {@code | } data rows, in order (at most 4000). */
+    final List<String> rows = new ArrayList<>();
+    /** Every line that is none of the kinds of R-4.2 (at most 200, each cut at 500 characters). */
+    final List<String> otherLines = new ArrayList<>();
+    /** The text after the closing tag of that kind; null while none came. */
+    String okText;
+    String refusedText;
+    String failedText;
 
-    private static String rest(String l, String tag) {
-        String r = l.substring(tag.length()).trim();
-        return r.length() > 500 ? r.substring(0, 500) : r;
-    }
-
-    /** Did the verb say OK and end with exit 0. */
-    boolean succeeded(Integer exitCode) {
-        return exitCode != null && exitCode == EXIT_OK && ok != null;
-    }
-
-    /** One line for the screen: why it did not work, or null when it did. */
-    String problem(Integer exitCode) {
-        if (succeeded(exitCode)) {
+    /** Takes one line. Returns the step's text for a {@code @@STEP} line, otherwise null. */
+    String add(String line) {
+        if (line == null) {
             return null;
         }
-        if (refused != null) {
-            return refused;
+        String s = stripLineEnd(line);
+        if (s.equals("|")) {
+            addRow("");
+            return null;
         }
-        if (failed != null) {
-            return "failed: " + failed;
+        if (s.startsWith("| ")) {
+            addRow(s.substring(2));
+            return null;
         }
-        if (exitCode == null) {
-            return "stopped before it finished";
+        int space = s.indexOf(' ');
+        String tag = space < 0 ? s : s.substring(0, space);
+        String text = space < 0 ? "" : cut(s.substring(space + 1).trim());
+        switch (tag) {
+            case "@@STEP":
+                if (steps.size() < LIST_MAX) {
+                    steps.add(text);
+                }
+                return text;
+            case "@@RESULT":
+                if (results.size() < LIST_MAX) {
+                    results.add(text);
+                }
+                return null;
+            case "@@OK":
+                okText = text;
+                return null;
+            case "@@REFUSED":
+                refusedText = text;
+                return null;
+            case "@@FAILED":
+                failedText = text;
+                return null;
+            default:
+                lastOther = cut(s);
+                if (otherLines.size() < OTHER_MAX) {
+                    otherLines.add(lastOther);
+                }
+                return null;
         }
-        return "exit " + exitCode + (log.isEmpty() ? "" : ": " + log.get(log.size() - 1));
+    }
+
+    /** True when the exit code is {@link #CODE_DONE} and an {@code @@OK} line came. */
+    boolean worked(Integer exit) {
+        return exit != null && exit == CODE_DONE && okText != null;
+    }
+
+    /** Null when it worked; otherwise one line saying why not. */
+    String trouble(Integer exit) {
+        if (worked(exit)) {
+            return null;
+        }
+        if (refusedText != null) {
+            return refusedText.isEmpty() ? "it was refused" : refusedText;
+        }
+        if (failedText != null) {
+            return failedText.isEmpty() ? "it failed" : "failed: " + failedText;
+        }
+        if (exit == null) {
+            return "it was stopped before it had answered";
+        }
+        String out = "exit " + exit;
+        if (lastOther != null) {
+            out += ": " + lastOther;
+        }
+        return out;
+    }
+
+    private void addRow(String text) {
+        if (rows.size() < ROWS_MAX) {
+            rows.add(text);
+        }
+    }
+
+    private static String stripLineEnd(String line) {
+        int end = line.length();
+        while (end > 0 && (line.charAt(end - 1) == '\n' || line.charAt(end - 1) == '\r')) {
+            end--;
+        }
+        return line.substring(0, end);
+    }
+
+    private static String cut(String s) {
+        if (s.length() <= TEXT_MAX) {
+            return s;
+        }
+        // Never leave the first half of a surrogate pair at the end.
+        int end = Character.isHighSurrogate(s.charAt(TEXT_MAX - 1)) ? TEXT_MAX - 1 : TEXT_MAX;
+        return s.substring(0, end);
     }
 }

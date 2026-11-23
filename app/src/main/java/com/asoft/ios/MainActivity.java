@@ -529,7 +529,7 @@ public class MainActivity extends Activity {
             registerReceiver(powerChanged, f);
         }
         shown = "";
-        rootFound = RootDetect.detect(this).found() || new RootedPrefs(this).grantedBefore();
+        rootFound = RootDetect.look(this).any() || new RootedPrefs(this).grantedBefore();
         follow.run();
         askRootedOnce();
         showUpdate();
@@ -1728,7 +1728,7 @@ public class MainActivity extends Activity {
             return;
         }
         RootedPrefs p = new RootedPrefs(this);
-        int s = RootedDevice.supported(RootedDevice.here()) ? p.homeState() : HomeLine.UNSUPPORTED;
+        int s = RootedDevice.fits(RootedDevice.here()) ? p.homeState() : HomeLine.UNSUPPORTED;
         rootedStatus.setText(HomeLine.state(s));
         String d = s == HomeLine.UNSUPPORTED || s == HomeLine.UNKNOWN ? "" : p.homeDetail();
         rootedDetail.setText(d.isEmpty() ? HomeLine.detail(s, null) : d);
@@ -1746,7 +1746,7 @@ public class MainActivity extends Activity {
             return;
         }
         RootedPrefs p = new RootedPrefs(this);
-        if (!RootedAsk.due(rootFound, RootedDevice.supported(RootedDevice.here()), p)) {
+        if (!RootedAsk.due(rootFound, RootedDevice.fits(RootedDevice.here()), p)) {
             return;
         }
         rootedAsked = true;

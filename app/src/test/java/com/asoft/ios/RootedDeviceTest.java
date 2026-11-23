@@ -6,63 +6,96 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Arrays;
 import org.junit.Test;
 
 public class RootedDeviceTest {
-    private static RootedDevice.Phone phone(String model, String device, String soc) {
-        return new RootedDevice.Phone(model, device, soc);
+    private static final String NOT_SUPPORTED_PREFIX =
+            "Not supported on this phone yet: it is made for the Galaxy S24 Ultra and the Galaxy S25 Ultra, and this is ";
+
+    private static RootedDevice.Phone phone(String m, String d, String s) {
+        return new RootedDevice.Phone(m, d, s);
     }
 
     @Test
-    public void theGalaxyS25UltraIsOffered() {
-        assertNull(RootedDevice.problem(phone("SM-S938B", "pa3q", "SM8750")));
-        assertTrue(RootedDevice.supported(phone("SM-S938B", "pa3q", "SM8750")));
+    public void tableAsGiven() {
+        assertEquals(2, RootedDevice.PHONES.length);
+        assertEquals(Arrays.asList("SM-S928", "e3q", "SM8650", "Galaxy S24 Ultra"), Arrays.asList(RootedDevice.PHONES[0]));
+        assertEquals(Arrays.asList("SM-S938", "pa3q", "SM8750", "Galaxy S25 Ultra"), Arrays.asList(RootedDevice.PHONES[1]));
     }
 
     @Test
-    public void otherVariantsOfTheS25UltraAreOfferedToo() {
-        // the script checks the model by its prefix, as the app does
-        for (String m : new String[] {"SM-S938U", "SM-S938N", "SM-S938U1", "SM-S938W"}) {
-            assertTrue(m, RootedDevice.supported(phone(m, "pa3q", "SM8750")));
-        }
+    public void bothRowsFit() {
+        assertTrue(RootedDevice.fits(phone("SM-S928", "e3q", "SM8650")));
+        assertTrue(RootedDevice.fits(phone("SM-S938", "pa3q", "SM8750")));
+        assertNull(RootedDevice.whyNot(phone("SM-S938", "pa3q", "SM8750")));
     }
 
     @Test
-    public void theGalaxyS24UltraIsOffered() {
-        assertTrue(RootedDevice.supported(phone("SM-S928B", "e3q", "SM8650")));
+    public void longerModelWithThePrefixFits() {
+        assertTrue(RootedDevice.fits(phone("SM-S938B", "pa3q", "SM8750")));
+        assertTrue(RootedDevice.fits(phone("SM-S928U1", "e3q", "SM8650")));
+        assertTrue(RootedDevice.fits(phone("  SM-S938B ", " pa3q ", " SM8750 ")));
     }
 
     @Test
-    public void aModelWithTheWrongDeviceOrChipIsNotOffered() {
-        String s25 = RootedDevice.problem(phone("SM-S938B", "e3q", "SM8750"));
-        assertNotNull(s25);
-        assertTrue(s25, s25.contains("Galaxy S25 Ultra"));
-        assertNotNull(RootedDevice.problem(phone("SM-S938B", "pa3q", "SM8650")));
-        assertNotNull(RootedDevice.problem(phone("SM-S938B", "pa3q", "")));
-        String s24 = RootedDevice.problem(phone("SM-S928B", "pa3q", "SM8650"));
-        assertNotNull(s24);
-        assertTrue(s24, s24.contains("Galaxy S24 Ultra"));
+    public void rightPrefixWrongDeviceOrSoc() {
+        assertEquals("iOS 27 runs on the Galaxy S25 Ultra (pa3q, SM8750); this SM-S938 is pa3qxx, SM8750.",
+                RootedDevice.whyNot(phone("SM-S938B", "pa3qxx", "SM8750")));
+        assertEquals("iOS 27 runs on the Galaxy S24 Ultra (e3q, SM8650); this SM-S928 is e3q, SM8550.",
+                RootedDevice.whyNot(phone("SM-S928B", "e3q", "SM8550")));
+        assertFalse(RootedDevice.fits(phone("SM-S928B", "pa3q", "SM8750")));
+        assertEquals("iOS 27 runs on the Galaxy S24 Ultra (e3q, SM8650); this SM-S928 is ?, ?.",
+                RootedDevice.whyNot(phone("SM-S928B", "", null)));
     }
 
     @Test
-    public void otherPhonesAreNotSupportedYet() {
-        for (RootedDevice.Phone p : new RootedDevice.Phone[] {
-            phone("SM-S931B", "pa1q", "SM8750"),     // Galaxy S25
-            phone("SM-S918B", "dm3q", "SM8550"),     // Galaxy S23 Ultra
-            phone("Pixel 9 Pro", "caiman", "Tensor G4"),
-            phone("", "", ""),
-            phone(null, null, null),
-        }) {
-            String why = RootedDevice.problem(p);
-            assertNotNull(p.label(), why);
-            assertTrue(why, why.startsWith("Not supported on this phone yet"));
-            assertFalse(RootedDevice.supported(p));
-        }
+    public void anotherPhone() {
+        assertEquals(NOT_SUPPORTED_PREFIX + "SM-S918B (dm3q, SM8550).",
+                RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8550")));
+        assertFalse(RootedDevice.fits(phone("Pixel 8", "shiba", "Tensor G3")));
+        // The prefix must be at the start, and the case matters.
+        assertFalse(RootedDevice.fits(phone("xSM-S928", "e3q", "SM8650")));
+        assertFalse(RootedDevice.fits(phone("sm-s928", "e3q", "SM8650")));
     }
 
     @Test
-    public void theWordsNameThePhone() {
-        assertEquals("SM-S931B (pa1q, SM8750)", phone("SM-S931B", "pa1q", "SM8750").label());
-        assertEquals("unknown model (?, ?)", phone(null, null, null).label());
+    public void emptyAndNullFields() {
+        assertEquals(NOT_SUPPORTED_PREFIX + "unknown model (?, ?).", RootedDevice.whyNot(phone("", "", "")));
+        assertEquals(NOT_SUPPORTED_PREFIX + "unknown model (?, ?).", RootedDevice.whyNot(phone(null, null, null)));
+        assertFalse(RootedDevice.fits(phone("SM-S928", null, null)));
+    }
+
+    @Test
+    public void describe() {
+        assertEquals("SM-S938B (pa3q, SM8750)", phone("SM-S938B", "pa3q", "SM8750").describe());
+        assertEquals("unknown model (?, ?)", phone(null, "", " ").describe());
+        assertEquals("X (?, SM1)", phone(" X ", null, "SM1").describe());
+        assertEquals("SM-S928 (e3q, ?)", phone("SM-S928", "e3q", null).describe());
+    }
+
+    @Test
+    public void fieldsAreTrimmed() {
+        RootedDevice.Phone p = phone(" a ", " b ", " c ");
+        assertEquals("a", p.model);
+        assertEquals("b", p.device);
+        assertEquals("c", p.soc);
+    }
+
+    @Test
+    public void hereIsReadOnce() {
+        RootedDevice.Phone first = RootedDevice.here();
+        assertNotNull(first);
+        // Kept when its reading was sure; on a PC getprop does not exist, so the reading is repeated: same values.
+        RootedDevice.Phone second = RootedDevice.here();
+        assertEquals(first.model, second.model);
+        assertEquals(first.device, second.device);
+        assertEquals(first.soc, second.soc);
+    }
+
+    @Test
+    public void aNullPhoneIsThreeEmptyFields() {
+        assertEquals(RootedDevice.whyNot(phone("", "", "")), RootedDevice.whyNot(null));
+        assertFalse(RootedDevice.fits(null));
     }
 }

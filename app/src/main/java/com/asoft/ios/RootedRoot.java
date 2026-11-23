@@ -23,15 +23,15 @@ import java.util.Set;
 final class RootedRoot {
     static final class Result {
         final RootedReply reply;
-        final RootedShell.End end;
+        final RootedShell.Outcome end;
 
-        Result(RootedReply reply, RootedShell.End end) {
+        Result(RootedReply reply, RootedShell.Outcome end) {
             this.reply = reply;
             this.end = end;
         }
 
         boolean ok() {
-            return end.error == null && reply.succeeded(end.exitCode);
+            return end.fault == null && reply.worked(end.exit);
         }
 
         /** One line why the verb did not work; null when it did. */
@@ -39,22 +39,23 @@ final class RootedRoot {
             if (ok()) {
                 return null;
             }
-            if (end.error != null) {
-                return end.error;
+            if (end.fault != null) {
+                return end.fault;
             }
-            if (end.cancelled) {
+            if (end.stopped) {
                 return "stopped";
             }
-            if (end.killed && reply.refused == null) {
+            if (end.cutOff && reply.refusedText == null) {
                 return "root did not answer in time";
             }
-            String p = reply.problem(end.exitCode);
+            String p = reply.trouble(end.exit);
             if (p == null) {
                 return "no answer from root";
             }
             // su itself (not our script) said something: show it
-            if (reply.ok == null && reply.refused == null && reply.failed == null && !end.stderr.trim().isEmpty()) {
-                return p + " (" + end.stderr.trim().split("\n")[0] + ")";
+            if (reply.okText == null && reply.refusedText == null && reply.failedText == null
+                    && !end.errors.trim().isEmpty()) {
+                return p + " (" + end.errors.trim().split("\n")[0] + ")";
             }
             return p;
         }
@@ -138,9 +139,9 @@ final class RootedRoot {
         return sha256;
     }
 
-    Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Feed data, long silenceMs) {
+    Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Source data, long silenceMs) {
         String command = RootedLauncher.launcher(template, verb, args, sha256, script.length, layout);
-        RootedShell.Feed input;
+        RootedShell.Source input;
         switch (verb.stdin) {
             case SCRIPT:
                 input = out -> out.write(script);
@@ -163,15 +164,15 @@ final class RootedRoot {
         return exec(command, null, silenceMs);
     }
 
-    private Result exec(String command, RootedShell.Feed input, long silenceMs) {
+    private Result exec(String command, RootedShell.Source input, long silenceMs) {
         RootedShell sh = new RootedShell(command, launch);
         running.add(sh);
         RootedReply reply = new RootedReply();
         try {
             if (cancelled) {
-                sh.cancel();
+                sh.stop();
             }
-            RootedShell.End end = sh.run(input, reply::accept, () -> silenceMs, TOTAL_MS);
+            RootedShell.Outcome end = sh.run(input, reply::add, () -> silenceMs, TOTAL_MS);
             return new Result(reply, end);
         } finally {
             running.remove(sh);
@@ -182,7 +183,7 @@ final class RootedRoot {
     void cancel() {
         cancelled = true;
         for (RootedShell s : new ArrayList<>(running)) {
-            s.cancel();
+            s.stop();
         }
     }
 

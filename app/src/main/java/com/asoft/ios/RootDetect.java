@@ -2,109 +2,103 @@ package com.asoft.ios;
 
 import android.content.Context;
 import android.content.pm.PackageManager;
-
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Whether this phone has root, found without asking for it: an `su` file where the app can see one, and the apps
- * of the root managers that are installed. Nothing here runs `su`, so no grant prompt comes of it; the grant is
- * asked for (RootedGrant) only when the user enters the rooted mode. KernelSU hides its `su` from an app it has not
- * allowed, which is why its manager app counts as well. Pure but for [detect(Context)] (RootDetectTest).
+ * Is there root on this phone, without asking for it: looks for an su file and for the app of a root manager.
+ * Nothing here runs su, so no root manager question appears. {@link #look(String, Looker)} is pure; the
+ * Context variant asks the phone. Covered by RootDetectTest.
  */
 final class RootDetect {
-    private RootDetect() {}
-
-    /** Where `su` is looked for besides PATH. */
-    static final String[] SU_DIRS = {"/system/bin", "/system/xbin", "/sbin", "/su/bin", "/debug_ramdisk"};
-
-    /**
-     * The manager apps (the same list sits in the manifest's `queries`, which Android 11 and later need to answer
-     * for another app's package).
-     */
-    static final String[] MANAGERS = {
+    static final String[] SU_FOLDERS = {"/system/bin", "/system/xbin", "/sbin", "/su/bin", "/debug_ramdisk"};
+    static final String[] MANAGER_APPS = {
         "me.weishu.kernelsu", "com.rifsxd.ksunext", "com.sukisu.ultra", "app.kitsusu.manager",
-        "com.topjohnwu.magisk", "io.github.vvb2060.magisk", "io.github.huskydg.magisk",
-        "me.bmax.apatch",
+        "com.topjohnwu.magisk", "io.github.vvb2060.magisk", "io.github.huskydg.magisk", "me.bmax.apatch"
     };
 
-    /** What the phone is asked: does a file exist, is a package installed. */
-    interface Probe {
-        boolean fileExists(String path);
+    /** What the phone is asked. */
+    interface Looker {
+        boolean hasFile(String path);
 
-        boolean packageInstalled(String pkg);
+        boolean hasApp(String packageName);
     }
 
-    static final class Result {
-        final List<String> suPaths, managers;
+    /** What was seen. Immutable. */
+    static final class Found {
+        final List<String> suFiles;       // paths, in the order looked at
+        final List<String> managerApps;   // package names, in the order of MANAGER_APPS
 
-        Result(List<String> suPaths, List<String> managers) {
-            this.suPaths = suPaths;
-            this.managers = managers;
+        Found(List<String> suFiles, List<String> managerApps) {
+            this.suFiles = Collections.unmodifiableList(new ArrayList<>(suFiles));
+            this.managerApps = Collections.unmodifiableList(new ArrayList<>(managerApps));
         }
 
-        boolean found() {
-            return !suPaths.isEmpty() || !managers.isEmpty();
+        boolean any() {
+            return !suFiles.isEmpty() || !managerApps.isEmpty();
         }
 
-        /** "su in /system/bin, me.weishu.kernelsu": what was seen, for the log. */
-        String summary() {
-            if (!found()) {
-                return "no su, no root manager app";
-            }
+        String oneLine() {
             List<String> parts = new ArrayList<>();
-            if (!suPaths.isEmpty()) {
-                parts.add("su at " + String.join(", ", suPaths));
+            if (!suFiles.isEmpty()) {
+                parts.add("su at " + String.join(", ", suFiles));
             }
-            if (!managers.isEmpty()) {
-                parts.add("manager app " + String.join(", ", managers));
+            if (!managerApps.isEmpty()) {
+                parts.add("manager app " + String.join(", ", managerApps));
             }
-            return String.join("; ", parts);
+            return parts.isEmpty() ? "no su, no root manager app" : String.join("; ", parts);
         }
     }
 
-    /** @pathEnv is PATH ("" when unset): its folders, then [SU_DIRS], each once. */
-    static Result detect(String pathEnv, Probe probe) {
-        Set<String> dirs = new LinkedHashSet<>();
+    private RootDetect() {
+    }
+
+    /** The folders of the PATH first, then the usual ones; each once. Pure. */
+    static Found look(String pathEnv, Looker looker) {
+        if (looker == null) {
+            return new Found(new ArrayList<>(), new ArrayList<>());
+        }
+        Set<String> folders = new LinkedHashSet<>();
         if (pathEnv != null) {
-            for (String d : pathEnv.split(":")) {
-                String n = d.trim();
-                while (n.length() > 1 && n.endsWith("/")) {
-                    n = n.substring(0, n.length() - 1);
+            int start = 0;
+            while (start <= pathEnv.length()) {
+                int colon = pathEnv.indexOf(':', start);
+                int end = colon < 0 ? pathEnv.length() : colon;
+                String folder = clean(pathEnv.substring(start, end));
+                if (!folder.isEmpty()) {
+                    folders.add(folder);
                 }
-                if (!n.isEmpty()) {
-                    dirs.add(n);
-                }
+                start = end + 1;
             }
         }
-        for (String d : SU_DIRS) {
-            dirs.add(d);
-        }
-        List<String> su = new ArrayList<>();
-        for (String d : dirs) {
-            String f = d.equals("/") ? "/su" : d + "/su";
-            if (probe.fileExists(f)) {
-                su.add(f);
+        Collections.addAll(folders, SU_FOLDERS);
+
+        List<String> files = new ArrayList<>();
+        for (String folder : folders) {
+            String path = folder.equals("/") ? "/su" : folder + "/su";
+            if (looker.hasFile(path)) {
+                files.add(path);
             }
         }
-        List<String> managers = new ArrayList<>();
-        for (String m : MANAGERS) {
-            if (probe.packageInstalled(m)) {
-                managers.add(m);
+        List<String> apps = new ArrayList<>();
+        for (String name : MANAGER_APPS) {
+            if (looker.hasApp(name)) {
+                apps.add(name);
             }
         }
-        return new Result(su, managers);
+        return new Found(files, apps);
     }
 
-    /** This phone: file stats and package lookups only. */
-    static Result detect(Context c) {
-        final PackageManager pm = c.getPackageManager();
-        return detect(System.getenv("PATH"), new Probe() {
+    /** This phone: the real PATH, real files, the installed apps. */
+    static Found look(Context context) {
+        final PackageManager packages = context == null ? null : context.getPackageManager();
+        return look(System.getenv("PATH"), new Looker() {
             @Override
-            public boolean fileExists(String path) {
+            public boolean hasFile(String path) {
                 try {
                     return new File(path).exists();
                 } catch (SecurityException e) {
@@ -113,14 +107,28 @@ final class RootDetect {
             }
 
             @Override
-            public boolean packageInstalled(String pkg) {
+            public boolean hasApp(String packageName) {
+                if (packages == null) {
+                    return false;
+                }
                 try {
-                    pm.getPackageInfo(pkg, 0);
+                    packages.getPackageInfo(packageName, 0);
                     return true;
                 } catch (PackageManager.NameNotFoundException e) {
+                    return false;
+                } catch (RuntimeException e) {
                     return false;
                 }
             }
         });
+    }
+
+    /** Trims, and removes trailing slashes; a lone "/" stays. */
+    private static String clean(String folder) {
+        String s = folder.trim();
+        while (s.length() > 1 && s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s;
     }
 }
