@@ -230,8 +230,9 @@ final class HostedPanel extends LinearLayout {
         String ended = HostedService.lastEnd(activity);
         String last = err != null ? "Did not run: " + firstLines(err, 2) : ended.isEmpty() ? ""
                 : HostedData.lastRunLine(ended, HostedService.lastEndAt(activity), System.currentTimeMillis(), java.time.ZoneId.systemDefault());
-        // the menu has the erase only: nothing to erase, or a setup making the files, leaves it out
-        menu.setVisibility(dataThere && !setupRuns() ? VISIBLE : INVISIBLE);
+        // the menu has iOS 27's settings (screen, small window) and the erase: there once a set that starts is on the phone
+        // (@image is null in the first, empty fill before the check has run)
+        menu.setVisibility(image != null && image.ok || up || dataThere ? VISIBLE : INVISIBLE);
         if (up) {
             ready = true;
             opensSetup = false;
@@ -410,14 +411,51 @@ final class HostedPanel extends LinearLayout {
 
     // -- the corner menu
 
+    /** What is rarely needed for iOS 27, as the other panels' menus have it: its screen, its small window, erasing it. */
     private void showMenu() {
         PopupMenu m = new PopupMenu(activity, menu, Gravity.END);
-        m.getMenu().add(0, 1, 0, "Erase the iPhone…");
+        m.getMenu().add(0, 2, 0, "Screen: " + (HostedPrefs.renderFast(activity) ? "Fast (cooler)" : "Full (sharp)"));
+        if (activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            m.getMenu().add(0, 3, 0, SmallWindow.menuItem(HostedPrefs.smallWindow(activity)));
+        }
+        // (nothing to erase, or a setup making the files: no erase)
+        if (dataThere && !setupRuns()) {
+            m.getMenu().add(0, 1, 0, "Erase the iPhone…");
+        }
         m.setOnMenuItemClickListener(item -> {
-            askErase();
+            switch (item.getItemId()) {
+                case 2: chooseRender(); break;
+                case 3: chooseSmallWindow(); break;
+                default: askErase();
+            }
             return true;
         });
         m.show();
+    }
+
+    /** iOS 27's screen quality (HostedPrefs.renderFast): fast or full, for the next start. */
+    private void chooseRender() {
+        boolean fast = HostedPrefs.renderFast(activity);
+        new AlertDialog.Builder(activity)
+                .setTitle("iOS 27 screen quality: " + HostedPrefs.renderLabel(fast))
+                .setMessage("Fast draws iOS at two thirds of the phone's resolution and scales it up: less work for the GPU and "
+                        + "the CPU, so the phone stays cooler and Android, which keeps running beside iOS 27, has more room. "
+                        + "Full draws every pixel. It takes effect the next time iOS 27 starts"
+                        + (HostedService.running() ? " (it runs now)." : "."))
+                .setPositiveButton(fast ? "Use full" : "Use fast", (d, w) -> HostedPrefs.setRenderFast(activity, !fast))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** iOS 27's small window (SmallWindow): on or off; the open screen reads it within a third of a second. */
+    private void chooseSmallWindow() {
+        boolean on = HostedPrefs.smallWindow(activity);
+        new AlertDialog.Builder(activity)
+                .setTitle("iOS 27 in a small window: " + SmallWindow.label(on))
+                .setMessage(SmallWindow.explain("iOS 27"))
+                .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> HostedPrefs.setSmallWindow(activity, !on))
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     /** Deletes the Data store (HostedData.erase): iOS 27 starts as new, its image set stays. Not while it runs. */

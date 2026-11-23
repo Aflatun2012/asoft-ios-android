@@ -41,13 +41,13 @@ import java.io.IOException;
  * a display that is off (as on an iPhone). Until the guest's first frame (session/ready) the cover says it is starting.
  *
  * Leaving the screen (Home, another app from Recents) keeps it on the display as a small window, Android's
- * picture-in-picture, unless the setting is off (HostedPip says why: a visible window keeps the guest's speed). The
+ * picture-in-picture, unless the setting is off (SmallWindow says why: a visible window keeps the guest's speed). The
  * small window has no bar, takes no touches, and does not set the phone's brightness.
  */
 public class HostedScreenActivity extends Activity {
     private static final String TAG = "hosted";
     private static final long POLL_MS = 300, KEY_HOLD_MS = 100, GONE_MS = 4000;
-    private static final int COVER_NONE = 0, COVER_STARTING = HostedPip.COVER_STARTING, COVER_OFF = HostedPip.COVER_OFF;
+    private static final int COVER_NONE = 0, COVER_STARTING = SmallWindow.COVER_STARTING, COVER_OFF = SmallWindow.COVER_OFF;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private HostedScreenView screenView;
@@ -144,9 +144,9 @@ public class HostedScreenActivity extends Activity {
         TextView c = new TextView(this);
         c.setBackgroundColor(Color.BLACK);
         c.setTextColor(Color.rgb(110, 110, 110));
-        c.setTextSize(HostedPip.coverTextSize(false));
+        c.setTextSize(SmallWindow.textSize(false, 16));
         c.setGravity(Gravity.CENTER);
-        c.setText(HostedPip.coverText(COVER_STARTING, false));
+        c.setText(SmallWindow.coverText(COVER_STARTING, false));
         c.setVisibility(View.GONE);
         c.setClickable(true);                 // it swallows the touches while it is up, whatever it says
         c.setOnClickListener(v -> {
@@ -180,15 +180,15 @@ public class HostedScreenActivity extends Activity {
             return;
         }
         if (coverState != COVER_NONE) {
-            cover.setTextSize(HostedPip.coverTextSize(small));
-            cover.setText(HostedPip.coverText(coverState, small));
+            cover.setTextSize(SmallWindow.textSize(small, 16));
+            cover.setText(SmallWindow.coverText(coverState, small));
         }
         cover.setVisibility(coverState == COVER_NONE ? View.GONE : View.VISIBLE);
     }
 
-    /** FLAG_KEEP_SCREEN_ON as HostedPip.keepsDisplayOn says: always on the full screen, in the small window while iOS's display is on. */
+    /** FLAG_KEEP_SCREEN_ON as SmallWindow.keepsDisplayOn says: always on the full screen, in the small window while iOS's display is on. */
     private void keepDisplay() {
-        boolean keep = HostedPip.keepsDisplayOn(small, coverState == COVER_OFF);
+        boolean keep = SmallWindow.keepsDisplayOn(small, coverState == COVER_OFF);
         if (keep == keepsDisplayOn) {
             return;
         }
@@ -208,7 +208,7 @@ public class HostedScreenActivity extends Activity {
     private float brightness = -2f;
 
     private void pollBrightness() {
-        float want = HostedPip.brightness(small,
+        float want = SmallWindow.brightness(small,
                 HostedOverlay.windowBrightness(readSmall(new File(session, HostedOverlay.BRIGHTNESS)), coverState == COVER_OFF));
         if (want == brightness) {
             return;
@@ -220,10 +220,10 @@ public class HostedScreenActivity extends Activity {
         Log.i(TAG, "screen: window brightness " + (want < 0 ? "the phone's own" : String.format(java.util.Locale.ROOT, "%.3f", want)));
     }
 
-    // ---- the small window (picture-in-picture, HostedPip) -----------------------------------------------------------
+    // ---- the small window (picture-in-picture, SmallWindow) -----------------------------------------------------------
 
     private boolean smallWindowWanted() {
-        return HostedPip.wanted(HostedPrefs.smallWindow(this), pipHasIt, HostedService.running());
+        return SmallWindow.wanted(HostedPrefs.smallWindow(this), pipHasIt, HostedService.running());
     }
 
     private PictureInPictureParams smallWindowParams(boolean want, int[] aspect) {
@@ -244,7 +244,7 @@ public class HostedScreenActivity extends Activity {
             return;
         }
         boolean want = smallWindowWanted();
-        int[] a = HostedPip.aspect(screenView.frameWidth(), screenView.frameHeight());
+        int[] a = SmallWindow.aspect(screenView.frameWidth(), screenView.frameHeight());
         if (pipSent && want == pipWant && a[0] == pipNum && a[1] == pipDen) {
             return;
         }
@@ -271,7 +271,7 @@ public class HostedScreenActivity extends Activity {
         }
         try {
             boolean in = enterPictureInPictureMode(
-                    smallWindowParams(true, HostedPip.aspect(screenView.frameWidth(), screenView.frameHeight())));
+                    smallWindowParams(true, SmallWindow.aspect(screenView.frameWidth(), screenView.frameHeight())));
             Log.i(TAG, "screen: small window asked for on leaving: " + in);
         } catch (RuntimeException e) {
             Log.i(TAG, "screen: no small window: " + e);
@@ -294,7 +294,7 @@ public class HostedScreenActivity extends Activity {
         keepDisplay();
         pollBrightness();
         if (inSmallWindow && HostedPrefs.smallWindowFirstTime(this)) {
-            Toast.makeText(this, HostedPip.firstTimeToast(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, SmallWindow.firstTimeToast("iOS 27"), Toast.LENGTH_LONG).show();
         }
         Log.i(TAG, "screen: " + (inSmallWindow ? "in the small window" : "back from the small window"));
     }

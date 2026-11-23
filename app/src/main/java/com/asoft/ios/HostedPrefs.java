@@ -75,7 +75,7 @@ final class HostedPrefs {
 
     private static final String KEY_SMALL_WINDOW = "small-window", KEY_SMALL_WINDOW_TOLD = "small-window-told";
 
-    /** The small window (HostedPip): leaving iOS 27's screen keeps it on the display in picture-in-picture. On unless switched off. */
+    /** The small window (SmallWindow): leaving iOS 27's screen keeps it on the display in picture-in-picture. On unless switched off. */
     static boolean smallWindow(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SMALL_WINDOW, true);
     }

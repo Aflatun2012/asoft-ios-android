@@ -552,6 +552,25 @@ final class Guest {
         c.getSharedPreferences("guest", Context.MODE_PRIVATE).edit().putInt(SCALE26_KEY, scale == 2 ? 2 : 3).apply();
     }
 
+    /** The small window of @os's screen (SmallWindow): leaving the screen keeps it in picture-in-picture. On unless switched off. */
+    static boolean smallWindow(Context c, int os) {
+        return c.getSharedPreferences("guest", Context.MODE_PRIVATE).getBoolean("small-window-" + os, true);
+    }
+
+    static void setSmallWindow(Context c, int os, boolean on) {
+        c.getSharedPreferences("guest", Context.MODE_PRIVATE).edit().putBoolean("small-window-" + os, on).apply();
+    }
+
+    /** True the first time only for @os: its small window's one explaining toast has not been shown yet (and now counts as shown). */
+    static boolean smallWindowFirstTime(Context c, int os) {
+        android.content.SharedPreferences p = c.getSharedPreferences("guest", Context.MODE_PRIVATE);
+        if (p.getBoolean("small-window-told-" + os, false)) {
+            return false;
+        }
+        p.edit().putBoolean("small-window-told-" + os, true).apply();
+        return true;
+    }
+
     /**
      * The guest's RAM in MiB, per OS, chosen in its menu on the home screen (iOS 26 3, 4 or 6 GiB; the watch 2 or 3 GiB; iOS 16
      * 2, 3 or 4 GiB of the 7 GiB QEMU maps: XNU's maxmem, default by LowMemory.defaultGuestMiB). Unchosen
