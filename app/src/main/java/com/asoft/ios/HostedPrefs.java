@@ -73,6 +73,27 @@ final class HostedPrefs {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RENDER_FAST, fast).apply();
     }
 
+    private static final String KEY_SMALL_WINDOW = "small-window", KEY_SMALL_WINDOW_TOLD = "small-window-told";
+
+    /** The small window (HostedPip): leaving iOS 27's screen keeps it on the display in picture-in-picture. On unless switched off. */
+    static boolean smallWindow(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SMALL_WINDOW, true);
+    }
+
+    static void setSmallWindow(Context c, boolean on) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SMALL_WINDOW, on).apply();
+    }
+
+    /** True the first time only: the small window's one explaining toast has not been shown yet (and now counts as shown). */
+    static boolean smallWindowFirstTime(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (p.getBoolean(KEY_SMALL_WINDOW_TOLD, false)) {
+            return false;
+        }
+        p.edit().putBoolean(KEY_SMALL_WINDOW_TOLD, true).apply();
+        return true;
+    }
+
     /** The "key=value" settings a run adds to xnuhost's command line for the screen quality (HostedRun.command's extraSets). */
     static List<String> extraSets(boolean renderFast) {
         List<String> sets = new ArrayList<>();

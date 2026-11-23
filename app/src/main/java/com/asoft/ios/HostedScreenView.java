@@ -42,6 +42,15 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
         return sessionDir;
     }
 
+    /** The frame's size from xnuhost's hello (1440 x 3120 until there is one). */
+    int frameWidth() {
+        return screen.frameWidth();
+    }
+
+    int frameHeight() {
+        return screen.frameHeight();
+    }
+
     /** Ends the display thread and the input thread; the view is not used afterwards. */
     void release() {
         getHolder().removeCallback(this);

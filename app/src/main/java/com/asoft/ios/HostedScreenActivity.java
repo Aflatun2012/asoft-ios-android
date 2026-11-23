@@ -1,6 +1,9 @@
 package com.asoft.ios;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -8,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.util.Rational;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -35,13 +39,15 @@ import java.io.IOException;
  * a display that is off wakes to the lock screen. That needs the kernel of the 2026-11-23 kit, whose buttons device
  * iOS takes as its lock button; a set made before it ignores the key. With that kernel the volume keys no longer wake
  * a display that is off (as on an iPhone). Until the guest's first frame (session/ready) the cover says it is starting.
+ *
+ * Leaving the screen (Home, another app from Recents) keeps it on the display as a small window, Android's
+ * picture-in-picture, unless the setting is off (HostedPip says why: a visible window keeps the guest's speed). The
+ * small window has no bar, takes no touches, and does not set the phone's brightness.
  */
 public class HostedScreenActivity extends Activity {
     private static final String TAG = "hosted";
     private static final long POLL_MS = 300, KEY_HOLD_MS = 100, GONE_MS = 4000;
-    private static final String COVER_OFF_TEXT = "iOS's screen is off\n\ntap to wake";
-    private static final String COVER_STARTING_TEXT = "starting iOS 27\n\nthe first picture comes after about a minute";
-    private static final int COVER_NONE = 0, COVER_STARTING = 1, COVER_OFF = 2;
+    private static final int COVER_NONE = 0, COVER_STARTING = HostedPip.COVER_STARTING, COVER_OFF = HostedPip.COVER_OFF;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private HostedScreenView screenView;
@@ -49,6 +55,15 @@ public class HostedScreenActivity extends Activity {
     private HostedBar bar;
     private int coverState = COVER_NONE;
     private File session;
+    /** In the small window (picture-in-picture) now. */
+    private boolean small;
+    /** The window holds the phone's display on (FLAG_KEEP_SCREEN_ON is set). */
+    private boolean keepsDisplayOn = true;
+    /** The phone has picture-in-picture and took this screen's parameters. */
+    private boolean pipHasIt;
+    /** What Android was last told about the small window: whether to make it on leaving, and its shape. */
+    private boolean pipSent, pipWant;
+    private int pipNum, pipDen;
     /** Uptime (ms) when the guest was first seen gone; 0 while it runs. */
     private long goneSince;
     private final Runnable poll = new Runnable() {
@@ -59,6 +74,7 @@ public class HostedScreenActivity extends Activity {
             }
             pollCover();
             pollBrightness();
+            pollSmallWindow();
             pollGuest();
             ui.postDelayed(this, POLL_MS);
         }
@@ -112,7 +128,13 @@ public class HostedScreenActivity extends Activity {
         bar.view().post(bar::place);
         setContentView(frame);
         applySystemBars();
+        pipHasIt = getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
+        small = isInPictureInPictureMode();
+        if (small) {
+            bar.view().setVisibility(View.GONE);
+        }
         pollCover();
+        pollSmallWindow();
         ui.post(poll);
         Log.i(TAG, "screen: showing " + session.getPath());
     }
@@ -122,9 +144,9 @@ public class HostedScreenActivity extends Activity {
         TextView c = new TextView(this);
         c.setBackgroundColor(Color.BLACK);
         c.setTextColor(Color.rgb(110, 110, 110));
-        c.setTextSize(16);
+        c.setTextSize(HostedPip.coverTextSize(false));
         c.setGravity(Gravity.CENTER);
-        c.setText(COVER_STARTING_TEXT);
+        c.setText(HostedPip.coverText(COVER_STARTING, false));
         c.setVisibility(View.GONE);
         c.setClickable(true);                 // it swallows the touches while it is up, whatever it says
         c.setOnClickListener(v -> {
@@ -147,9 +169,36 @@ public class HostedScreenActivity extends Activity {
             return;
         }
         coverState = want;
-        cover.setText(want == COVER_OFF ? COVER_OFF_TEXT : COVER_STARTING_TEXT);
-        cover.setVisibility(want == COVER_NONE ? View.GONE : View.VISIBLE);
+        showCover();
+        keepDisplay();
         Log.i(TAG, "screen: cover " + (want == COVER_NONE ? "hidden" : want == COVER_OFF ? "shown: iOS's display is off" : "shown: starting"));
+    }
+
+    /** The cover as its state and the window's size ask: hidden, or its words in the size that fits. */
+    private void showCover() {
+        if (cover == null) {
+            return;
+        }
+        if (coverState != COVER_NONE) {
+            cover.setTextSize(HostedPip.coverTextSize(small));
+            cover.setText(HostedPip.coverText(coverState, small));
+        }
+        cover.setVisibility(coverState == COVER_NONE ? View.GONE : View.VISIBLE);
+    }
+
+    /** FLAG_KEEP_SCREEN_ON as HostedPip.keepsDisplayOn says: always on the full screen, in the small window while iOS's display is on. */
+    private void keepDisplay() {
+        boolean keep = HostedPip.keepsDisplayOn(small, coverState == COVER_OFF);
+        if (keep == keepsDisplayOn) {
+            return;
+        }
+        keepsDisplayOn = keep;
+        if (keep) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        Log.i(TAG, "screen: the window " + (keep ? "holds the phone's display on" : "lets the phone's display sleep"));
     }
 
     /**
@@ -159,7 +208,8 @@ public class HostedScreenActivity extends Activity {
     private float brightness = -2f;
 
     private void pollBrightness() {
-        float want = HostedOverlay.windowBrightness(readSmall(new File(session, HostedOverlay.BRIGHTNESS)), coverState == COVER_OFF);
+        float want = HostedPip.brightness(small,
+                HostedOverlay.windowBrightness(readSmall(new File(session, HostedOverlay.BRIGHTNESS)), coverState == COVER_OFF));
         if (want == brightness) {
             return;
         }
@@ -168,6 +218,85 @@ public class HostedScreenActivity extends Activity {
         lp.screenBrightness = want < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : want;
         getWindow().setAttributes(lp);
         Log.i(TAG, "screen: window brightness " + (want < 0 ? "the phone's own" : String.format(java.util.Locale.ROOT, "%.3f", want)));
+    }
+
+    // ---- the small window (picture-in-picture, HostedPip) -----------------------------------------------------------
+
+    private boolean smallWindowWanted() {
+        return HostedPip.wanted(HostedPrefs.smallWindow(this), pipHasIt, HostedService.running());
+    }
+
+    private PictureInPictureParams smallWindowParams(boolean want, int[] aspect) {
+        PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(new Rational(aspect[0], aspect[1]));
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Android 12 and later make the window themselves when the screen is left, in one motion with the Home gesture
+            b.setAutoEnterEnabled(want);
+        }
+        return b.build();
+    }
+
+    /**
+     * Tells Android the small window's shape (the frame's) and whether to make it when the screen is left; sent again
+     * only when one of the two changed (the setting, the guest ending, the frame's size from xnuhost's hello).
+     */
+    private void pollSmallWindow() {
+        if (screenView == null || !pipHasIt) {
+            return;
+        }
+        boolean want = smallWindowWanted();
+        int[] a = HostedPip.aspect(screenView.frameWidth(), screenView.frameHeight());
+        if (pipSent && want == pipWant && a[0] == pipNum && a[1] == pipDen) {
+            return;
+        }
+        try {
+            setPictureInPictureParams(smallWindowParams(want, a));
+            pipSent = true;
+            pipWant = want;
+            pipNum = a[0];
+            pipDen = a[1];
+            Log.i(TAG, "screen: small window " + (want ? "on leaving, " : "not made, ") + a[0] + ":" + a[1]);
+        } catch (RuntimeException e) {
+            // Android takes no picture-in-picture for this screen here: it is left as before, with no window
+            pipHasIt = false;
+            Log.i(TAG, "screen: no small window on this phone: " + e);
+        }
+    }
+
+    // Android 11 and older have no auto-enter: the screen asks for the small window when the user leaves it.
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT >= 31 || screenView == null || !smallWindowWanted() || isInPictureInPictureMode()) {
+            return;
+        }
+        try {
+            boolean in = enterPictureInPictureMode(
+                    smallWindowParams(true, HostedPip.aspect(screenView.frameWidth(), screenView.frameHeight())));
+            Log.i(TAG, "screen: small window asked for on leaving: " + in);
+        } catch (RuntimeException e) {
+            Log.i(TAG, "screen: no small window: " + e);
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inSmallWindow, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(inSmallWindow, newConfig);
+        small = inSmallWindow;
+        if (screenView == null) {
+            return;
+        }
+        // the bar's buttons could not be touched in the small window, and would cover a third of it
+        bar.view().setVisibility(inSmallWindow ? View.GONE : View.VISIBLE);
+        if (!inSmallWindow) {
+            bar.view().post(bar::place);
+        }
+        showCover();
+        keepDisplay();
+        pollBrightness();
+        if (inSmallWindow && HostedPrefs.smallWindowFirstTime(this)) {
+            Toast.makeText(this, HostedPip.firstTimeToast(), Toast.LENGTH_LONG).show();
+        }
+        Log.i(TAG, "screen: " + (inSmallWindow ? "in the small window" : "back from the small window"));
     }
 
     /** The guest ended (the stop from the notification, a crash): this screen has nothing left to show. */

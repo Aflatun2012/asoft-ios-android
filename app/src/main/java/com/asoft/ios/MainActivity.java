@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout box;
     private final Panel p26 = new Panel(Guest.IOS26), p16 = new Panel(Guest.IOS16), pWatch = new Panel(Guest.WATCH);
-    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, hostedRenderValue, updateValue, logsValue, footer, engineLog;
+    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, hostedRenderValue, hostedPipValue, updateValue, logsValue, footer, engineLog;
     private LinearLayout updateBar, advanced;
     private TextView updateText, updateNote, updateGet, updateDismiss;
     /**
@@ -437,6 +437,9 @@ public class MainActivity extends Activity {
         ((View) wadbValue.getParent()).setVisibility(WirelessAdb.supported() ? View.VISIBLE : View.GONE);
         hostedRenderValue = row(settings, "iOS 27 screen quality", v -> toggleHostedRender());
         ((View) hostedRenderValue.getParent()).setVisibility(HostedDevice.panelShown(this) ? View.VISIBLE : View.GONE);
+        hostedPipValue = row(settings, "iOS 27 in a small window", v -> toggleHostedPip());
+        ((View) hostedPipValue.getParent()).setVisibility(HostedDevice.panelShown(this)
+                && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) ? View.VISIBLE : View.GONE);
         updateValue = row(settings, "Check for updates", v -> {
             UpdateCheck.setEnabled(this, !UpdateCheck.enabled(this));
             showUpdate();
@@ -1449,6 +1452,7 @@ public class MainActivity extends Activity {
         freeRamValue.setText(can ? MemoryCleaner.enabled(this) ? "On" : "Off" : "Pair first");
         setupScreenValue.setText(SetupService.keepScreen(this) ? "On" : "Off");
         hostedRenderValue.setText(HostedPrefs.renderLabel(HostedPrefs.renderFast(this)));
+        hostedPipValue.setText(HostedPip.label(HostedPrefs.smallWindow(this)));
         int records = CrashReport.files(this).size();
         logsValue.setText(records == 0 ? "" : records == 1 ? "1 record" : records + " records");
         String pairing = WadbPairService.state;
@@ -1499,6 +1503,20 @@ public class MainActivity extends Activity {
                         + (HostedService.running() ? " (it runs now)." : "."))
                 .setPositiveButton(fast ? "Use full" : "Use fast", (d, w) -> {
                     HostedPrefs.setRenderFast(this, !fast);
+                    showSettings();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** iOS 27's small window (HostedPip): on or off; the open screen reads it within a third of a second. */
+    private void toggleHostedPip() {
+        boolean on = HostedPrefs.smallWindow(this);
+        new AlertDialog.Builder(this)
+                .setTitle("iOS 27 in a small window: " + HostedPip.label(on))
+                .setMessage(HostedPip.explain())
+                .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> {
+                    HostedPrefs.setSmallWindow(this, !on);
                     showSettings();
                 })
                 .setNegativeButton("Cancel", null)

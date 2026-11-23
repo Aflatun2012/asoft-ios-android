@@ -39,6 +39,7 @@ final class HostedScreen {
     private volatile int frameWidth = 1440, frameHeight = 3120;
     private SurfaceControl surfaceControl;     // the view's layer, valid while the surface is; guarded by lock
     private int viewWidth, viewHeight;         // the view's size in pixels (0 until the first surfaceChanged); guarded by lock
+    private Surface blackOn;                   // the surface whose own layer holds the black frame while the own-buffers path runs, else null; guarded by lock
 
     HostedScreen(String sockPath) {
         this.sockPath = sockPath;
@@ -60,13 +61,21 @@ final class HostedScreen {
         }
     }
 
-    /** The view's size changed: the frame is fitted into it again (own-buffers path; the copy path is scaled by the view itself). */
+    /**
+     * The view's size changed: the frame is fitted into it again (own-buffers path; the copy path is scaled by the view itself).
+     * The frames' layer is a child of the view's own layer, and that one is as large as the last buffer drawn on it, the black
+     * frame: a view that grew afterwards (the small window back to the full screen, with a surface made while it was small)
+     * showed the picture cut to the old size, in the top left corner. So the black frame is drawn again at each new size.
+     */
     void setViewSize(int width, int height) {
         synchronized (lock) {
             viewWidth = width;
             viewHeight = height;
             if (handle != 0) {
                 nSetViewSize(handle, width, height);
+            }
+            if (blackOn != null) {
+                paintBlack(blackOn);
             }
         }
     }
@@ -116,7 +125,8 @@ final class HostedScreen {
         return dir == null || !new File(dir, "display-copy").exists();
     }
 
-    // The view's own layer gets one black frame: it shows in the bars where the guest's aspect leaves some, and until the first frame.
+    // The view's own layer gets a black frame (again at each new size, setViewSize): it shows in the bars where the guest's
+    // aspect leaves some, and until the first frame.
     private static void paintBlack(Surface surface) {
         try {
             Canvas canvas = surface.lockCanvas(null);
@@ -164,8 +174,15 @@ final class HostedScreen {
             }
             int r = RING_UNSUPPORTED;
             if (ringAllowed()) {
-                paintBlack(surface);
+                // under the lock: setViewSize draws the same frame again from the UI thread, and a surface is locked by one at a time
+                synchronized (lock) {
+                    paintBlack(surface);
+                    blackOn = surface;
+                }
                 r = nRunRing(h, surface, control);
+                synchronized (lock) {
+                    blackOn = null;      // the copy path below draws on the surface itself
+                }
             } else {
                 Log.i(TAG, "display: display path: copy from the memfd (display-copy marker in the session folder)");
             }
