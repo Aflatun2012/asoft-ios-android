@@ -187,6 +187,10 @@ final class HostedPanel extends LinearLayout {
 
     /** @filesIn: every setup step is done (PhoneSetupHosted.installed), which is not yet a set that starts (@image). */
     private void apply(String state, HostedImage.Check image, boolean engine, boolean filesIn) {
+        if (limitChecking && HostedService.IDLE.equals(state)) {
+            showLimitChecking();
+            return;
+        }
         boolean up = !HostedService.IDLE.equals(state);
         boolean starting = HostedService.STARTING.equals(state), stopping = HostedService.STOPPING.equals(state);
         String err = HostedService.startError;
@@ -315,6 +319,7 @@ final class HostedPanel extends LinearLayout {
         // Android's child process limit first (HostedPhantom): with it on, iOS 27 is cut off within moments, so the start
         // is a screen with the steps instead. It may ask adb through the Wireless debugging pairing: off the UI thread.
         limitChecking = true;
+        showLimitChecking();
         new Thread(() -> {
             HostedPhantom.State ls = HostedPhantomAccess.state(activity, true);
             activity.runOnUiThread(() -> {
@@ -325,11 +330,20 @@ final class HostedPanel extends LinearLayout {
                 }
                 if (HostedPhantom.blocksStart(ls)) {
                     activity.startActivity(new Intent(activity, HostedLimitActivity.class));
+                    check();
                     return;
                 }
                 askAndStart();
             });
         }, "hosted-limit").start();
+    }
+
+    /** At the Start tap, before the (possibly slow) read: the panel says so, and the poll's redraws keep saying it until the read is done. */
+    private void showLimitChecking() {
+        setStatus(Ui.ORANGE, "Checking…");
+        detail.setText("Checking Android's limit on child processes…");
+        primary.setText("Checking…");
+        fillPrimary(true);
     }
 
     /** The memory sheet, then the service and the screen. */

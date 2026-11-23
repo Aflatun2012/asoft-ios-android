@@ -58,8 +58,8 @@ final class HostedLimitText {
             case ASSUMED_ON:
                 return "The switch in Developer options is "
                         + (r.monitor == null ? "not set" : r.monitor.equals("false") ? "off (this Android ignores it)" : "on")
-                        + ". The limit itself can only be read through adb, and this app is not paired with Wireless debugging (or it is off now),"
-                        + " so it counts as Android's own, which is too low.";
+                        + ". The limit itself can only be read through adb, and " + pairingNow(r.paired, r.adbFailure)
+                        + ", so it counts as Android's own, which is too low.";
             case ACKNOWLEDGED:
                 return "You said you lifted it another way. The app cannot read that, so it takes your word.";
             case LIFTED:
@@ -98,14 +98,33 @@ final class HostedLimitText {
         return paired ? "Lift it for me…" : "Pair Wireless debugging to lift it for me";
     }
 
-    /** What the way through Wireless debugging is, under its button. */
-    static String liftOffer(boolean paired, boolean wirelessOn) {
+    /**
+     * How the app stands with Wireless debugging, in the one wording the screen uses wherever it says so: not paired; paired but out
+     * of reach now (@unreachable, a phrase from HostedAdbReach: Wi-Fi off, Wireless debugging off, its port not found); paired with
+     * nothing known against it. Starts with "this app" (the lift offer capitalises it).
+     */
+    static String pairingNow(boolean paired, String unreachable) {
+        if (!paired) {
+            return "this app is not paired with Wireless debugging";
+        }
+        if (unreachable != null) {
+            return "this app is paired with Wireless debugging but cannot reach it now (" + unreachable + ")";
+        }
+        return "this app is paired with Wireless debugging but has not read through it yet (tap Check again)";
+    }
+
+    /** What the way through Wireless debugging is, under its button; @unreachable: why a paired app cannot reach it now (null: not known to be out of reach). */
+    static String liftOffer(boolean paired, String unreachable) {
         if (!paired) {
             return "The app can set it itself through Wireless debugging, once you have paired it (Android 11 and later; Developer options"
                     + " > Wireless debugging > Pair device with pairing code). It asks you before it changes anything.";
         }
-        return wirelessOn ? "The app is paired with Wireless debugging. It asks you before it changes anything."
-                : "The app is paired, but Wireless debugging is off now: turn it on (Developer options, on Wi-Fi) first. It asks you before it changes anything.";
+        if (unreachable != null) {
+            String s = pairingNow(true, unreachable);
+            return Character.toUpperCase(s.charAt(0)) + s.substring(1) + ". Fix that (Wi-Fi on, Wireless debugging on in Developer options)"
+                    + " and tap Check again. It asks you before it changes anything.";
+        }
+        return "The app is paired with Wireless debugging. It asks you before it changes anything.";
     }
 
     /** "now: X" for a value read through adb; @read false: it could not be read. */

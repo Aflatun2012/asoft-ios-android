@@ -59,6 +59,10 @@ final class HostedPhantom {
         boolean maxRead;
         long max = -1;
         boolean acked, skipped;
+        /** The app holds a pairing with Wireless debugging that the phone accepts (words only: it decides nothing). */
+        boolean paired;
+        /** For a pairing: why adb cannot be reached now, as a phrase (HostedAdbReach); null when it is not known to be out of reach. */
+        String adbFailure;
 
         /** The limit in force as far as it is known. */
         long limit() {

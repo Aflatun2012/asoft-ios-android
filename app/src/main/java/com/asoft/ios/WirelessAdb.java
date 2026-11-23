@@ -2,6 +2,9 @@ package com.asoft.ios;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 
 import java.io.File;
@@ -30,8 +33,39 @@ final class WirelessAdb {
     private static volatile AdbConnection conn;
     /** Why the last try to connect failed, in the screen's words; null after one that worked. */
     static volatile String lastError;
+    /** How long a call looks for adbd's port over mDNS when the last one no longer answers (a caller can allow less). */
+    static final int SEARCH_MS = 6_000;
+    /** Counts the pairings made and forgotten, so a memory of a failed try (HostedAdbReach.Memo) does not outlive a new pairing. */
+    private static volatile int epoch;
 
     private WirelessAdb() {}
+
+    static int epoch() {
+        return epoch;
+    }
+
+    /**
+     * Whether the phone is connected to a Wi-Fi network, which Wireless debugging needs (adbd announces its port on it, and Android
+     * turns Wireless debugging off with it): 1 yes, 0 no, -1 cannot tell. No network call; the app declares ACCESS_NETWORK_STATE.
+     */
+    @SuppressWarnings("deprecation")
+    static int wifiConnected(Context c) {
+        try {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            if (cm == null) {
+                return -1;
+            }
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    return 1;
+                }
+            }
+            return 0;
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
 
     /** Wireless debugging came with Android 11. */
     static boolean supported() {
@@ -85,6 +119,7 @@ final class WirelessAdb {
         }
         String id = AdbPairing.pair(key, name(c), "127.0.0.1", port, code);
         prefs(c).edit().putBoolean(PAIRED, true).putBoolean(REFUSED, false).commit();
+        epoch++;
         AppLog.note(c, "wireless adb: paired with this phone (" + id + ") as " + name(c));
         synchronized (LOCK) {
             close();
@@ -98,6 +133,7 @@ final class WirelessAdb {
             AdbKey.delete(dir(c));
             prefs(c).edit().remove(PAIRED).remove(PORT).remove(REFUSED).commit();
             lastError = null;
+            epoch++;
         }
         AppLog.note(c, "wireless adb: unpaired (the app's key is deleted)");
     }
@@ -116,8 +152,8 @@ final class WirelessAdb {
         return k != null && !k.closed();
     }
 
-    /** The open connection, or a new one: the last port first, then the one adbd announces now. */
-    private static AdbConnection connection(Context c) throws IOException {
+    /** The open connection, or a new one: the last port first, then the one adbd announces now (looked for up to @searchMs). */
+    private static AdbConnection connection(Context c, int searchMs) throws IOException {
         if (conn != null && !conn.closed()) {
             return conn;
         }
@@ -139,7 +175,7 @@ final class WirelessAdb {
                 // Wireless debugging was switched off and on since: another port now
             }
         }
-        int port = AdbMdns.find(c, AdbMdns.CONNECT, 6_000);
+        int port = AdbMdns.find(c, AdbMdns.CONNECT, searchMs);
         if (port <= 0) {
             throw new IOException(switchedOn(c) == 0 ? "Wireless debugging is off (Settings > Developer options)"
                     : "Wireless debugging's port was not found: is it on, and the phone on Wi-Fi?");
@@ -155,14 +191,26 @@ final class WirelessAdb {
      * Wireless debugging is off.
      */
     static String shell(Context c, String command, int timeoutMs) throws IOException {
+        return shell(c, command, timeoutMs, SEARCH_MS);
+    }
+
+    /**
+     * As above, with the port search limited to @searchMs. A call that finds no way in (no port announced, a port that does not
+     * answer) fails after one search: a second one right after would find the same at the same cost (it was two, 12 s, before).
+     */
+    static String shell(Context c, String command, int timeoutMs, int searchMs) throws IOException {
         if (!paired(c)) {
             throw new IOException("not paired");
         }
         synchronized (LOCK) {
             IOException failed = null;
             for (int i = 0; i < 2; i++) {
+                boolean reused = connected();
+                boolean opened = false;
                 try {
-                    String out = connection(c).shell(command, timeoutMs);
+                    AdbConnection k = connection(c, searchMs);
+                    opened = true;
+                    String out = k.shell(command, timeoutMs);
                     lastError = null;
                     if (refused(c)) {
                         prefs(c).edit().putBoolean(REFUSED, false).apply();
@@ -174,9 +222,13 @@ final class WirelessAdb {
                     lastError = "This phone no longer accepts the app's key: pair again";
                     throw e;
                 } catch (IOException e) {
-                    // a connection from before Wireless debugging was switched off and on: once more, a new one
                     close();
                     failed = e;
+                    if (!opened || !reused) {
+                        // no way in, or a connection made just now failed: another one finds the same
+                        break;
+                    }
+                    // a connection from before Wireless debugging was switched off and on: once more, a new one
                 }
             }
             lastError = failed.getMessage();

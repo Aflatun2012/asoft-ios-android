@@ -64,14 +64,18 @@ public class HostedLimitActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        refresh(true);
+        refresh(true, false);
     }
 
-    /** Reads the state off the main thread (with adb when the pairing is there and on), then draws. */
-    private void refresh(boolean adb) {
+    /**
+     * Reads the state off the main thread (with adb when the pairing is there and in reach), then draws. @force: the user asked
+     * (Check again), so a try that failed a moment ago does not stand in for this one; opening the screen and the redraws after a
+     * result do not force, and meet the Start's failure at once instead of looking for the port again.
+     */
+    private void refresh(boolean adb, boolean force) {
         final int gen = ++generation;
         new Thread(() -> {
-            HostedPhantom.Reading r = HostedPhantomAccess.read(this, adb);
+            HostedPhantom.Reading r = HostedPhantomAccess.read(this, adb, force);
             HostedPhantom.State s = HostedPhantom.decide(r);
             runOnUiThread(() -> {
                 if (gen != generation || isFinishing() || isDestroyed()) {
@@ -124,7 +128,7 @@ public class HostedLimitActivity extends Activity {
                 add(Ui.capsule(this, HostedLimitText.ACK_BUTTON, true, v -> {
                     HostedPhantomAccess.setAck(this, true);
                     Toast.makeText(this, "Noted. Start tries it.", Toast.LENGTH_SHORT).show();
-                    refresh(false);
+                    refresh(false, false);
                 }), 16);
                 text(HostedLimitText.ACK_NOTE, 12.5f, Ui.FAINT, 6);
             }
@@ -143,7 +147,7 @@ public class HostedLimitActivity extends Activity {
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
         row.addView(Ui.capsule(this, "Check again", !blocks, v -> {
             Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show();
-            refresh(true);
+            refresh(true, true);
         }), new LinearLayout.LayoutParams(-2, -2));
         row.addView(Ui.link(this, "Back", Ui.LINK, v -> finish()), new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
@@ -175,14 +179,14 @@ public class HostedLimitActivity extends Activity {
             text("Needs Android 11 or later.", 14, Ui.DIM, 6);
             return;
         }
-        text(HostedLimitText.liftOffer(paired, WirelessAdb.switchedOn(this) != 0), 14, Ui.DIM, 6);
+        text(HostedLimitText.liftOffer(paired, reading.adbFailure), 14, Ui.DIM, 6);
         add(Ui.capsule(this, HostedLimitText.liftButton(paired), paired, v -> lift()), 12);
     }
 
     // -- the app's own way
 
     private static String why(Exception e) {
-        return WirelessAdb.lastError != null ? WirelessAdb.lastError : String.valueOf(e.getMessage());
+        return HostedPhantomAccess.failure(e);
     }
 
     /**
@@ -196,7 +200,7 @@ public class HostedLimitActivity extends Activity {
         busy = false;
         runOnUiThread(() -> {
             if (!isFinishing() && !isDestroyed()) {
-                refresh(false);
+                refresh(false, false);
             }
         });
     }

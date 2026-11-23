@@ -350,6 +350,7 @@ public class HostedPhantomTest {
         String f = HostedLimitText.finding(HostedPhantom.State.ASSUMED_ON, unread);
         assertTrue(f, f.contains("switch in Developer options is on"));
         assertTrue(f, f.contains("can only be read through adb"));
+        assertTrue(f, f.contains("this app is not paired with Wireless debugging, so it counts as Android's own"));
         assertTrue(HostedLimitText.finding(HostedPhantom.State.LIFTED, withLimit(37, null, 2147483647L)).contains("2147483647"));
         assertTrue(HostedLimitText.finding(HostedPhantom.State.MONITOR_OFF, reading(37, "false")).contains("is off"));
     }
@@ -391,9 +392,41 @@ public class HostedPhantomTest {
     public void theAppsOwnWayIsOfferedByWhatIsThere() {
         assertEquals("Pair Wireless debugging to lift it for me", HostedLimitText.liftButton(false));
         assertEquals("Lift it for me…", HostedLimitText.liftButton(true));
-        assertTrue(HostedLimitText.liftOffer(false, false).contains("pairing code"));
-        assertTrue(HostedLimitText.liftOffer(true, false).contains("Wireless debugging is off now"));
-        assertTrue(HostedLimitText.liftOffer(true, true).contains("asks you before it changes anything"));
+        assertTrue(HostedLimitText.liftOffer(false, null).contains("pairing code"));
+        assertTrue(HostedLimitText.liftOffer(true, null).contains("asks you before it changes anything"));
+        String out = HostedLimitText.liftOffer(true, "the phone is not connected to Wi-Fi, which Wireless debugging needs");
+        assertTrue(out, out.contains("cannot reach it now (the phone is not connected to Wi-Fi"));
+        assertTrue(out, out.contains("asks you before it changes anything"));
+    }
+
+    /** The screen used to say "not paired (or it is off now)" in one place and "The app is paired" in another for the same phone. */
+    @Test
+    public void aPairedAppThatCannotReachAdbIsDescribedTheSameWayEverywhere() {
+        String why = "Wireless debugging's port was not found: is it on, and the phone on Wi-Fi";
+        HostedPhantom.Reading r = reading(37, "true");
+        r.paired = true;
+        r.adbFailure = why;
+        String finding = HostedLimitText.finding(HostedPhantom.State.ASSUMED_ON, r);
+        String offer = HostedLimitText.liftOffer(r.paired, r.adbFailure);
+        String phrase = HostedLimitText.pairingNow(true, why);
+        assertEquals("this app is paired with Wireless debugging but cannot reach it now (" + why + ")", phrase);
+        assertTrue(finding, finding.contains(phrase));
+        // the offer says the same words (capitalised), and never that the app is not paired
+        assertTrue(offer, offer.startsWith(Character.toUpperCase(phrase.charAt(0)) + phrase.substring(1)));
+        assertFalse(finding, finding.contains("not paired"));
+        assertFalse(offer, offer.contains("not paired"));
+        assertFalse(finding, finding.contains("or it is off now"));
+    }
+
+    @Test
+    public void thePairingIsDescribedByWhetherItIsThereAndInReach() {
+        assertEquals("this app is not paired with Wireless debugging", HostedLimitText.pairingNow(false, null));
+        // an unreachable reason means nothing without a pairing
+        assertEquals("this app is not paired with Wireless debugging", HostedLimitText.pairingNow(false, "Wi-Fi is off"));
+        assertTrue(HostedLimitText.pairingNow(true, null).contains("has not read through it yet"));
+        HostedPhantom.Reading r = reading(37, "true");
+        r.paired = true;
+        assertTrue(HostedLimitText.finding(HostedPhantom.State.ASSUMED_ON, r).contains("has not read through it yet"));
     }
 
     // -- the state handling of the lift and the answers
