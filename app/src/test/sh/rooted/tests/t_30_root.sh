@@ -90,7 +90,7 @@ test_T16() {
   fake_uid 0
   for _f in $(script_files); do
     case $_f in
-      */asoft_root.sh) run_sc "$_f" status; assert_rc 3 root; assert_match '^@@REFUSED ASOFT_TEST_ROOT is for tests' "$OUT" ;;
+      */asoft_root.sh) run_sc "$_f" status; assert_rc 3 root; assert_match '^@@REFUSED ASOFT_TEST_ROOT is refused under uid 0' "$OUT" ;;
       */asoft_dev.sh) run_sc "$_f" bootscreen /data/app/a/com.asoft.ios/base.apk 30; assert_rc 3 dev
         assert_match '^@@REFUSED ' "$OUT" ;;
       */asoft_session.sh) run_sc "$_f" --preflight bin/xnuhost 1 full; assert_rc 3 session ;;
@@ -392,11 +392,11 @@ test_T23() {
   printf '#!/system/bin/sh\necho other\n' > "$TW/other.sh"
   _put "$_pname" "$TW/other.sh" "" "$(sha_of "$TW/good.sh")"
   _assert_put_refused "wrong hash"
-  assert_contains "$OUT" 'intact'
+  assert_contains "$OUT" 'damaged or short'
   # short stdin
   _put "$_pname" "$TW/good.sh" "$(($(size_of "$TW/good.sh") + 5))" "$(sha_of "$TW/good.sh")"
   _assert_put_refused "short stdin"
-  assert_contains "$OUT" 'intact'
+  assert_contains "$OUT" 'damaged or short'
   # stdin longer than the claim: only the claimed bytes count, and then the hash differs
   _put "$_pname" "$TW/good.sh" 10 "$(sha_of "$TW/good.sh")"
   _assert_put_refused "long stdin"

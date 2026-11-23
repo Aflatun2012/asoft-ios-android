@@ -113,7 +113,7 @@ final class RootedBootStage {
             case 9:
                 return "The home screen (SpringBoard) is starting";
             case 10:
-                return "iOS is running: waiting for its first picture";
+                return "iOS runs; its first picture is still to come";
             default:
                 return "Stopping Android's framework";
         }

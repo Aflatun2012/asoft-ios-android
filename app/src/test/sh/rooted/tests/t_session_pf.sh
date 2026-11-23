@@ -83,10 +83,10 @@ nobb@no busybox
 bbapplet@lacks the applets: awk
 noresetprop@resetprop
 nsdiffer@init's mount namespace
-notboot@framework is not running
-nozygote@framework is not running
-nosystemserver@framework is not running
-nosf@framework is not running
+notboot@Android's framework is down
+nozygote@Android's framework is down
+nosystemserver@Android's framework is down
+nosf@Android's framework is down
 mountstage@session is open or never returned
 mountset@session is open or never returned
 mountroot@session is open or never returned
@@ -100,7 +100,7 @@ battlow@battery too low
 battunread@battery is not readable
 batttempbad@battery is not readable
 temp420@battery too warm (42.0 degrees
-free1@not enough free space
+free1@below the 2048 MiB a session needs
 nolockw@wake_lock
 notick@not confirmed
 render@render size
@@ -161,12 +161,12 @@ rtunlisted@imgid@does not list
 imgid@noresetprop@changed since
 nobb@nozygote@no busybox
 nsdiffer@nozygote@init's mount namespace
-nozygote@stateopen@framework is not running
+nozygote@stateopen@Android's framework is down
 stateopen@battlow@session is open
 mountstage@nogetevent@session is open or never returned
 battlow@free1@battery too low
 nogetevent@nolockw@getevent is missing
-free1@nolockw@not enough free space
+free1@nolockw@below the 2048 MiB a session needs
 nolockw@notick@wake_lock
 notick@render@not confirmed
 EOF
@@ -198,7 +198,7 @@ test_T06() {
   printf '524287 4096\n' > "$TD/statfs"
   run_pf
   assert_rc 2
-  assert_contains "$OUT" "not enough free space"
+  assert_contains "$OUT" "below the 2048 MiB a session needs"
   printf '524288 4096\n' > "$TD/statfs"
   run_pf
   assert_rc 0 "exactly 2 GiB passes: $OUT"

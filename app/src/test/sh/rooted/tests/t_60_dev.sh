@@ -118,7 +118,7 @@ test_T92() {
   # test variable as root
   _fake_app_process
   fake_uid 0
-  _usage_root() { rm -f "$TD/ap.args"; run_dev bootscreen "$_DEV_APK" 30; assert_rc 3; assert_contains "$OUT" 'ASOFT_TEST_ROOT is for tests'; _no_run root; }
+  _usage_root() { rm -f "$TD/ap.args"; run_dev bootscreen "$_DEV_APK" 30; assert_rc 3; assert_contains "$OUT" 'ASOFT_TEST_ROOT is refused under uid 0'; _no_run root; }
   _usage_root
 }
 reg T-92 dev_refusals

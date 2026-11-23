@@ -40,13 +40,13 @@ test_T70() {
     ret_run "$_who"
     if [ "$_who" = app ]; then
       # the step limits the guard works from (R-7.4): 90 45 120 45 290
-      for _w in '90 end the session' '45 Gate A: nothing of the session is left' '120 Gate B: display and services' \
-        '45 Android in place' '290 Gate C: system_server'; do
+      for _w in '90 end the session' '45 Proof 1: no trace of the session remains' '120 Proof 2: display and services' \
+        '45 Android in place' '290 Proof 3: system_server'; do
         assert_grep "$TD/watch.log" "^$_w\$" "return.watch said '$_w'"
       done
     fi
     assert_inplace
-    assert_out_contains "Return to Android ($_who), session state 'running'"
+    assert_out_contains "return to Android, asked by $_who; state 'running'"
     assert_trace_order \
       '^SIGNAL KILL -20002$' \
       '^SIGNAL KILL 20001$' \
@@ -110,7 +110,7 @@ test_T71() {
   ret_session
   ret_break_F11
   ret_run app
-  assert_failsafe F-11 'stop loop is still running'
+  assert_failsafe F-11 'stop loop of the session has not ended'
   assert_file "$STAGE/control/stop-loop.off"
   assert_no_trace '^PROP ctl\.(start|restart|stop)'
   assert_no_trace '^RESETPROP'
@@ -252,7 +252,7 @@ test_T74() {
 ' 25000 > "$STAGE/control/returning.lock/pid"
   ret_run manual
   assert_rc 0
-  assert_out_contains "another return is running"
+  assert_out_contains "a return is already running as pid"
   assert_eq running "$(ret_state)"
   assert_no_trace '^(PROP|SIGNAL|RESETPROP|SPAWN)'
   assert_file "$STAGE/control/returning.lock/pid"
@@ -265,7 +265,7 @@ test_T74() {
 ' 25001 > "$STAGE/control/returning.lock/pid"
   ret_run manual
   assert_early_inplace
-  assert_out_contains "taking over"
+  assert_out_contains "goes on in its place"
   # the holder is alive but is not a return
   ret_reset
   ret_session
@@ -276,7 +276,7 @@ test_T74() {
 ' 25002 > "$STAGE/control/returning.lock/pid"
   ret_run manual
   assert_early_inplace
-  assert_out_contains "taking over"
+  assert_out_contains "goes on in its place"
   # an empty pid file: wait 2 s, look again; still empty: take over
   ret_reset
   ret_session
@@ -286,7 +286,7 @@ test_T74() {
   ret_run manual
   assert_early_inplace
   assert_trace_order '^SLEEP 2$' '^SIGNAL TERM 20009$'
-  assert_out_contains "taking over"
+  assert_out_contains "goes on in its place"
   # an empty pid file that a return fills in during the wait: leave it to that return
   ret_reset
   ret_session
@@ -298,7 +298,7 @@ test_T74() {
 " > "$ASOFT_TEST_ROOT/data/adb/asoft-ios/control/returning.lock/pid"'
   ret_run manual
   assert_rc 0
-  assert_out_contains "another return is running"
+  assert_out_contains "a return is already running as pid"
   assert_eq running "$(ret_state)"
 }
 reg T-74 return_lock
@@ -349,7 +349,7 @@ test_T76() {
   _b=$(trace_line 'SIGNAL KILL 20009$' | cut -d' ' -f2)
   assert_match '^[0-9]+$' "$_b" "the engine was killed"
   awk -v a="$_a" -v b="$_b" 'BEGIN { exit !(b - a >= 20000 && b - a < 22000) }' || fail "the engine was killed after $((_b - _a)) ms, expected about 20000"
-  # a pid that survives the first kill rounds and dies later in Gate A
+  # a pid that survives the first kill rounds and dies later in Proof 1
   ret_reset
   ret_session
   mkdir -p "$TD/immortal"

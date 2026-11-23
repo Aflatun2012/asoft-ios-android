@@ -1755,7 +1755,7 @@ public class MainActivity extends Activity {
                 .setTitle("Try the rooted mode?")
                 .setMessage("This phone has root, so iOS 27 can run on its own kernel, not in an emulator. It is experimental:\n\n"
                         + "• Android stops while iOS runs: no calls, SMS, alarms or notifications, emergency calls included.\n"
-                        + "• The way back is Volume Up + Volume Down held for 3 seconds.\n"
+                        + "• The way back is both volume keys pressed together for 3 seconds.\n"
                         + "• The phone gets hot, and it can end in a restart.\n"
                         + "• Tested on the Galaxy S25 Ultra only.\n\n"
                         + "Nothing starts from here: the mode's screen shows all of this again, and root is asked for there.")

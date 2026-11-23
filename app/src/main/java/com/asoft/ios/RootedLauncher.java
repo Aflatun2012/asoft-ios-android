@@ -42,25 +42,25 @@ final class RootedLauncher {
     private static final String APK_SUFFIX = "/base.apk";
 
     /** What the app feeds the {@code su} process: nothing, the root script itself (the launcher may install it), or the verb's payload. */
-    enum Stdin { NONE, SCRIPT, DATA }
+    enum Input { NOTHING, OWN_SCRIPT, PAYLOAD }
 
     /** The verbs of the root script; {@code word} is the verb as the script takes it. */
     enum Verb {
-        SETUP("setup", Stdin.SCRIPT),
-        STATUS("status", Stdin.SCRIPT),
-        PUT("put", Stdin.DATA),
-        PREFLIGHT("preflight", Stdin.NONE),
-        START("start", Stdin.NONE),
-        RETURN("return", Stdin.NONE),
-        LOGS("logs", Stdin.NONE),
-        LOGFILE("logfile", Stdin.NONE);
+        SETUP("setup", Input.OWN_SCRIPT),
+        STATUS("status", Input.OWN_SCRIPT),
+        PUT("put", Input.PAYLOAD),
+        PREFLIGHT("preflight", Input.NOTHING),
+        START("start", Input.NOTHING),
+        RETURN("return", Input.NOTHING),
+        LOGS("logs", Input.NOTHING),
+        LOGFILE("logfile", Input.NOTHING);
 
         final String word;
-        final Stdin stdin;
+        final Input input;
 
-        Verb(String word, Stdin stdin) {
+        Verb(String word, Input input) {
             this.word = word;
-            this.stdin = stdin;
+            this.input = input;
         }
     }
 
@@ -164,7 +164,7 @@ final class RootedLauncher {
         for (int i = 0; i < names.length; i++) {
             String value = args.get(i);
             if (!isWord(value)) {
-                out.add(verb.word + ": " + names[i] + " is not a plain word.");
+                out.add(verb.word + ": " + names[i] + " must start with a letter or digit and hold only letters, digits and . _ + , / - (200 at most).");
                 continue;
             }
             String need = shapeNeeded(verb, names[i], value, args);

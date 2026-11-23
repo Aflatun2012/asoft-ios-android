@@ -447,7 +447,7 @@ Rules for `follow`:
 `caption(stage)`, fixed texts: 1 `Reading the kernel`; 2 `Starting the kernel`; 3 `The kernel is running`;
 4 `iOS's system volume is mounted`; 5 `Making iOS's data: the first start takes a few minutes`; 6 `Starting launchd`;
 7 `launchd is up`; 8 `The display server (backboardd) is up`; 9 `The home screen (SpringBoard) is starting`;
-10 `iOS is running: waiting for its first picture`; anything else `Stopping Android's framework`.
+10 `iOS runs; its first picture is still to come`; anything else `Stopping Android's framework`.
 
 `sample(elapsedMs, boundMs)`: the bound (below 1: taken as 1) is cut into `TOP + 3` equal slots; the elapsed time is
 first held between 0 and the bound; slot = elapsed x slots / bound, at most the last slot. Slots 0 to `TOP`: that

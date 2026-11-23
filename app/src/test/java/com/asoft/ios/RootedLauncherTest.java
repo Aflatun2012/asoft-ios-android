@@ -62,14 +62,14 @@ public class RootedLauncherTest {
         for (int i = 0; i < words.length; i++) {
             assertEquals(words[i], verbs[i].word);
         }
-        assertEquals(RootedLauncher.Stdin.SCRIPT, RootedLauncher.Verb.SETUP.stdin);
-        assertEquals(RootedLauncher.Stdin.SCRIPT, RootedLauncher.Verb.STATUS.stdin);
-        assertEquals(RootedLauncher.Stdin.DATA, RootedLauncher.Verb.PUT.stdin);
-        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.PREFLIGHT.stdin);
-        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.START.stdin);
-        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.RETURN.stdin);
-        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.LOGS.stdin);
-        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.LOGFILE.stdin);
+        assertEquals(RootedLauncher.Input.OWN_SCRIPT, RootedLauncher.Verb.SETUP.input);
+        assertEquals(RootedLauncher.Input.OWN_SCRIPT, RootedLauncher.Verb.STATUS.input);
+        assertEquals(RootedLauncher.Input.PAYLOAD, RootedLauncher.Verb.PUT.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.PREFLIGHT.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.START.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.RETURN.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.LOGS.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.LOGFILE.input);
     }
 
     @Test

@@ -669,7 +669,7 @@ public class RootedScriptTest {
     @Test
     public void theDevScriptNeedsATestRootThatIsNeverRoot() throws IOException {
         String t = text("asoft_dev.sh");
-        assertTrue(t.contains("ASOFT_TEST_ROOT is for tests, never as root"));
+        assertTrue(t.contains("ASOFT_TEST_ROOT is refused under uid 0 (it belongs to the test suite)"));
         assertTrue(t.startsWith("#!/system/bin/sh\n"));
     }
 

@@ -100,7 +100,7 @@ final class RootedCheck {
     /** The one sentence why a start would not work now; null when {@link #ready()}. */
     String notReady() {
         if (!status.stagePresent) {
-            return "The mode is not set up on this phone yet.";
+            return "Nothing is prepared for this mode on this phone yet.";
         }
         if (!toPut.isEmpty()) {
             return "This build's scripts are not in the stage yet.";

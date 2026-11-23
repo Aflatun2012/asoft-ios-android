@@ -353,7 +353,7 @@ public class RootedBootStageTest {
         assertEquals("launchd is up", RootedBootStage.caption(7));
         assertEquals("The display server (backboardd) is up", RootedBootStage.caption(8));
         assertEquals("The home screen (SpringBoard) is starting", RootedBootStage.caption(9));
-        assertEquals("iOS is running: waiting for its first picture", RootedBootStage.caption(10));
+        assertEquals("iOS runs; its first picture is still to come", RootedBootStage.caption(10));
         assertEquals("Stopping Android's framework", RootedBootStage.caption(0));
         assertEquals("Stopping Android's framework", RootedBootStage.caption(11));
         assertEquals("Stopping Android's framework", RootedBootStage.caption(-1));

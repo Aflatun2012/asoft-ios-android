@@ -54,7 +54,7 @@ test_T81() {
   ret_run app
   assert_failsafe F-5 'another boot'
 }
-reg T-81 gate_a_fixtures
+reg T-81 proof_1_fixtures
 
 test_T82() {
   ret_session
@@ -67,10 +67,10 @@ test_T82() {
   done
   ret_run app
   assert_inplace
-  assert_out_contains "persist properties that differ (names only): persist.new.thing persist.sys.timezone persist.zz.n1 "
+  assert_out_contains "persist properties changed since the switch (names only): persist.new.thing persist.sys.timezone persist.zz.n1 "
   assert_not_contains "$OUT" "Tokyo" "values are never printed"
   assert_not_contains "$OUT" "secret-value"
-  _names=$(grep -F 'persist properties that differ' "$OUTF" | head -n 1 | sed 's/^.*(names only): //')
+  _names=$(grep -F 'persist properties changed since the switch' "$OUTF" | head -n 1 | sed 's/^.*(names only): //')
   assert_eq 20 "$(printf '%s
 ' "$_names" | wc -w | tr -d ' ')" "at most 20 names"
   assert_no_trace '^PROP persist'
@@ -173,7 +173,7 @@ test_T85() {
   # (8 s after zygote's start; the loop began about 3 s after it)
   assert_match 'user 0 is unlocked after [56] s' "$(grep 'is unlocked after' "$OUTF")"
   _gap=$(ret_gap_ms 'PROP ctl.start zygote$' 'WRITE /sys/power/wake_unlock asoft_session$')
-  awk -v g="$_gap" 'BEGIN { exit !(g >= 28000 && g < 30000) }' || fail "Gate C took $_gap ms, expected 28000"
+  awk -v g="$_gap" 'BEGIN { exit !(g >= 28000 && g < 30000) }' || fail "Proof 3 took $_gap ms, expected 28000"
   assert_file "$STAGE/control/feeder.off"
   # the activity service does not answer but the launcher runs: counted as up
   ret_reset
@@ -184,10 +184,10 @@ test_T85() {
   assert_inplace
   assert_out_contains "the launcher runs although the activity service does not answer"
   _gap=$(ret_gap_ms 'PROP ctl.start zygote$' 'WRITE /sys/power/wake_unlock asoft_session$')
-  awk -v g="$_gap" 'BEGIN { exit !(g >= 22000 && g < 23000) }' || fail "Gate C took $_gap ms, expected 22000"
+  awk -v g="$_gap" 'BEGIN { exit !(g >= 22000 && g < 23000) }' || fail "Proof 3 took $_gap ms, expected 22000"
   # (system_server changing at t = 20, never up at 180 s and no system_server at 60 s are rows F-22, F-24, F-21 of T-77)
 }
-reg T-85 gate_c_timing
+reg T-85 proof_3_timing
 
 # ret_wifictl <mode>: a wifictl helper of the runtime (mode 700 = executable, 600 = not)
 ret_wifictl() {
@@ -314,7 +314,7 @@ test_T88() {
   RC=$?
   assert_rc 0
   assert_eq 1 "$(grep -c '=== \[1/5\] ' "$STAGE/return.log")" "banner of step 1 in the log"
-  assert_eq 1 "$(grep -c '=== Return to Android' "$STAGE/return.log")"
+  assert_eq 1 "$(grep -c '=== return to Android, asked by' "$STAGE/return.log")"
   assert_eq 0 "$(sort "$STAGE/return.log" | uniq -d | grep -c '===')" "no banner twice"
   # otherwise once on standard output and once in the log, the same lines
   ret_reset
@@ -341,27 +341,27 @@ test_R01() {
   ret_session
   ret_early
   ret_run 'a b'
-  assert_out_contains "Return to Android (manual)"
+  assert_out_contains "return to Android, asked by manual;"
   ret_reset
   ret_session
   ret_early
   ret_run 'x;y'
-  assert_out_contains "Return to Android (manual)"
+  assert_out_contains "return to Android, asked by manual;"
   ret_reset
   ret_session
   ret_early
   ret_run 12345678901234567890123456789012345678901
-  assert_out_contains "Return to Android (manual)"
+  assert_out_contains "return to Android, asked by manual;"
   ret_reset
   ret_session
   ret_early
   ret_run 1234567890123456789012345678901234567890
-  assert_out_contains "Return to Android (1234567890123456789012345678901234567890)"
+  assert_out_contains "return to Android, asked by 1234567890123456789012345678901234567890;"
   ret_reset
   ret_session
   ret_early
   run_return
-  assert_out_contains "Return to Android (manual)"
+  assert_out_contains "return to Android, asked by manual;"
   assert_early_inplace
 }
 reg R-01 caller_words
@@ -372,7 +372,7 @@ test_R02() {
   fake_uid 0
   run_return app
   assert_rc 3
-  assert_out_contains "for tests"
+  assert_out_contains "refused under uid 0"
   run_return --guard tok
   assert_rc 3
   run_return reboot
@@ -390,7 +390,7 @@ test_R02() {
 reg R-02 root_and_test_mode
 
 test_R03() {
-  # the session folder is gone: nothing to return from, and nothing was changed
+  # the session folder is gone: no session to end, and nothing was changed
   good_phone
   run_return app
   assert_rc 0

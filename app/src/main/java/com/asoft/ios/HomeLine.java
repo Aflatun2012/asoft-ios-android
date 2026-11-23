@@ -33,7 +33,7 @@ final class HomeLine {
             case UNSUPPORTED:
                 return "Not supported on this phone yet";
             case NOT_SET_UP:
-                return "Not set up on this phone";
+                return "Not prepared on this phone";
             case READY:
                 return "Ready";
             case OPEN:
@@ -56,11 +56,11 @@ final class HomeLine {
                         ? "iOS " + check.image.version + " runs on this phone's own kernel. Android stops while it runs."
                         : "Android stops while iOS runs.";
             case OPEN:
-                return "Hold Volume Up and Volume Down for 3 seconds to go back to Android.";
+                return "Back to Android: press both volume keys together for 3 seconds.";
             case NOT_SET_UP:
-                return check != null && check.notReady() != null ? check.notReady() : "The mode is not set up on this phone yet.";
+                return check != null && check.notReady() != null ? check.notReady() : "Nothing is prepared for this mode on this phone yet.";
             default:
-                return "iOS 27 on this phone's own kernel, not in an emulator. Android stops while it runs.";
+                return "Runs iOS 27 directly on the phone's kernel, without an emulator. Android is stopped meanwhile.";
         }
     }
 }

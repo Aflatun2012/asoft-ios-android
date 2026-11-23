@@ -82,7 +82,7 @@ test_T10() {
   _old=$(sha_of "$STAGE/bin/asoft_root.sh")
   launch setup
   assert_rc 2
-  assert_contains "$OUT" 'did not arrive intact'
+  assert_contains "$OUT" 'came in damaged or short'
   assert_nofile "$STAGE/bin/asoft_root.sh.new"
   assert_eq "$_old" "$(sha_of "$STAGE/bin/asoft_root.sh")" "the old script is untouched"
   # short stdin
@@ -90,7 +90,7 @@ test_T10() {
   RUN_IN=$TW/short.sh
   launch setup
   assert_rc 2
-  assert_contains "$OUT" 'did not arrive intact'
+  assert_contains "$OUT" 'came in damaged or short'
   assert_nofile "$STAGE/bin/asoft_root.sh.new"
 }
 reg T-10 launcher_stdin_hashes_wrong

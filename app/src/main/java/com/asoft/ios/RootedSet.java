@@ -101,7 +101,7 @@ final class RootedSet {
             return "The runtime or the image is missing.";
         }
         if (r.sessionAbi != SESSION_ABI) {
-            return "This runtime speaks session ABI " + r.sessionAbi + " but this app speaks " + SESSION_ABI + ".";
+            return "The runtime in this set was made for session ABI " + r.sessionAbi + "; this app needs " + SESSION_ABI + ".";
         }
         if (!r.imageFormats.contains(i.format)) {
             return "This runtime cannot start an image of format " + i.format + " (it takes " + r.imageFormats + ").";

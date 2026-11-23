@@ -69,7 +69,7 @@ if ! table_ok "$PR/1/mountinfo" || ! table_ok "$PR/self/mountinfo"; then
   exit 2
 fi
 if has_mount "$PR/1/mountinfo" || has_mount "$PR/self/mountinfo"; then
-  answer '@@REFUSED something is mounted in the stage; restart the phone first'
+  answer '@@REFUSED the stage has a mount on it or below it; a restart of the phone clears it'
   exit 2
 fi
 if [ -L "$S" ] || { [ -e "$S" ] && [ ! -d "$S" ]; }; then
@@ -77,7 +77,7 @@ if [ -L "$S" ] || { [ -e "$S" ] && [ ! -d "$S" ]; }; then
   exit 2
 fi
 if [ ! -d "$S" ]; then
-  mkdir -p "$S" 2>/dev/null || { answer '@@FAILED could not make the stage folder'; exit 4; }
+  mkdir -p "$S" 2>/dev/null || { answer '@@FAILED the stage folder cannot be created'; exit 4; }
 fi
 if ! chown "$OW" "$S" 2>/dev/null || ! chmod 0700 "$S" 2>/dev/null; then
   answer '@@FAILED could not set owner and mode of the stage folder'
@@ -85,12 +85,12 @@ if ! chown "$OW" "$S" 2>/dev/null || ! chmod 0700 "$S" 2>/dev/null; then
 fi
 if [ -e "$S/bin" ] || [ -L "$S/bin" ]; then
   if [ -L "$S/bin" ] || [ ! -d "$S/bin" ] || ! roots "$S/bin"; then
-    mv "$S/bin" "$S/bin.old-$(date +%s)-$$" 2>/dev/null || { answer '@@FAILED could not move the old bin folder away'; exit 4; }
+    mv "$S/bin" "$S/bin.old-$(date +%s)-$$" 2>/dev/null || { answer '@@FAILED the old bin folder cannot be renamed'; exit 4; }
   fi
 fi
 if [ ! -d "$S/bin" ]; then
   mkdir "$S/bin" 2>/dev/null && chown "$OW" "$S/bin" 2>/dev/null && chmod 0700 "$S/bin" 2>/dev/null \
-    || { answer '@@FAILED could not make the bin folder'; exit 4; }
+    || { answer '@@FAILED the bin folder cannot be created'; exit 4; }
 fi
 NEW=$ROOT.new
 rm -f "$NEW"
@@ -98,7 +98,7 @@ rm -f "$NEW"
 n=$(stat -c %s "$NEW" 2>/dev/null)
 if [ "$n" != "$BYTES" ] || [ "$(sha_of "$NEW")" != "$SHA" ]; then
   rm -f "$NEW"
-  answer '@@REFUSED the root script did not arrive intact'
+  answer '@@REFUSED the root script came in damaged or short'
   exit 2
 fi
 if ! chown "$OW" "$NEW" 2>/dev/null || ! chmod 0700 "$NEW" 2>/dev/null || ! mv "$NEW" "$ROOT" 2>/dev/null; then

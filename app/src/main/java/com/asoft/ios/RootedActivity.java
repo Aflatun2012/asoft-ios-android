@@ -262,11 +262,11 @@ public class RootedActivity extends Activity {
     }
 
     private static final String[][] WARNINGS = {
-        {"Experimental", "This has run on the Galaxy S25 Ultra only. It can crash, freeze, or end in a restart of the phone."},
+        {"Experimental", "So far only a Galaxy S25 Ultra has run it. It can crash, freeze, or end in a restart of the phone."},
         {"Needs root", "Root is asked for when you continue, never before. Your root manager shows its own question."},
         {"Android stops while iOS runs", "No calls, SMS, alarms or notifications from Android, emergency calls included. "
                 + "Android's apps are closed without saving."},
-        {"The way back", "Hold Volume Up and Volume Down together for 3 seconds. It works whatever iOS does. "
+        {"The way back", "Press both volume keys together for 3 seconds. It works whatever iOS does. "
                 + "If Android cannot be brought back in place, the phone restarts."},
         {"A minute or more before iOS", "From the switch until iOS draws its first picture the display shows ASoftware's boot "
                 + "screen and how far the boot has got (it is dark if that cannot be drawn). Longer the first time: iOS makes its data then."},
@@ -346,7 +346,7 @@ public class RootedActivity extends Activity {
         Ui.text(this, line, st.sessionOpen ? "A session is open" : ready ? "Ready to start" : "Not ready", 17, Ui.TEXT)
                 .setTypeface(Ui.MEDIUM);
         col.addView(line);
-        TextView why = Ui.text(this, col, st.sessionOpen ? "iOS runs now, or a session did not return. Hold Volume Up and Volume Down "
+        TextView why = Ui.text(this, col, st.sessionOpen ? "iOS runs now, or a session did not return. Press both volume keys together "
                 + "for 3 seconds, or go back from here."
                 : ready ? "The image set and the runtime are in place, and the preflight passed."
                 : (ck.notReady() == null ? "Not set up." : ck.notReady()), 13, Ui.DIM);
@@ -397,7 +397,7 @@ public class RootedActivity extends Activity {
             render(RootedJob.state());
         };
         row(g, "Screen quality",
-                "Faster draws iOS at two thirds of the panel's pixels per side and scales it up. Taken at the next start.",
+                "Faster renders iOS smaller (2/3 of the width and of the height) and enlarges it to the panel. Used from the next start on.",
                 fast ? "Faster" : "Full", flip);
 
         if (RootedDev.on(this)) {
@@ -419,7 +419,7 @@ public class RootedActivity extends Activity {
         h.setTypeface(Ui.MEDIUM);
         h.setPadding(dp(18), dp(26), dp(18), dp(10));
         LinearLayout g = group(0);
-        row(g, "Preflight with this build's scripts", "Puts this build's session scripts in the app's own stage, in the place of the "
+        row(g, "Preflight with this build's scripts", "Copies the scripts this app carries into the app's own stage over the "
                 + "ones there, and asks the preflight. Nothing is stopped or started.", "Run", st.sessionOpen ? null : v -> askSetUp());
         row(g, "Boot screen by itself", "Shows the boot screen over Android for " + RootedDev.BOOT_SECONDS
                 + " seconds, walking through its lines, then removes it. No session is started.", "Show",
@@ -431,7 +431,7 @@ public class RootedActivity extends Activity {
         if (st.lastReturn == null && (s.logs == null || s.logs.isEmpty())) {
             return;
         }
-        TextView h = text("The last session", 13, Ui.DIM);
+        TextView h = text("Most recent session", 13, Ui.DIM);
         h.setTypeface(Ui.MEDIUM);
         h.setPadding(dp(18), dp(26), dp(18), dp(10));
         LinearLayout g = group(0);
@@ -494,8 +494,8 @@ public class RootedActivity extends Activity {
     private void askSetUp() {
         new AlertDialog.Builder(this)
                 .setTitle("Put this build's scripts in the stage?")
-                .setMessage("The stage " + RootedLauncher.STAGE + " is made if it is missing, and the two session scripts and the boot "
-                        + "screen's path in it are replaced by this build's where they differ. Nothing is written in "
+                .setMessage("The stage " + RootedLauncher.STAGE + " is created when it does not exist. Where the session scripts or the "
+                        + "path to the boot screen differ from the ones this app carries, they are overwritten. Nothing is written in "
                         + RootedCheck.SET + ".\n\n"
                         + "Then the preflight runs: it only reads. Android keeps running.")
                 .setPositiveButton("Set up and check", (d, w) -> RootedJob.setUp(this))
@@ -527,14 +527,14 @@ public class RootedActivity extends Activity {
                 .setTitle("Start iOS 27?")
                 .setMessage("Android's framework stops now. Calls, SMS, alarms and notifications stop with it, emergency calls "
                         + "included, and Android's apps close without saving.\n\n"
-                        + "The display shows the boot screen for a minute or more (dark if it cannot be drawn). To come back, hold "
-                        + "Volume Up and Volume Down together for 3 seconds; if Android cannot be brought back in place, the phone restarts.\n\n"
+                        + "The display shows the boot screen for a minute or more (dark if it cannot be drawn). The way back: press "
+                        + "both volume keys together for 3 seconds; if Android cannot be brought back in place, the phone restarts.\n\n"
                         + "Experimental. The phone gets hot. Tested on the Galaxy S25 Ultra only.")
                 .setNegativeButton("Cancel", null);
         if (RootedDev.on(this)) {
             // a first switch test: unchecked every time, so that it never sticks to a later start
             final CheckBox back = new CheckBox(this);
-            back.setText("Come back by itself after " + RootedDev.RETURN_FIRST + " s unless iOS is up (first switch test)");
+            back.setText("Return on its own " + RootedDev.RETURN_FIRST + " s after the start unless iOS is up (first switch test)");
             back.setTextColor(Ui.TEXT);
             LinearLayout pad = new LinearLayout(this);
             pad.setPadding(dp(20), dp(6), dp(20), 0);
@@ -551,7 +551,7 @@ public class RootedActivity extends Activity {
     private void askBack() {
         new AlertDialog.Builder(this)
                 .setTitle("Go back to Android?")
-                .setMessage("This asks the session script to return to Android now. If it cannot be done in place, the phone restarts.")
+                .setMessage("The session script is asked to bring Android back now. Where Android cannot come back in place, the phone restarts instead.")
                 .setPositiveButton("Go back", (d, w) -> RootedJob.back(this))
                 .setNegativeButton("Cancel", null)
                 .show();

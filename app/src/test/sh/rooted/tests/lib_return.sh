@@ -145,7 +145,7 @@ ret_unlock_at() {
   if [ "$1" != never ]; then ret_world_secs unlock_at "$1"; fi
 }
 
-# ret_services: the services the gates wait for, and the composer's interface
+# ret_services: the services the proofs wait for, and the composer's interface
 ret_services() {
   mkdir -p "$TD/services/android.hardware.graphics.composer3.IComposer"
   for _s in vold SurfaceFlinger media.audio_policy media.audio_flinger installd android.hardware.graphics.composer3.IComposer/default; do
@@ -404,7 +404,7 @@ ret_break_F16() { ret_world sf_stuck; }
 ret_break_F16b() { rm -f "$TD/services/SurfaceFlinger"; }            # registered under no name
 ret_break_F17() { rm -f "$TD/services/media.audio_policy"; }
 ret_break_F18() { ret_world reappear; }
-# ret_break_F19 [name]: a service of Gate B's last list that is not registered (default installd); two of them are
+# ret_break_F19 [name]: a service of Proof 2's last list that is not registered (default installd); two of them are
 # checked earlier as well (F-16, F-17), so those go away only after that check
 ret_break_F19() {
   case ${1:-installd} in
@@ -420,7 +420,7 @@ ret_break_F23() { ret_world_secs zygote_stops_at 10; ret_unlock_at never; }
 ret_break_F24() { ret_unlock_at never; }
 ret_break_F25() { true > "$TD/no_awk"; rm -f "$T/data/adb/ksu/bin/busybox"; }
 ret_break_F25dead() { fx_dead_awk; }                                   # an awk that does nothing
-# a grep or an ls that cannot do what the gates' searches need on /proc (the other uses of both still work)
+# a grep or an ls that cannot do what the proofs' searches need on /proc (the other uses of both still work)
 ret_break_F25grep() {
   _rg=$(command -v grep)
   write_fake grep <<EOS

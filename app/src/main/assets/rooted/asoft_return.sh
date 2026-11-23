@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # asoft_return.sh: the return script of ASoftware iOS's rooted mode (specification section 7).
 #
-# It ends the iOS guest, proves that nothing of the session is left and that Android's boot-time
+# It ends the iOS guest, proves that no trace of the session remains and that Android's boot-time
 # daemons are intact, restarts the display and audio stack, starts Android's zygote again, waits
 # until system_server is up and the user is unlocked, and records how it ended. Any check that is
 # not exactly right restarts the phone instead ("failsafe"): a restart is always a correct way
@@ -687,7 +687,7 @@ if [ ${#WHO} -gt 40 ]; then WHO=manual; fi
 # ---- hygiene (R-7.3) ---------------------------------------------------------------------------
 
 if [ $TEST = 1 ] && [ "$MYUID" = 0 ]; then
-  printf '%s\n' "asoft_return.sh: ASOFT_TEST_ROOT is for tests, never as root"
+  printf '%s\n' "asoft_return.sh: ASOFT_TEST_ROOT is refused under uid 0 (it belongs to the test suite)"
   exit 3
 fi
 if [ $TEST = 0 ] && [ "$MYUID" != 0 ]; then
@@ -967,7 +967,7 @@ end_engine() {
   fi
   LEFT=$(leftovers)
   if [ -n "$LEFT" ]; then
-    say "ending what is left of the session: $(printf '%s' "$LEFT" | tr '\n' ' ')"
+    say "killing the session's remaining processes: $(printf '%s' "$LEFT" | tr '\n' ' ')"
     ee_r=0
     while [ -n "$LEFT" ] && [ $ee_r -lt 5 ]; do
       kill_left
@@ -1007,7 +1007,7 @@ restore_backlight() {
     if a_write "$rb_p" "$rb_v"; then
       say "backlight $rb_p back to $rb_v"
     else
-      say "backlight $rb_p could not be written (not fatal)"
+      say "writing backlight $rb_p failed (not fatal)"
     fi
   done < "$CTL/base/backlight"
   return 0
@@ -1125,7 +1125,7 @@ step1() {
   fi
 }
 
-# ---- step 2: Gate A ------------------------------------------------------------------------------
+# ---- step 2: Proof 1 ------------------------------------------------------------------------------
 
 # persist_diff: names (at most 20, never values) of persist.* properties that differ from the baseline
 persist_diff() {
@@ -1145,9 +1145,9 @@ persist_diff() {
     }' | sort -u | head -n 20
 }
 
-# gate_a: nothing of the session is left (R-7.20)
-gate_a() {
-  step 2 "Gate A: nothing of the session is left" 45
+# proof_1: no trace of the session remains (R-7.20)
+proof_1() {
+  step 2 "Proof 1: no trace of the session remains" 45
   # a task list that cannot be read would read as "no task left"
   if [ -n "$CG" ] && [ ! -r "$CG/cgroup.procs" ]; then
     failsafe "F-3: the session cgroup's task list cannot be read, so nothing can be shown to be gone"
@@ -1231,10 +1231,10 @@ gate_a() {
   fi
 
   ga_d=$(persist_diff | tr '\n' ' ')
-  say "Gate A passed: no session process, the stage mounted nowhere, vold, keystore2 and servicemanager as at the switch, SELinux $ga_c, persist properties that differ (names only): ${ga_d:-none}"
+  say "Proof 1 passed: not one session process, no mount of the stage; vold, keystore2 and servicemanager keep their pids of the switch; SELinux $ga_c; persist properties changed since the switch (names only): ${ga_d:-none}"
 }
 
-# ---- step 3: Gate B ------------------------------------------------------------------------------
+# ---- step 3: Proof 2 ------------------------------------------------------------------------------
 
 # stoploop_alive: some pid of stop-loop.pid still runs the stop loop
 stoploop_alive() {
@@ -1266,7 +1266,7 @@ find_composer() {
 # counters are put back in memory only (R-7.22)
 boot_counters() {
   if [ -z "$RESETPROP" ]; then
-    say "no resetprop found: Android's boot counters stay as they are"
+    say "no resetprop found: Android's boot counters are left unchanged"
     return 0
   fi
   while read -r bc_n; do
@@ -1308,7 +1308,7 @@ restart_composer() {
     rcm_r=$((rcm_r + 1))
   done
   if [ $rcm_ok = 0 ]; then
-    failsafe "F-14: the display composer $COMPOSER did not restart (old pid '${rcm_old:-none}', state '$(getprop "init.svc.$COMPOSER")')"
+    failsafe "F-14: display composer $COMPOSER is not back (old pid '${rcm_old:-none}', state '$(getprop "init.svc.$COMPOSER")')"
   fi
   rcm_if=0
   if grep -rqsF -e android.hardware.graphics.composer3 "$TR/vendor/etc/vintf/" 2>/dev/null; then
@@ -1353,7 +1353,7 @@ restart_surfaceflinger() {
     rsf_r=$((rsf_r + 1))
   done
   if [ -z "$SF_NEW" ]; then
-    failsafe "F-16: surfaceflinger did not restart (pid before '${SF_OLD:-none}', now '$(pidof surfaceflinger)')"
+    failsafe "F-16: surfaceflinger is not back (pid before '${SF_OLD:-none}', now '$(pidof surfaceflinger)')"
   fi
   if ! wait_service SurfaceFlinger 10; then
     failsafe "F-16: surfaceflinger (pid $SF_NEW) did not register as SurfaceFlinger"
@@ -1381,9 +1381,9 @@ restart_audio() {
   say "audioserver, cameraserver, media, wificond and the other services were restarted"
 }
 
-# gate_b: display and services (R-7.21 to R-7.26)
-gate_b() {
-  step 3 "Gate B: display and services" 120
+# proof_2: display and services (R-7.21 to R-7.26)
+proof_2() {
+  step 3 "Proof 2: display and services" 120
   # The stop loop ends late on purpose: its last ctl.stop could land after a start.
   mark "$CTL/stop-loop.off"
   gb_r=1
@@ -1392,9 +1392,9 @@ gate_b() {
     nap 0.2
     gb_r=$((gb_r + 1))
   done
-  if stoploop_alive; then failsafe "F-11: the session's stop loop is still running"; fi
+  if stoploop_alive; then failsafe "F-11: the stop loop of the session has not ended"; fi
   if [ "$(getprop init.svc.zygote)" = running ] || [ -n "$(pidof system_server)" ]; then
-    failsafe "F-12: zygote or system_server started before the return was ready"
+    failsafe "F-12: zygote or system_server came up before the return let them"
   fi
   boot_counters
   restart_composer
@@ -1402,12 +1402,12 @@ gate_b() {
   restart_audio
   LEFT=$(leftovers)
   if [ -n "$LEFT" ]; then
-    failsafe "F-18: processes of the session appeared again: $(printf '%s' "$LEFT" | tr '\n' ' ')"
+    failsafe "F-18: session processes are back: $(printf '%s' "$LEFT" | tr '\n' ' ')"
   fi
   for gb_n in vold SurfaceFlinger media.audio_policy media.audio_flinger installd; do
     if ! wait_service "$gb_n" 5; then failsafe "F-19: the service $gb_n is not registered"; fi
   done
-  say "Gate B passed: display composer, surfaceflinger, audio and the core services are registered, SELinux $(getenforce)"
+  say "Proof 2 passed: display composer, surfaceflinger, audio and the core services are registered, SELinux $(getenforce)"
 }
 
 # ---- step 4: Android in place --------------------------------------------------------------------
@@ -1424,7 +1424,7 @@ usb_state() {
   un_u=$RD
   rd1 "$TR/sys/class/power_supply/usb/online"
   un_o=${RD:-?}
-  say "usb: state $(getprop sys.usb.state), config $(getprop sys.usb.config), UDC ${un_c:-?} $un_s; bound '$un_u', adbd $(getprop init.svc.adbd), ffs.ready $(getprop sys.usb.ffs.ready), cable $un_o"
+  say "usb: sys.usb.state=$(getprop sys.usb.state) sys.usb.config=$(getprop sys.usb.config) udc=${un_c:-?}/$un_s bound='$un_u' adbd=$(getprop init.svc.adbd) ffs.ready=$(getprop sys.usb.ffs.ready) cable=$un_o"
 }
 
 # restore_usb: only with repairs switched on (R-7.27); never a failsafe
@@ -1491,11 +1491,11 @@ step4() {
   say "zygote started"
 }
 
-# ---- step 5: Gate C ------------------------------------------------------------------------------
+# ---- step 5: Proof 3 ------------------------------------------------------------------------------
 
-# gate_c: system_server is up and the user is unlocked (R-7.29)
-gate_c() {
-  step 5 "Gate C: system_server" 290
+# proof_3: system_server is up and the user is unlocked (R-7.29)
+proof_3() {
+  step 5 "Proof 3: system_server" 290
   gc_t0=$(now)
   SS=
   while :; do
@@ -1546,7 +1546,7 @@ gate_c() {
 
 # ---- the locks and the guard of the return (R-7.7 to R-7.10) ---------------------------------------
 
-# tools_work: the two tools the gates' searches rest on do what they must (R-7.3): grep -l -F names the file it found
+# tools_work: the two tools the proofs' searches rest on do what they must (R-7.3): grep -l -F names the file it found
 # something in, and ls -l prints a namespace link as a link
 tools_work() {
   tw_f=$TR/proc/self/mountinfo
@@ -1558,7 +1558,7 @@ tools_work() {
 take_lock() {
   if mkdir "$CTL/returning.lock" 2>/dev/null; then return 0; fi
   if [ ! -d "$CTL" ]; then
-    say "there is no session folder; nothing to return from"
+    say "no session folder exists, so there is no session to end"
     exit 0
   fi
   # not "it exists" but "it cannot be made": the control folder cannot be written
@@ -1569,10 +1569,10 @@ take_lock() {
     rd1 "$CTL/returning.lock/pid"
   fi
   if [ -n "$RD" ] && [ "$RD" != "$$" ] && pid_alive "$RD" && proc_has "$RD" asoft_return.sh; then
-    say "another return is running (pid $RD); leaving it to that one"
+    say "a return is already running as pid $RD; this one stops here"
     exit 0
   fi
-  say "the return that held the lock is gone; taking over"
+  say "the return that took the lock has died; this one goes on in its place"
   return 0
 }
 
@@ -1648,7 +1648,7 @@ rd1 "$TR/proc/sys/kernel/random/boot_id"
 BOOTID=$RD
 read_state "$CTL/state"
 ST=$STATE
-say "=== Return to Android ($WHO), session state '$ST', boot $BOOTID ==="
+say "=== return to Android, asked by $WHO; state '$ST'; boot $BOOTID ==="
 
 # What the state decides on. A control folder of another boot (or half made) cannot hold a session that is
 # alive, and nothing recorded in it may be used as a target: it counts as an empty state (R-7.6).
@@ -1679,7 +1679,7 @@ esac
 
 # From here on the return judges everything with awk; without one nothing can be checked.
 if ! have_awk; then failsafe "F-25: there is no awk to check with (no awk that runs, as a command or in a busybox)"; fi
-if ! tools_work; then failsafe "F-25: grep -l -F or ls -l does not work on /proc, so the gates cannot search the processes"; fi
+if ! tools_work; then failsafe "F-25: grep -l -F or ls -l does not work on /proc, so the proofs cannot search the processes"; fi
 
 take_lock
 if ! put1 "$CTL/returning.lock/pid" "$$"; then failsafe "F-26: the return's pid cannot be written into its lock"; fi
@@ -1688,10 +1688,10 @@ take_stop_lock
 arm_guard
 
 step1
-gate_a
-gate_b
+proof_1
+proof_2
 step4
-gate_c
+proof_3
 
 outcome inplace "$BOOTID"
 finished

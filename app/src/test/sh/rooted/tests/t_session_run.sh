@@ -302,7 +302,7 @@ test_T40() {
     assert_no_trace '^SIGNAL KILL'
     assert_no_trace '^SPAWN inner'
     assert_nofile "$STAGE/control/stopped"
-    assert_contains "$OUT" "could not be armed"
+    assert_contains "$OUT" "arming the way back failed"
     assert_contains "$OUT" "Android was NOT stopped"
     assert_file_eq "$TD/return_calls" switch-not-armed
     # the way back was waited for 25 rounds when a helper or a key reader never appeared
@@ -334,7 +334,7 @@ test_T41() {
   assert_no_trace '^SIGNAL KILL'
   assert_nofile "$STAGE/control/stopped"
   assert_nofile "$STAGE/control/stop.lock"
-  assert_contains "$OUT" "a return was asked before the stop"
+  assert_contains "$OUT" "the return request came before the stop"
   assert_contains "$OUT" "asked"
   # asked before step 2's last check (not a case of the specification): Android's framework is not stopped either
   sess_reset
@@ -376,7 +376,7 @@ test_T42() {
   assert_trace_order '^PROP ctl.stop zygote$'
   assert_no_trace '^SPAWN inner'
   assert_no_trace '^SPAWN display'
-  assert_contains "$OUT" "a return was asked before the guest was started"
+  assert_contains "$OUT" "the return request came before the guest was started"
   assert_nofile "$STAGE/control/stop.lock"
   # the state is still starting: the return (a stub here) does the rest; with the real return the stopped mark is what
   # it restores in place by
@@ -467,7 +467,7 @@ test_T46() {
   assert_rc 0
   assert_no_trace '^SPAWN display'
   assert_contains "$OUT" "no display helper"
-  assert_contains "$OUT" "screen is not shown"
+  assert_contains "$OUT" "nothing of the guest will be on the display"
   assert_contains "$OUT" "=== SESSION LAUNCHED ==="
   assert_nofile "$STAGE/control/display.pid"
   # present: the command shape of R-6.28, its pid recorded, in the engine-less init namespace, joined to the cgroup
@@ -585,7 +585,7 @@ test_T48() {
   assert_rc 0
   assert_no_trace '^SPAWN usb-watch'
   assert_grep "$STAGE/control/base/usb" '^adb=0$'
-  assert_contains "$OUT" "USB watcher not started"
+  assert_contains "$OUT" "no USB watcher: USB debugging is off"
   assert_trace_order '^SPAWN stop-loop ' '^SPAWN feeder '
   # adb from the persistent config only
   sess_reset

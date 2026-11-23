@@ -176,7 +176,7 @@ EOF2
     esac
     run_inner
     assert_rc 70 "fault $_id"
-    assert_eq "asoft inner: ended with status 70 in step: $_step" "$(_inner_last)" "fault $_id: last line"
+    assert_eq "asoft inner: exit status 70, last step $_step" "$(_inner_last)" "fault $_id: last line"
     assert_no_trace '^EXEC ' "fault $_id"
     assert_contains "$OUT" "asoft inner: " "fault $_id"
   done < "$TW/faults"
@@ -224,7 +224,7 @@ test_T54b() {
   hook_act_on "$_lastlook" "$_empty"
   run_inner
   assert_rc 70
-  assert_eq "asoft inner: ended with status 70 in step: lastlook" "$(_inner_last)"
+  assert_eq "asoft inner: exit status 70, last step lastlook" "$(_inner_last)"
   assert_contains "$OUT" "(state '')"
   assert_trace_count '^SLEEP 0.1$' 1
   assert_no_trace '^EXEC '
@@ -232,7 +232,7 @@ test_T54b() {
   true > "$_state"
   run_inner
   assert_rc 70
-  assert_eq "asoft inner: ended with status 70 in step: state" "$(_inner_last)"
+  assert_eq "asoft inner: exit status 70, last step state" "$(_inner_last)"
   assert_trace_count '^SLEEP 0.1$' 1
   assert_no_trace '^EXEC '
   # any other word at the last look (returning, failed) still ends it
@@ -283,7 +283,7 @@ _recheck_case() {
   _recheck_hook "$_rg" "$2"
   run_inner
   assert_rc 70 "change $1: $OUT"
-  assert_eq "asoft inner: ended with status 70 in step: recheck" "$(_inner_last)" "change $1: last line"
+  assert_eq "asoft inner: exit status 70, last step recheck" "$(_inner_last)" "change $1: last line"
   assert_contains "$OUT" "the set changed between the preflight and the mounts" "change $1"
   assert_contains "$OUT" "$3" "change $1"
   assert_no_trace '^EXEC ' "change $1"

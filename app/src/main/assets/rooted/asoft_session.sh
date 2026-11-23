@@ -950,7 +950,7 @@ pf_phone() {
     END { if (ok) print "ok"; else if (pre) print "dev"; else print "model " sup }')
   case $pf_verdict in
     ok) ;;
-    dev) pf_refuse "this phone is not supported: model ${pf_model:-unknown} has device ${pf_dev:-unknown} and SoC ${pf_soc:-unknown}, which this build does not support" ;;
+    dev) pf_refuse "this phone is not supported: model ${pf_model:-unknown} has device ${pf_dev:-unknown} and SoC ${pf_soc:-unknown}, a combination this build has no profile for" ;;
     *) pf_refuse "unsupported phone model ${pf_model:-unknown}; supported (model prefix, device, SoC): ${pf_verdict#model }" ;;
   esac
   pf_row "model $pf_model device $pf_dev soc $pf_soc"
@@ -1042,14 +1042,14 @@ pf_image() {
 
 pf_tools() {
   find_tools
-  [ -n "$BUSYBOX" ] || pf_refuse "no busybox at the root manager's paths"
+  [ -n "$BUSYBOX" ] || pf_refuse "no busybox in any root manager's folder"
   pf_have=$("$BUSYBOX" --list 2>/dev/null)
   pf_miss=
   for pf_n in sh mount unshare nsenter setsid awk grep sed; do
     printf '%s\n' "$pf_have" | grep -qx "$pf_n" || pf_miss="$pf_miss $pf_n"
   done
   [ -z "$pf_miss" ] || pf_refuse "the busybox lacks the applets:$pf_miss"
-  [ -n "$RESETPROP" ] || pf_refuse "no resetprop at the root manager's paths (Android's boot counters could not be put back on the return)"
+  [ -n "$RESETPROP" ] || pf_refuse "no resetprop in any root manager's folder (without it the return cannot restore Android's boot counters)"
   pf_row "busybox ${BUSYBOX#$TR}"
 }
 
@@ -1061,7 +1061,7 @@ pf_init_ns() {
 
 # group A: the phone and its files (R-5.2 to R-5.10)
 pf_group_a() {
-  [ "$ABI" = 1 ] || pf_refuse "the runtime speaks session ABI $ABI, this app speaks 1; update the app or the runtime"
+  [ "$ABI" = 1 ] || pf_refuse "session ABI $ABI in the runtime, 1 in this app; update the older of the two"
   if [ $TEST = 0 ] && [ "$MYUID" != 0 ]; then pf_refuse "not root"; fi
   command -v sha256sum > /dev/null 2>&1 || pf_refuse "sha256sum is missing"
   # nothing below may be judged without an awk that runs (R-1.5): the layer proved it, or there is none
@@ -1080,20 +1080,20 @@ pf_group_a() {
 pf_android_whole() {
   if [ "$(getprop sys.boot_completed)" != 1 ] || [ "$(getprop init.svc.zygote)" != running ] \
     || [ -z "$(pidof system_server 2> /dev/null)" ] || [ "$(getprop init.svc.surfaceflinger)" != running ]; then
-    pf_refuse "Android's framework is not running (another session or a return is in progress): restart the phone first"
+    pf_refuse "Android's framework is down (a session is open or a return is still running); a restart of the phone is needed first"
   fi
 }
 
 pf_no_session_left() {
   pf_m=$(mount_hits "$TR/proc/self/mountinfo")
   if [ -n "$pf_m" ]; then
-    pf_refuse "a session is open or never returned (mounted: $(printf '%s' "$pf_m" | tr '\n' ' ')); restart the phone first"
+    pf_refuse "a session is open or never returned (mounted: $(printf '%s' "$pf_m" | tr '\n' ' ')); a restart of the phone is needed first"
   fi
   rd1 "$CONTROL/boot"
   if [ -n "$RD" ] && [ "$RD" = "$(cat "$TR/proc/sys/kernel/random/boot_id" 2> /dev/null)" ]; then
     if read_state "$CONTROL/state"; then
       case $STATE in
-        starting|running|returning) pf_refuse "a session is open (state $STATE); restart the phone first" ;;
+        starting|running|returning) pf_refuse "a session is open (state $STATE); a restart of the phone is needed first" ;;
       esac
     fi
   fi
@@ -1102,12 +1102,12 @@ pf_no_session_left() {
     pf_p=$RD
     rd1 "$CONTROL/mntns"
     if is_uint "$pf_p" && [ -n "$RD" ] && [ "$(ns_of "$pf_p")" = "$RD" ]; then
-      pf_refuse "a session's engine (pid $pf_p) still runs in its mount namespace; restart the phone first"
+      pf_refuse "a session's engine (pid $pf_p) still runs in its mount namespace; a restart of the phone is needed first"
     fi
   fi
   if [ -f "$TR/sys/fs/cgroup/asoft_session/cgroup.procs" ]; then
     for pf_p in $(head -n 3 "$TR/sys/fs/cgroup/asoft_session/cgroup.procs" 2> /dev/null); do
-      if pid_alive "$pf_p"; then pf_refuse "a session's process (pid $pf_p) is still in the session cgroup; restart the phone first"; fi
+      if pid_alive "$pf_p"; then pf_refuse "a session's process (pid $pf_p) is still in the session cgroup; a restart of the phone is needed first"; fi
     done
   fi
 }
@@ -1139,7 +1139,7 @@ pf_free_space() {
   pf_fs=$(stat -f -c '%a %S' "$TR/data" 2> /dev/null)
   pf_bytes=$(awk -v s="$pf_fs" 'BEGIN { split(s, a, " "); printf "%.0f", a[1] * a[2] }')
   if ! num_ge "$pf_bytes" 2147483648; then
-    pf_refuse "not enough free space on /data: $(awk -v b="$pf_bytes" 'BEGIN { printf "%d", b / 1048576 }') MiB, at least 2048 MiB are needed"
+    pf_refuse "/data has $(awk -v b="$pf_bytes" 'BEGIN { printf "%d", b / 1048576 }') MiB free, below the 2048 MiB a session needs"
   fi
   pf_row_free="free $(awk -v b="$pf_bytes" 'BEGIN { printf "%d", b / 1048576 }')"
 }
@@ -1150,7 +1150,7 @@ pf_group_b() {
   pf_no_session_left
   pf_ways_back
   pf_free_space
-  [ -w "$TR/sys/power/wake_lock" ] || pf_refuse "/sys/power/wake_lock is not writable (the phone would sleep with the framework stopped)"
+  [ -w "$TR/sys/power/wake_lock" ] || pf_refuse "/sys/power/wake_lock is not writable (without it the phone could fall asleep while Android's framework is stopped)"
   if [ "${ASOFT_APP:-}" = 1 ] && [ "${ASOFT_ACK:-}" != 1 ]; then
     pf_refuse "the experimental step was not confirmed"
   fi
@@ -1341,9 +1341,9 @@ release_lock() {
   return 0
 }
 
-# close_for_return <what>: a return was asked before <what>: the session ends here (the return restores Android)
+# close_for_return <what>: the return request came before <what>: this session stops here (the return brings Android back)
 close_for_return() {
-  say "a return was asked before $1 (request: $(request_head)); the session ends here and the return restores Android"
+  say "the return request came before $1 (request: $(request_head)); this session stops here and the return brings Android back"
   release_lock
   exit 4
 }
@@ -1385,25 +1385,25 @@ step_two() {
   done
   s2_faults=
   rd1 "$CONTROL/watcher.pid"
-  if ! is_uint "$RD" || ! pid_alive "$RD"; then s2_faults="$s2_faults the watcher is not running;"; fi
+  if ! is_uint "$RD" || ! pid_alive "$RD"; then s2_faults="$s2_faults the watcher is gone;"; fi
   s2_cnt=$(count_lines "$CONTROL/keys/pids")
   if [ "$s2_cnt" != "$EXPECT" ]; then s2_faults="$s2_faults $s2_cnt key readers are listed, $EXPECT expected;"; fi
   if [ -f "$CONTROL/keys/pids" ]; then
     while read -r s2_p; do
-      if ! is_uint "$s2_p" || ! pid_alive "$s2_p"; then s2_faults="$s2_faults key reader $s2_p is not running;"; fi
+      if ! is_uint "$s2_p" || ! pid_alive "$s2_p"; then s2_faults="$s2_faults key reader $s2_p is gone;"; fi
     done < "$CONTROL/keys/pids"
   fi
   if ! tr ' ' '\n' < "$TR/sys/power/wake_lock" 2> /dev/null | grep -qxF asoft_session; then
-    s2_faults="$s2_faults the wakelock asoft_session is not held;"
+    s2_faults="$s2_faults the asoft_session wakelock is missing;"
   fi
   if [ -n "$s2_faults" ]; then
-    say "the way back could not be armed:$s2_faults Android was NOT stopped"
+    say "arming the way back failed:$s2_faults Android was NOT stopped"
     set_state failed
     a_return switch-not-armed
     exit 4
   fi
-  say "way back armed: hold volume up and volume down for 3 s; key devices: $(printf '%s' "$KEYDEVS" | tr '\n' ' '); watcher $(cat "$CONTROL/watcher.pid"), key readers $(tr '\n' ' ' < "$CONTROL/keys/pids")"
-  say "last resort: hold power and volume down until the phone restarts (about 7 s)"
+  say "way back armed: both volume keys pressed together for 3 s; key devices: $(printf '%s' "$KEYDEVS" | tr '\n' ' '); watcher $(cat "$CONTROL/watcher.pid"), key readers $(tr '\n' ' ' < "$CONTROL/keys/pids")"
+  say "last resort: keep power and volume down pressed; the phone restarts after about 7 s"
   check_return "Android's framework is stopped"
 }
 
@@ -1551,7 +1551,7 @@ step_three() {
   if [ "$(sed -n 's/^adb=//p' "$CONTROL/base/usb")" = 1 ]; then
     spawn_helper usb-watch "$CONTROL/usb.log" --usb-watch
   else
-    say "USB watcher not started (USB debugging was off)"
+    say "no USB watcher: USB debugging is off"
   fi
   feed_watchdogs_once
   spawn_helper feeder /dev/null --feed
@@ -1588,7 +1588,7 @@ start_display_helper() {
       say "the display helper is not there (pid hint '$SPAWN_PID' has no oneios-display command line): the guest's screen is not shown"
     fi
   else
-    say "the runtime has no display helper: the guest's screen is not shown"
+    say "the runtime holds no display helper; nothing of the guest will be on the display"
   fi
 }
 
@@ -1669,7 +1669,7 @@ STEP=start
 # inner_exit: the EXIT trap; says where the inner shell stopped, and turns a failed exec into status 71
 inner_exit() {
   ie_rc=$?
-  printf 'asoft inner: ended with status %s in step: %s\n' "$ie_rc" "$STEP"
+  printf 'asoft inner: exit status %s, last step %s\n' "$ie_rc" "$STEP"
   if [ "$STEP" = exec ] && [ "$ie_rc" != 0 ]; then
     printf 'asoft inner: the engine could not be executed\n'
     exit 71
@@ -1737,7 +1737,7 @@ mode_inner() {
     die "this shell is still in init's mount namespace; nothing may be mounted"
   fi
   STEP=private
-  a_mount --make-rprivate / || die "could not make the mounts private"
+  a_mount --make-rprivate / || die "making the mount tree private failed"
   STEP=tmpfs
   a_mount -t tmpfs -o mode=0755,size=1m,nosuid,nodev tmpfs "$STAGE_L/view" || die "could not mount the view's tmpfs"
   for in_n in runtime image data session; do
@@ -1750,7 +1750,7 @@ mode_inner() {
   a_mount --bind "$STAGE_L/session" "$STAGE_L/view/session" || die "could not bind the session folder"
   STEP=readonly
   for in_n in runtime image; do
-    a_mount -o remount,bind,ro "$STAGE_L/view/$in_n" "$STAGE_L/view/$in_n" || die "could not make $in_n read only"
+    a_mount -o remount,bind,ro "$STAGE_L/view/$in_n" "$STAGE_L/view/$in_n" || die "remounting $in_n read-only failed"
   done
   STEP=writable
   for in_n in data session; do
@@ -1790,10 +1790,10 @@ mode_inner() {
     if a_write /sys/fs/cgroup/asoft_session/cgroup.procs "$$"; then
       say "inner shell is in the session cgroup /sys/fs/cgroup/asoft_session"
     else
-      say "could not join the session cgroup; the return will then end the session by its mount namespace"
+      say "could not join the session cgroup; the return will then end the session through its mount namespace"
     fi
   else
-    say "no cgroup v2 controllers here: the return will end the session by its mount namespace"
+    say "no cgroup v2 controllers here: the return will end the session through its mount namespace"
   fi
   STEP=pidfile
   printf '%s\n' "$$" > "$(cover_path /data/session/xnuhost.pid)" || die "could not write session/xnuhost.pid"
@@ -1888,7 +1888,7 @@ watcher_phase_one() {
     read_state "$CONTROL/state"
     [ "$STATE" = starting ] || break
     if request_exists; then
-      watcher_go "a return was asked before the guest started ($(request_head))"
+      watcher_go "the return request came before the guest was started ($(request_head))"
     fi
     if [ $w1_n -ge 120 ]; then watcher_go "the session did not start the guest within 120 s"; fi
     nap 1
@@ -1897,7 +1897,7 @@ watcher_phase_one() {
   case $STATE in
     running) ;;
     returning|returned)
-      say "watcher: a return is under way or done (state '$STATE'); nothing to do"
+      say "watcher: state '$STATE' means a return has begun or finished; the watcher ends"
       exit 0
       ;;
     *) watcher_go "the session ended in state '$STATE'" ;;
@@ -1920,19 +1920,19 @@ watcher_phase_two() {
     read_state "$CONTROL/state"
     case $STATE in
       returning|returned)
-        say "watcher: a return is under way or done (state '$STATE'); nothing to do"
+        say "watcher: state '$STATE' means a return has begun or finished; the watcher ends"
         exit 0
         ;;
     esac
     if request_exists; then watcher_go "a return was asked ($(request_head))"; fi
     if ! watcher_engine_alive; then
-      watcher_go "the engine ${WE_PID:-?} ended; last log lines: $(tail_joined "$SESS/xnuhost.log" 3 300)"
+      watcher_go "the engine ${WE_PID:-?} has exited; the end of its log: $(tail_joined "$SESS/xnuhost.log" 3 300)"
     fi
     if [ $w2_ready = 0 ]; then
       if [ -e "$SESS/ready" ]; then
         w2_ready=1
       elif [ "$1" -gt 0 ] && [ $w2_t -ge "$1" ]; then
-        watcher_go "the guest did not report ready within $1 s"
+        watcher_go "no ready sign from the guest after $1 s"
       fi
     fi
     if [ $((w2_t % 10)) = 0 ]; then
@@ -2225,7 +2225,7 @@ usb_write_udc() {
 
 # usb_gadget_line: R-6.12's line, from the values this pass read
 usb_gadget_line() {
-  printf 'state %s, config %s, UDC %s %s; bound '"'%s'"', adbd %s, ffs.ready %s, cable %s' \
+  printf 'sys.usb.state=%s sys.usb.config=%s udc=%s/%s bound='"'%s'"' adbd=%s ffs.ready=%s cable=%s' \
     "$UW_STATE" "$UW_CONFIG" "${UW_CTRL:-?}" "${UW_CTRL_STATE:-?}" "$UW_UDC" "$UW_ADBD" "$UW_FFS" "${UW_ONLINE:-?}"
 }
 
@@ -2320,9 +2320,9 @@ esac
 shift
 if [ $TEST = 1 ] && [ "$MYUID" = 0 ]; then
   if [ "$MODE" = --preflight ]; then
-    printf '@@REFUSED ASOFT_TEST_ROOT is for tests, never as root\n'
+    printf '@@REFUSED ASOFT_TEST_ROOT is refused under uid 0 (it belongs to the test suite)\n'
   else
-    printf 'ASOFT_TEST_ROOT is for tests, never as root\n' >&2
+    printf 'ASOFT_TEST_ROOT is refused under uid 0 (it belongs to the test suite)\n' >&2
   fi
   exit 3
 fi

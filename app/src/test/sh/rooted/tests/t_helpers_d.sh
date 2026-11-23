@@ -39,7 +39,7 @@ test_T69() {
   assert_match '^[0-9]+$' "$(cat "$STAGE/control/usb-watch.pid")"
   assert_contains "$OUT" "usb: watching every 3 s"
   assert_contains "$OUT" "repairs on"
-  assert_eq 1 "$(printf '%s\n' "$OUT" | grep -c 'usb: state mtp,adb, config mtp,adb, UDC a600000.dwc3 configured; bound .a600000.dwc3., adbd running, ffs.ready 1, cable 0')"
+  assert_eq 1 "$(printf '%s\n' "$OUT" | grep -c 'usb: sys.usb.state=mtp,adb sys.usb.config=mtp,adb udc=a600000.dwc3/configured bound=.a600000.dwc3. adbd=running ffs.ready=1 cable=0')"
   assert_no_trace '^PROP'
   assert_no_trace '^WRITE'
   assert_trace_count '^SLEEP 3$' 10
@@ -47,8 +47,8 @@ test_T69() {
   hp_usb_phone 1
   hook_nap_after 10 "printf '%s\\n' 1 > \"\$ASOFT_TEST_ROOT/.asoft/prop/sys.usb.ffs.ready\"; printf '%s\\n' 'mtp,adb,x' > \"\$ASOFT_TEST_ROOT/.asoft/prop/sys.usb.state\""
   hp_usb 20
-  assert_eq 2 "$(printf '%s\n' "$OUT" | grep -c 'usb: state ')"
-  assert_contains "$OUT" "usb: state mtp,adb,x,"
+  assert_eq 2 "$(printf '%s\n' "$OUT" | grep -c 'usb: sys.usb.state=')"
+  assert_contains "$OUT" "usb: sys.usb.state=mtp,adb,x "
 }
 reg T-69 usb_watch_logging
 

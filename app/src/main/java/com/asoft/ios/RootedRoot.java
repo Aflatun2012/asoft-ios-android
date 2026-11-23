@@ -46,11 +46,11 @@ final class RootedRoot {
                 return "stopped";
             }
             if (end.cutOff && reply.refusedText == null) {
-                return "root did not answer in time";
+                return "the root side gave no reply in time";
             }
             String p = reply.trouble(end.exit);
             if (p == null) {
-                return "no answer from root";
+                return "the root side gave no reply";
             }
             // su itself (not our script) said something: show it
             if (reply.okText == null && reply.refusedText == null && reply.failedText == null
@@ -142,13 +142,13 @@ final class RootedRoot {
     Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Source data, long silenceMs) {
         String command = RootedLauncher.launcher(template, verb, args, sha256, script.length, layout);
         RootedShell.Source input;
-        switch (verb.stdin) {
-            case SCRIPT:
+        switch (verb.input) {
+            case OWN_SCRIPT:
                 input = out -> out.write(script);
                 break;
-            case DATA:
+            case PAYLOAD:
                 if (data == null) {
-                    throw new IllegalArgumentException(verb.word + " needs its data");
+                    throw new IllegalArgumentException(verb.word + " was called without its data");
                 }
                 input = data;
                 break;

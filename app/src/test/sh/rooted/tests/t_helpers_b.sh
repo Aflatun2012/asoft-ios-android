@@ -27,7 +27,7 @@ test_T56() {
   hp_watch 600
   assert_rc 0
   assert_returned "asked by a test"
-  assert_contains "$OUT" "before the guest started"
+  assert_contains "$OUT" "before the guest was started"
   # a request longer than 200 bytes is cut at 200 in the text
   hp_phone
   printf '%s\n' starting > "$STAGE/control/state"
@@ -82,7 +82,7 @@ test_T56() {
   hook_nap_after 6 "rm -rf \"\$ASOFT_TEST_ROOT/proc/4000\""
   hp_watch 600
   assert_rc 0
-  assert_returned "the engine 4000 ended"
+  assert_returned "the engine 4000 has exited"
 }
 reg T-56 watcher_phase_one
 
@@ -102,13 +102,13 @@ test_T57() {
   hook_nap_after 3 "ln -sfn 'mnt:[4026531841]' \"\$ASOFT_TEST_ROOT/proc/4000/ns/mnt\""
   hp_watch 600
   assert_rc 0
-  assert_returned "the engine 4000 ended"
+  assert_returned "the engine 4000 has exited"
   # the engine is gone and its pid is a different process now: another command line and another namespace link
   hp_phone
   hp_engine
   hook_nap_after 3 "rm -rf \"\$ASOFT_TEST_ROOT/proc/4000\"; mkdir -p \"\$ASOFT_TEST_ROOT/proc/4000/ns\"; ln -s 'mnt:[4026531841]' \"\$ASOFT_TEST_ROOT/proc/4000/ns/mnt\"; printf '%s' 'some other program' > \"\$ASOFT_TEST_ROOT/proc/4000/cmdline\""
   hp_watch 600
-  assert_returned "the engine 4000 ended"
+  assert_returned "the engine 4000 has exited"
   # the engine's process is gone
   hp_phone
   hp_engine
@@ -120,14 +120,14 @@ test_T57() {
   hp_phone
   true > "$STAGE/control/xnuhost.pid"
   hp_watch 600
-  assert_returned "the engine ? ended"
+  assert_returned "the engine ? has exited"
   assert_trace_count '^SLEEP 1$' 0
   # ready absent at returnMax
   hp_phone
   hp_engine
   hp_watch 40
   assert_rc 0
-  assert_returned "did not report ready within 40 s"
+  assert_returned "no ready sign from the guest after 40 s"
   assert_trace_count '^SLEEP 1$' 40
   # ready present: the limit is off for good, even at ten times returnMax
   hp_phone
@@ -156,7 +156,7 @@ test_T57b() {
     hp_engine
     hp_watch "$_m"
     assert_rc 0
-    assert_returned "did not report ready within 600 s"
+    assert_returned "no ready sign from the guest after 600 s"
     assert_trace_count '^SLEEP 1$' 600
   done
 }
@@ -205,7 +205,7 @@ test_T57c() {
   hook_nap_after 2 "rm -rf \"\$ASOFT_TEST_ROOT/proc/4000\""
   hp_watch 600
   assert_rc 0
-  assert_returned "the engine 4000 ended"
+  assert_returned "the engine 4000 has exited"
   assert_not_contains "$OUT" "SECRET"
 }
 reg T-57c watcher_does_not_follow_links
@@ -224,7 +224,7 @@ test_T57d() {
   if [ "${SH##*/}" != ash ]; then
     assert_grep "$TD/timeout_calls" '^2 head$' "the request is read with timeout 2 head -c"
   fi
-  # the engine's last log lines: a bounded tail under timeout 2
+  # the end of the engine's log: a bounded tail under timeout 2
   hp_phone
   hp_engine
   sess_fake_timeout

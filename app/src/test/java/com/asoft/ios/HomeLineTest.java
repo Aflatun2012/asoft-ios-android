@@ -40,11 +40,11 @@ public class HomeLineTest {
         assertEquals("no iOS image set is installed", HomeLine.detail(HomeLine.NOT_SET_UP, refused));
         RootedCheck noStage = RootedCheck.of(RootedCheckTest.status("none", null, null, null), RootedCheckTest.mine());
         assertEquals(HomeLine.NOT_SET_UP, HomeLine.of(true, noStage));
-        assertEquals("The mode is not set up on this phone yet.", HomeLine.detail(HomeLine.NOT_SET_UP, noStage));
+        assertEquals("Nothing is prepared for this mode on this phone yet.", HomeLine.detail(HomeLine.NOT_SET_UP, noStage));
         RootedCheck open = RootedCheck.of(RootedCheckTest.status("present", "open running", RootedCheckTest.RUNTIME,
                 RootedCheckTest.IMAGE), RootedCheckTest.mine());
         assertEquals(HomeLine.OPEN, HomeLine.of(true, open));
-        assertTrue(HomeLine.detail(HomeLine.OPEN, open).contains("Volume Up and Volume Down"));
+        assertTrue(HomeLine.detail(HomeLine.OPEN, open).contains("both volume keys"));
     }
 
     @Test

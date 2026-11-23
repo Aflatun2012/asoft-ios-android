@@ -434,8 +434,8 @@ final class RootedJob {
     static void back(Context ctx) {
         start(ctx, Phase.RETURNING, "Returning to Android…", true, (app, root) -> {
             RootedRoot.Result r = must(root, RootedLauncher.Verb.RETURN, new ArrayList<String>(), null, 120_000);
-            return "return nothing".equals(r.reply.okText) ? "No iOS session is open."
-                    : "Returning to Android. If it cannot be done in place, the phone restarts.";
+            return "return nothing".equals(r.reply.okText) ? "No iOS session is running."
+                    : "Returning to Android. Where Android cannot come back in place, the phone restarts instead.";
         });
     }
 

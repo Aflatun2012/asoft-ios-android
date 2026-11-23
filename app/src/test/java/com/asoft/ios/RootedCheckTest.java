@@ -81,7 +81,7 @@ public class RootedCheckTest {
         assertEquals(Arrays.asList("asoft_session.sh", "asoft_return.sh", "boot.path"), c.toPut);
         assertTrue("a start may go on: it makes the stage", c.mayStart());
         assertFalse(c.ready());
-        assertEquals("The mode is not set up on this phone yet.", c.notReady());
+        assertEquals("Nothing is prepared for this mode on this phone yet.", c.notReady());
     }
 
     @Test
@@ -196,7 +196,7 @@ public class RootedCheckTest {
     public void theReasonsComeInTheDocumentedOrder() {
         // not set up beats everything
         RootedCheck none = RootedCheck.of(status("none", null, null, null), mine()).withPreflight(false, "refused");
-        assertEquals("The mode is not set up on this phone yet.", none.notReady());
+        assertEquals("Nothing is prepared for this mode on this phone yet.", none.notReady());
         // scripts to put beat a problem of the set
         Map<String, String> other = mine();
         other.put("asoft_session.sh", H3);

@@ -862,7 +862,7 @@ run_pre() {
     /^@@REFUSED / { closing = cut("@@REFUSED "); code = 2; next }
     /^@@FAILED / { closing = cut("@@FAILED "); code = 4; next }
     END {
-      if (closing == "") { print "@@FAILED the preflight gave no answer"; exit 4 }
+      if (closing == "") { print "@@FAILED no reply came from the preflight"; exit 4 }
       print closing
       exit code
     }'
@@ -999,9 +999,9 @@ verb_put() {
   rm -f "$_pw"
   ( set -C; head -c "$_pb" > "$_pw" ) 2> /dev/null || put_refuse "$_pw" "could not make $_pn.new"
   _pz=$(stat -c %s "$_pw" 2>/dev/null)
-  [ "$_pz" = "$_pb" ] || put_refuse "$_pw" "the file did not arrive intact (short input)"
+  [ "$_pz" = "$_pb" ] || put_refuse "$_pw" "the file came in damaged or short (short input)"
   _ph=$(sha256sum "$_pw" 2>/dev/null)
-  [ "${_ph%% *}" = "$_ps" ] || put_refuse "$_pw" "the file did not arrive intact (checksum differs)"
+  [ "${_ph%% *}" = "$_ps" ] || put_refuse "$_pw" "the file came in damaged or short (checksum differs)"
   if [ "$_pn" = boot.path ]; then
     _pl=$(tr -cd '\n' < "$_pw" | awk 'END { print NR }')
     [ "$_pl" -le 1 ] || put_refuse "$_pw" "boot.path must be one line"
@@ -1019,7 +1019,7 @@ verb_put() {
   fi
   if ! own_root "$_pw" "$_pmode" || ! mv "$_pw" "$STAGE/bin/$_pn" 2>/dev/null; then
     rm -f "$_pw"
-    fail "could not put $_pn in place"
+    fail "moving $_pn into its place failed"
   fi
   result "put $_pn $_pb $_ps"
   finish_ok put
@@ -1224,7 +1224,7 @@ verb_logfile() {
 
 if [ $TEST = 1 ]; then
   if [ "$MYUID" = 0 ]; then
-    printf '@@REFUSED ASOFT_TEST_ROOT is for tests, never as root\n'
+    printf '@@REFUSED ASOFT_TEST_ROOT is refused under uid 0 (it belongs to the test suite)\n'
     exit 3
   fi
 elif [ "$MYUID" != 0 ]; then

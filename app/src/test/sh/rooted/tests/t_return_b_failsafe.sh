@@ -14,14 +14,14 @@ ret_f_pattern() {
     8) printf '%s' 'vold is not as it was at the switch \(now 777, before 410\)' ;;
     9) printf '%s' 'service logd ran at the switch and is now .stopped.' ;;
     10) printf '%s' 'SELinux mode is Permissive, it was Enforcing' ;;
-    11) printf '%s' 'stop loop is still running' ;;
-    12) printf '%s' 'zygote or system_server started before the return was ready' ;;
+    11) printf '%s' 'stop loop of the session has not ended' ;;
+    12) printf '%s' 'zygote or system_server came up before the return let them' ;;
     13) printf '%s' 'no display composer service was found' ;;
-    14) printf '%s' 'display composer .* did not restart \(old pid .900., state .running.\)' ;;
+    14) printf '%s' 'display composer .* is not back \(old pid .900., state .running.\)' ;;
     15) printf '%s' "display composer's interface did not come back" ;;
-    16) printf '%s' 'surfaceflinger did not restart \(pid before .600., now .600.\)' ;;
+    16) printf '%s' 'surfaceflinger is not back \(pid before .600., now .600.\)' ;;
     17) printf '%s' 'audioserver did not register media.audio_policy' ;;
-    18) printf '%s' 'processes of the session appeared again: 31000' ;;
+    18) printf '%s' 'session processes are back: 31000' ;;
     19) printf '%s' 'service installd is not registered' ;;
     20) printf '%s' 'zygote did not start \(state .stopped.\)' ;;
     21) printf '%s' 'system_server did not start within 60 s' ;;
@@ -82,7 +82,7 @@ test_T77() {
     done
   done
   ret_row 4 'no baseline: base/pids has no line for keystore2' ret_break_F4 pids noline
-  # F-16: surfaceflinger did not restart, and surfaceflinger did not register as SurfaceFlinger
+  # F-16: surfaceflinger is not back, and surfaceflinger did not register as SurfaceFlinger
   ret_row 16 'surfaceflinger \(pid [0-9]+\) did not register as SurfaceFlinger' ret_break_F16b
   # F-19: each of the services of its list
   for _t77s in vold SurfaceFlinger media.audio_policy media.audio_flinger installd; do
@@ -95,7 +95,7 @@ test_T77() {
   RET_ROW_STATE=running
   ret_row 26 "lock cannot be made" ret_break_F26lock
   RET_ROW_STATE=returning
-  # F-25: an awk that does nothing, and the two tools the gates' searches on /proc rest on
+  # F-25: an awk that does nothing, and the two tools the proofs' searches on /proc rest on
   ret_row 25 'no awk to check with' ret_break_F25dead
   # (busybox ash runs its own grep and ls applets before it looks at PATH, so the fakes cannot stand in there)
   if [ "${SH##*/}" != ash ]; then
@@ -215,8 +215,8 @@ ret_virtual_elapsed() {
 
 test_T80() {
   # the guard's rule is the same for each step: the five limits of R-7.4, each with the title the return writes
-  set -- 90 "end the session" 45 "Gate A: nothing of the session is left" 120 "Gate B: display and services" \
-    45 "Android in place" 290 "Gate C: system_server"
+  set -- 90 "end the session" 45 "Proof 1: no trace of the session remains" 120 "Proof 2: display and services" \
+    45 "Android in place" 290 "Proof 3: system_server"
   while [ $# -ge 2 ]; do
     _lim=$1
     _title=$2
@@ -271,11 +271,11 @@ test_T80() {
   # no step limit at all: the overall limit of 660 s
   ret_reset
   good_phone
-  ret_guard_setup '' "Gate B: display and services"
+  ret_guard_setup '' "Proof 2: display and services"
   run_return --guard tok1
   assert_rc 1
   assert_out_contains "GUARD: G-2"
-  assert_eq "failsafe the return took longer than 660s (last step: Gate B: display and services)" "$(ret_outcome_noepoch)"
+  assert_eq "failsafe the return took longer than 660s (last step: Proof 2: display and services)" "$(ret_outcome_noepoch)"
   assert_reboot_procedure asoft-return-guard
   _el=$(ret_virtual_elapsed)
   awk -v e="$_el" 'BEGIN { exit !(e >= 660000 && e < 663000) }' || fail "the overall limit fired at $_el ms"

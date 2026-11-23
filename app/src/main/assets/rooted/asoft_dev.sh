@@ -72,7 +72,7 @@ verb_bootscreen() {
 
 if [ $TEST = 1 ]; then
   if [ "$(id -u)" = 0 ]; then
-    printf '@@REFUSED ASOFT_TEST_ROOT is for tests, never as root\n'
+    printf '@@REFUSED ASOFT_TEST_ROOT is refused under uid 0 (it belongs to the test suite)\n'
     exit 3
   fi
 elif [ "$(id -u)" != 0 ]; then
