@@ -394,6 +394,15 @@ public class RootedActivity extends Activity {
                 ? "This build carries no runtime package; the folder " + RootedLauncher.STAGE + "/runtime is used as it is."
                 : "", st.runtime == null ? "Not staged" : st.runtime.version + (st.runtime.placeholder ? " (placeholder)" : ""), null);
         row(g, "Session", "", st.sessionOpen ? "Open" + (st.sessionState == null ? "" : " (" + st.sessionState + ")") : "None", null);
+        final boolean fast = prefs.render().equals("fast");
+        View.OnClickListener flip = st.sessionOpen ? null : v -> {
+            prefs.setRender(fast ? "full" : "fast");
+            shownKey = "";
+            render(RootedJob.state());
+        };
+        row(g, "Screen quality",
+                "Faster draws iOS at two thirds of the panel's pixels per side and scales it up. Taken at the next start.",
+                fast ? "Faster" : "Full", flip);
 
         lastSession(s, st);
 
@@ -469,6 +478,15 @@ public class RootedActivity extends Activity {
     // -- what asks first
 
     private void askStart() {
+        String busy = RootedBusy.now(this);
+        if (busy != null) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Not now")
+                    .setMessage(busy)
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Start iOS 27?")
                 .setMessage("Android's framework stops now. Calls, SMS, alarms and notifications stop with it, emergency calls "

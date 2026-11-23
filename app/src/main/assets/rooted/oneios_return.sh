@@ -519,7 +519,7 @@ fi
 [ -z "$CG" ] || rmdir "$CG" 2>/dev/null || say "the session's cgroup $CG is empty but could not be removed (logged only)"
 [ -f "$BASE/boot_id" ] || failsafe "no baseline of the switch ($BASE)"
 [ "$(cat "$BASE/boot_id")" = "$(cat "$P/sys/kernel/random/boot_id" 2>/dev/null)" ] || failsafe "the baseline is another boot's"
-# The stage, in every process's mount table and not only init's (seen on the S25 Ultra:
+# The stage, in every process's mount table and not only init's (OneOS run 45:
 # another namespace kept its own copy of a stage mount). By mount point or by
 # source. Nothing is unmounted here: a namespace that still has the stage as
 # its /data would see One UI's /data in its place.

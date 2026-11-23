@@ -69,6 +69,17 @@ final class RootedLauncher {
         static final Layout PHONE = new Layout(STAGE, "/system/bin/sh", "/proc", "0", "0:0");
     }
 
+    /**
+     * The render sizes the switch takes as its optional third argument (xnuhost's `render=`): full, the panel's own pixels
+     * at @3x, or fast, two thirds of them per side at @2x (the same points), which the display helper scales up to the panel.
+     */
+    static final List<String> RENDERS = Arrays.asList("full", "fast");
+
+    /** The render size the next switch uses for a kept setting: the setting when it is one of [RENDERS], anything else is full. */
+    static String render(String kept) {
+        return kept != null && RENDERS.contains(kept) ? kept : RENDERS.get(0);
+    }
+
     static final long LOG_CHUNK_MAX = 1048576;
 
     private static final Pattern TOKEN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._+,/-]{0,199}$");
@@ -184,10 +195,15 @@ final class RootedLauncher {
                 }
                 break;
             case SWITCH:
-                need(verb, args, 2, p);
+                if (args.size() != 2 && args.size() != 3) {
+                    p.add("switch takes 2 or 3 arguments, got " + args.size());
+                }
                 arg(verb, args, 0, DEC, "a versionCode", p);
                 if (args.size() > 1 && !args.get(1).equals("0") && !args.get(1).equals("1")) {
                     p.add("switch: the tick is 0 or 1");
+                }
+                if (args.size() > 2 && !RENDERS.contains(args.get(2))) {
+                    p.add("switch: the render size is full or fast");
                 }
                 break;
             default:

@@ -43,6 +43,15 @@ final class RootedPrefs implements RootedAsk.Store {
         p.edit().putInt("warnings", versionCode).apply();
     }
 
+    /** The render size the next switch takes ("full" or "fast", see [RootedLauncher.RENDERS]); anything kept but those is full. */
+    String render() {
+        return RootedLauncher.render(p.getString("render", null));
+    }
+
+    void setRender(String v) {
+        p.edit().putString("render", RootedLauncher.render(v)).apply();
+    }
+
     /** What the screen last read, for home: one of [HomeLine]'s states and its words. */
     int homeState() {
         return p.getInt("home_state", HomeLine.UNKNOWN);

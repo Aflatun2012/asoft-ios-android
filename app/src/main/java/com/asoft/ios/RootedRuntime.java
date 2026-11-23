@@ -30,6 +30,12 @@ final class RootedRuntime {
     /** The session contract with xnuhost (OneiOS's oneos/interface.md) and the manifest format this build reads. */
     static final int SESSION_ABI = 1, FORMAT = 1;
 
+    /**
+     * The version of the OneOS fork (branch s25-ultra) the session scripts in assets/rooted were adapted from; a runtime's
+     * `min_oneos_fork` is compared with it. Raise it only together with a port of the scripts.
+     */
+    static final String ONEOS_FORK = "0.4.86";
+
     static final class File {
         final String path, sha256, mode;
         final long size;
@@ -44,17 +50,20 @@ final class RootedRuntime {
 
     static final class Manifest {
         final String version, xnuhost, text;
+        /** The lowest OneOS fork whose session scripts can run this runtime; null = the manifest names none. */
+        final String minOneosFork;
         final int sessionAbi;
         final List<Integer> imageFormats;
         final boolean placeholder;
         final List<File> files;
 
-        Manifest(String version, int sessionAbi, String xnuhost, List<Integer> imageFormats, boolean placeholder,
-                List<File> files, String text) {
+        Manifest(String version, int sessionAbi, String xnuhost, List<Integer> imageFormats, String minOneosFork,
+                boolean placeholder, List<File> files, String text) {
             this.version = version;
             this.sessionAbi = sessionAbi;
             this.xnuhost = xnuhost;
             this.imageFormats = imageFormats;
+            this.minOneosFork = minOneosFork;
             this.placeholder = placeholder;
             this.files = files;
             this.text = text;
@@ -197,11 +206,21 @@ final class RootedRuntime {
                 formats.add(v);
             }
         }
+        Object fork = m.get("min_oneos_fork");
+        String minFork = null;
+        if (fork != null && fork != MiniJson.JNULL) {
+            String f = MiniJson.str(fork);
+            if (!WORD.matcher(f).matches()) {
+                throw new Problem("runtime.json: min_oneos_fork '" + clip(fork instanceof String ? f : String.valueOf(fork))
+                        + "' is not a plain word");
+            }
+            minFork = f;
+        }
         Object ph = m.get("placeholder");
         if (ph != null && !(ph instanceof Boolean)) {
             throw new Problem("runtime.json: placeholder is not true or false");
         }
-        return new Manifest(version, abi, xnuhost, formats, Boolean.TRUE.equals(ph), files, text);
+        return new Manifest(version, abi, xnuhost, formats, minFork, Boolean.TRUE.equals(ph), files, text);
     }
 
     private static int whole(Map<?, ?> m, String key, String missing) throws Problem {
@@ -224,7 +243,45 @@ final class RootedRuntime {
         if (m.placeholder) {
             return "The runtime " + m.version + " carries a placeholder instead of xnuhost.";
         }
+        if (m.minOneosFork != null && !versionAtLeast(ONEOS_FORK, m.minOneosFork)) {
+            return "The runtime " + m.version + " needs the session scripts of OneOS fork " + m.minOneosFork
+                    + " or newer; this app's are " + ONEOS_FORK + "'s.";
+        }
         return null;
+    }
+
+    /**
+     * Whether version @have is at least @need, number by number, each looked at up to its first `-` ("0.4.74-s25" is 0.4.74);
+     * a missing part is 0. A version with a part that is not a plain whole number (or longer than 9 digits) is never enough.
+     */
+    static boolean versionAtLeast(String have, String need) {
+        int[] h = versionParts(have), n = versionParts(need);
+        if (h == null || n == null) {
+            return false;
+        }
+        for (int i = 0; i < Math.max(h.length, n.length); i++) {
+            int a = i < h.length ? h[i] : 0, b = i < n.length ? n[i] : 0;
+            if (a != b) {
+                return a > b;
+            }
+        }
+        return true;
+    }
+
+    private static int[] versionParts(String v) {
+        if (v == null) {
+            return null;
+        }
+        int dash = v.indexOf('-');
+        String[] parts = (dash >= 0 ? v.substring(0, dash) : v).split("\\.", -1);
+        int[] out = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            if (!parts[i].matches("^[0-9]{1,9}$")) {
+                return null;
+            }
+            out[i] = Integer.parseInt(parts[i]);
+        }
+        return out;
     }
 
     // --- the plan: the verbs that stage it, in order --------------------------------------------------

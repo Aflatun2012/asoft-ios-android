@@ -390,7 +390,34 @@ public class RootedScriptTest {
         } else {
             assertEquals("xnuhost is not an arm64 program", fake.reply.refused);
         }
+        RootedRoot.Result fast = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1", "fast"), null, 60_000);
+        assertFalse(fast.ok());
+        if (elfRuns) {
+            assertTrue(fast.reply.refused, fast.reply.refused.contains("nothing was started"));
+        } else {
+            assertEquals("xnuhost is not an arm64 program", fast.reply.refused);
+        }
+        RootedRoot.Result half = direct().run(RootedLauncher.Verb.SWITCH, Arrays.asList("8", "1", "half"), null, 60_000);
+        assertFalse(half.ok());
+        assertNotNull(half.reply.refused);
+        assertTrue(half.reply.refused, half.reply.refused.contains("render"));
         assertFalse(Files.exists(root.resolve("data/local/tmp/oneios/switch.log")));
+    }
+
+    @Test
+    public void theRenderSizeGoesFromTheAppToXnuhostOnlyAsFullOrFast() throws IOException {
+        String rootSh = new String(script("oneios_root.sh"), StandardCharsets.UTF_8);
+        assertTrue(rootSh.contains("case \"$render\" in full|fast) ;;"));
+        assertTrue(rootSh.contains("ONEIOS_ACK_EXPERIMENTAL=1 ONEIOS_RENDER=\"$render\" \"$BB\" nsenter -t 1 -m -- \"$BB\" setsid"));
+        String switchSh = new String(script("oneios_switch.sh"), StandardCharsets.UTF_8);
+        int from = switchSh.indexOf("    --inner)");
+        int to = switchSh.indexOf("    --stop-loop)");
+        assertTrue(from > 0 && to > from);
+        String inner = switchSh.substring(from, to);
+        assertTrue(inner.contains("--session /data/session \"$@\""));
+        assertTrue(inner.contains("grep -q -e '--render full|fast'"));
+        assertTrue(inner.contains("set -- --set render=fast"));
+        assertEquals(Arrays.asList("full", "fast"), RootedLauncher.RENDERS);
     }
 
     @Test

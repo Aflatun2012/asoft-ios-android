@@ -333,9 +333,13 @@ do_finish() {
 }
 
 do_switch() {
-    [ $# -eq 2 ] || usage "switch <versionCode> <ack>"
+    [ $# -eq 2 ] || [ $# -eq 3 ] || usage "switch <versionCode> <ack> [full|fast]"
     is_dec "$1" || usage "switch versionCode '$1'"
     case "$2" in 1) ;; *) refuse "the experimental tick was not given" ;; esac
+    # The render size (the app's choice; xnuhost's render=): full, the panel's own pixels at @3x, or fast, two
+    # thirds of them per side at @2x. Without one: full.
+    render=${3:-full}
+    case "$render" in full|fast) ;; *) usage "switch render '$render'" ;; esac
     stage_ok
     for f in oneios_switch.sh oneios_return.sh; do
         [ -f "$STAGE/$f" ] && mine "$STAGE/$f" || refuse "$f is not staged: set up again"
@@ -354,15 +358,15 @@ do_switch() {
     done
     # The preflight first, here, so its refusal is the app's answer: one line,
     # and nothing was changed.
-    out=$(ONEIOS_APP=1 ONEIOS_ACK_EXPERIMENTAL=1 "$BB" nsenter -t 1 -m -- /system/bin/sh "$STAGE/oneios_switch.sh" --check 2>&1 </dev/null)
+    out=$(ONEIOS_APP=1 ONEIOS_ACK_EXPERIMENTAL=1 ONEIOS_RENDER="$render" "$BB" nsenter -t 1 -m -- /system/bin/sh "$STAGE/oneios_switch.sh" --check 2>&1 </dev/null)
     why=$(printf '%s\n' "$out" | sed -n 's/^PREFLIGHT REFUSED: //p' | head -n 1 | cut -c1-400)
     [ -z "$why" ] || refuse "$why"
     printf '%s\n' "$out" | grep -q '^PREFLIGHT OK$' || refuse "the preflight gave no answer: $(printf '%s\n' "$out" | tail -n 1 | cut -c1-200)"
-    echo "=== rooted-mode switch $(date '+%F %T') epoch $(date +%s) versionCode $1 ===" >> "$STAGE/switch.log"
+    echo "=== rooted-mode switch $(date '+%F %T') epoch $(date +%s) versionCode $1 render $render ===" >> "$STAGE/switch.log"
     # Out of the app's cgroup: the app dies when One UI's framework stops.
     echo $$ > /sys/fs/cgroup/cgroup.procs 2>/dev/null
     for v in $(env | sed -n 's/^\(ONEIOS_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
-    ONEIOS_APP=1 ONEIOS_ACK_EXPERIMENTAL=1 "$BB" nsenter -t 1 -m -- "$BB" setsid /system/bin/sh "$STAGE/oneios_switch.sh" \
+    ONEIOS_APP=1 ONEIOS_ACK_EXPERIMENTAL=1 ONEIOS_RENDER="$render" "$BB" nsenter -t 1 -m -- "$BB" setsid /system/bin/sh "$STAGE/oneios_switch.sh" \
         </dev/null >>"$STAGE/switch.log" 2>&1 &
     say "@@OK switch"
 }

@@ -272,6 +272,11 @@ final class RootedJob {
             if (why != null) {
                 throw new Failed(why);
             }
+            String busy = RootedBusy.now(app);
+            if (busy != null) {
+                throw new Failed(busy);
+            }
+            final String render = new RootedPrefs(app).render();
             RootedStatus st = state.status;
             if (st != null && !st.ready) {
                 throw new Failed(st.notReady == null ? "A switch would not start now." : st.notReady);
@@ -297,7 +302,8 @@ final class RootedJob {
             RootedRoot.Result bp = root.run(RootedLauncher.Verb.SCRIPT,
                     Arrays.asList(RootedLauncher.BOOT_PATH, Integer.toString(path.length), RootedRoot.sha256(path)),
                     out -> out.write(path), 120_000);
-            must(root, RootedLauncher.Verb.SWITCH, Arrays.asList(Integer.toString(versionCode), "1"), null, 180_000);
+            must(root, RootedLauncher.Verb.SWITCH, Arrays.asList(Integer.toString(versionCode), "1", render), null,
+                    180_000);
             return "Switching to iOS 27. The boot screen comes up, then iOS: a minute or more."
                     + (bp.ok() ? "" : " (No boot screen: " + bp.problem() + ".)");
         });

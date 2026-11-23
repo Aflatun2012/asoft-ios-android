@@ -679,10 +679,23 @@ case "$MODE" in
             starting|running) ;;
             *) die_inner "the switch is no longer starting (state '$ST'): xnuhost is not started" ;;
         esac
+        # The render size the app chose (ONEIOS_RENDER, checked by the preflight): fast is xnuhost's render=fast,
+        # two thirds of the panel's pixels per side at @2x. An xnuhost from before render= (its usage does not name
+        # it) draws at full size, as it always did.
+        set --
+        if [ "${ONEIOS_RENDER:-full}" = fast ]; then
+            if "/data/runtime/$R_XNUHOST" --help 2>&1 | grep -q -e '--render full|fast'; then
+                set -- --set render=fast
+                echo "oneios inner: render fast: two thirds of the panel per side at @2x"
+            else
+                echo "oneios inner: render fast was asked, but this runtime's xnuhost has no render setting: full size"
+            fi
+        fi
+        unset ONEIOS_RENDER
         AT="exec of /data/runtime/$R_XNUHOST"
         echo "oneios inner: $(date '+%F %T') starting /data/runtime/$R_XNUHOST (pid $$)"
         exec "/data/runtime/$R_XNUHOST" --session-abi $ABI --mode takeover \
-            --runtime /data/runtime --image /data/image --data /data/data --session /data/session
+            --runtime /data/runtime --image /data/image --data /data/data --session /data/session "$@"
         echo "oneios inner: could not exec xnuhost"
         exit 71
         ;;
@@ -976,8 +989,9 @@ set -- $(stat -f -c '%a %S' /data 2>/dev/null)
 [ -w /sys/power/wake_lock ] || refuse "no /sys/power/wake_lock: the phone would sleep with One UI's framework stopped"
 # The app's experimental tick (root's switch verb passes it on).
 [ "$APP" != 1 ] || [ "${ONEIOS_ACK_EXPERIMENTAL:-0}" = 1 ] || refuse "the experimental tick was not given"
+case "${ONEIOS_RENDER:-full}" in full|fast) ;; *) refuse "the render size '${ONEIOS_RENDER}' is not full or fast" ;; esac
 
-echo "Preflight passed (runtime $R_VERSION, xnuhost $R_XNUHOST, image iOS $I_VERSION $I_BUILD format $I_FORMAT, busybox $BB, SELinux $(getenforce 2>/dev/null))"
+echo "Preflight passed (runtime $R_VERSION, xnuhost $R_XNUHOST, image iOS $I_VERSION $I_BUILD format $I_FORMAT, busybox $BB, SELinux $(getenforce 2>/dev/null), render ${ONEIOS_RENDER:-full})"
 if [ "$MODE" = --check ]; then
     echo "PREFLIGHT OK"
     exit 0

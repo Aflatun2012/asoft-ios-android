@@ -10,6 +10,14 @@ OneOS: https://github.com/akshaynexus/OneOS (a fork of github.com/fahadalijaved/
 (its `LICENSE`, `NOTICE`; a copy of the licence text is `licenses/OneOS-Apache-2.0.txt` here). Upstream paths are
 relative to the repository's root; blob ids are `git rev-parse e21f95c:<path>`.
 
+Since 2026-11-23 the two shell files that changed afterwards (`oneios_root.sh`, `oneios_switch.sh`) also carry the
+fork's next commit on that branch, `51d86bf907c123bbe0460d92a43e0dd1205a0506` (the switch verb's optional third argument
+`full|fast`, `ONEIOS_RENDER`, `--set render=fast` only for an xnuhost whose usage names it), line for line; that commit's
+author is this project's owner. Their blobs at `51d86bf` are `7bbe1d8793` and `d0de118d0a`; `oneios_return.sh` did not
+change (`a107eeac2e`). `51d86bf` is the tip of the fork's `s25-ultra` and what the phone's pinned scripts are
+(`D:\asoft-android\oneos-build\lf-scripts`, same SHA-256 as the fork's files); the fork's app version there is 0.4.86,
+which `RootedRuntime.ONEOS_FORK` records for a runtime's `min_oneos_fork`.
+
 ### Shell files: carried over, then edited
 
 They go to the phone unchanged by the app (the app pins the SHA-256 of the copy inside the APK). Each file starts with a
@@ -102,9 +110,14 @@ shown by the app (4(d)); neither is done yet.
   (removed from our copy). Both name a OneLineage-derived file as their model.
 - Measured by the same trimmed-line comparison (lines of 40 or more characters, comments left out, each distinct line
   once): `oneios_return.sh` and `return_to_oneui.sh` share 34 of 239 lines, `oneios_switch.sh` and `oneos_switch.sh` 20 of 473;
-  the other two pairs 2 each. The lines are in
-  `side-session-notes/local_753f24c8-83dd-49a5-b333-c0001e1400b2/rooted-mode-shared-lines-with-onelineage-derived-scripts.txt`
-  (outside the repository). Most are shell idioms of a few words (`case "$(stat -c '%u %A' "$1" ...`, `setprop ctl.start ...`,
+  the other two pairs 2 each. Measured again on 2026-11-23 on the adapted copies here against the fork's four
+  OneLineage-derived files at `51d86bf`: `oneios_return.sh` shares 33 of its 212 such lines (all 33 with
+  `return_to_oneui.sh`), `oneios_switch.sh` 23 of 379 (20 with `oneos_switch.sh`), `oneios_root.sh` 3 of 155 (with
+  `oneos_switch.sh`). The comparison is with OneOS's versions of those four files, not with OneLineage's originals, so it
+  cannot say which of the shared lines OneLineage wrote and which OneOS added to them later. The lines are in
+  `side-session-notes/local_3df5750e-2d9a-4456-9301-6f1c0527f6b6/rooted-k0-shared-lines-with-onelineage-derived-scripts.txt`
+  (outside the repository; the file of the first count, under `local_753f24c8-...`, no longer exists). The lines of
+  `51d86bf` are in none of the four. Most are shell idioms of a few words (`case "$(stat -c '%u %A' "$1" ...`, `setprop ctl.start ...`,
   the same busybox and resetprop path lists, the same failsafe sentences). Whether that is copying in a legal sense is not
   decided here.
 - OneiOS's own planning document says the same of OneOS (`docs/plan.md`, section 7): reusing OneOS script text in an app
@@ -118,6 +131,12 @@ shown by the app (4(d)); neither is done yet.
 OneiOS: https://github.com/akshaynexus/OneiOS, clone `D:\asoft-android\oneios-src`, branch `s25-port` at
 `4c2b05f43539e54dee120356e0d067d6e135eb47` (on `c2d281a69b`, upstream main at the time; the branch carries local, unpushed
 S25 work). The runtime package used for testing is `oneios-runtime-0.1.30-s25` (17 files, 16,280,290 bytes) built from it.
+On 2026-11-23 the S25 work is on branch `s25-radio` (worktree `D:\asoft-android\wt\oneios-radio`, `252cfe697d`, 74
+commits past `c2d281a69b`, local) and its package is `oneios-runtime-0.1.82-s25` (17 files, 16,357,942 bytes; the same 17
+paths as 0.1.51-s25, the oldest package still on this PC: no copy of 0.1.30 is left to compare). Its `runtime.json`
+says format 1, session ABI 1, image formats `[1]`, `bin/xnuhost`, `min_oneos_fork` 0.4.74, `placeholder` false,
+`kernel` null, and `oneos/interface.md` on that branch is still "session ABI 1" with the command line the switch script
+uses. The app has staged neither package on a phone.
 
 Taken from OneiOS: **no source file** (its display helper was read for a technique, see 1). What this app relies on from it:
 

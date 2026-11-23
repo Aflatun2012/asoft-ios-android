@@ -53,6 +53,27 @@ public class RootedLauncherTest {
     }
 
     @Test
+    public void switchTakesAnOptionalRenderSizeOfFullOrFast() {
+        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1").isEmpty());
+        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full").isEmpty());
+        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "fast").isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "half").isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "fast", "x").isEmpty());
+        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100").isEmpty());
+        assertEquals(Arrays.asList("full", "fast"), RootedLauncher.RENDERS);
+    }
+
+    @Test
+    public void aKeptRenderSettingIsTakenOnlyWhenItIsOneOfTheSizes() {
+        assertEquals("full", RootedLauncher.render(null));
+        assertEquals("full", RootedLauncher.render(""));
+        assertEquals("fast", RootedLauncher.render("fast"));
+        assertEquals("full", RootedLauncher.render("full"));
+        assertEquals("full", RootedLauncher.render("FAST"));
+        assertEquals("full", RootedLauncher.render("half"));
+    }
+
+    @Test
     public void receiveTakesAPlainRelativePathAndAHash() {
         assertTrue(problems(RootedLauncher.Verb.RECEIVE, "runtime", "bin/xnuhost", "12153448", SHA, "0755").isEmpty());
         assertFalse(problems(RootedLauncher.Verb.RECEIVE, "runtime", "../xnuhost", "1", SHA, "0755").isEmpty());

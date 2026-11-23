@@ -108,6 +108,50 @@ public class RootedRuntimeTest {
         assertTrue(RootedRuntime.contractProblem(abi).contains("session ABI 2"));
     }
 
+    private static RootedRuntime.Manifest withFork(String json) throws Exception {
+        return RootedRuntime.parse(manifest("", FILES).replace("\"min_oneos_fork\": \"0.4.74\"", json));
+    }
+
+    @Test
+    public void aRuntimeWithoutAMinimumForkHasNoContractProblemFromIt() throws Exception {
+        RootedRuntime.Manifest none = withFork("\"min_oneos_fork\": null");
+        assertNull(none.minOneosFork);
+        assertNull(RootedRuntime.contractProblem(none));
+        RootedRuntime.Manifest absent = RootedRuntime.parse(manifest("", FILES).replace(" \"min_oneos_fork\": \"0.4.74\",", ""));
+        assertNull(absent.minOneosFork);
+        assertNull(RootedRuntime.contractProblem(absent));
+        assertEquals("0.4.74", ok().minOneosFork);
+    }
+
+    @Test
+    public void aRuntimeNeedingANewerForkThanTheScriptsAreCannotStartASession() throws Exception {
+        assertNull(RootedRuntime.contractProblem(withFork("\"min_oneos_fork\": \"0.4.74\"")));
+        assertNull(RootedRuntime.contractProblem(withFork("\"min_oneos_fork\": \"" + RootedRuntime.ONEOS_FORK + "\"")));
+        for (String need : new String[] {"0.4.87", "0.5.0"}) {
+            String why = RootedRuntime.contractProblem(withFork("\"min_oneos_fork\": \"" + need + "\""));
+            assertNotNull(need, why);
+            assertTrue(why, why.contains(need) && why.contains(RootedRuntime.ONEOS_FORK) && why.contains("0.1.30-s25"));
+        }
+    }
+
+    @Test
+    public void aMinimumForkThatIsNotAPlainWordIsRefused() {
+        refused(manifest("", FILES).replace("\"min_oneos_fork\": \"0.4.74\"", "\"min_oneos_fork\": 7"), "min_oneos_fork");
+        refused(manifest("", FILES).replace("\"min_oneos_fork\": \"0.4.74\"", "\"min_oneos_fork\": \"a b\""), "min_oneos_fork 'a b'");
+    }
+
+    @Test
+    public void versionsAreComparedNumberByNumber() {
+        assertTrue(RootedRuntime.versionAtLeast("0.4.74", "0.4.74"));
+        assertTrue(RootedRuntime.versionAtLeast("0.4.74-s25", "0.4.74"));
+        assertTrue(RootedRuntime.versionAtLeast("0.5.0", "0.4.74"));
+        assertTrue(RootedRuntime.versionAtLeast("0.4.100", "0.4.74"));
+        assertFalse(RootedRuntime.versionAtLeast("0.4.73", "0.4.74"));
+        assertFalse(RootedRuntime.versionAtLeast("0.4", "0.4.74"));
+        assertFalse(RootedRuntime.versionAtLeast("dev", "0.4.74"));
+        assertFalse(RootedRuntime.versionAtLeast("0.4.74", "dev"));
+    }
+
     @Test
     public void theStagingGoesInOrderAndFinishCountsTheManifest() throws Exception {
         RootedRuntime.Manifest m = ok();
