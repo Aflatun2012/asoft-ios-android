@@ -34,6 +34,18 @@ final class RootedPrefs implements RootedAsk.Store {
         putBoolean("granted", v);
     }
 
+    /**
+     * iOS 27's start mode as the first Start's question or the panel's switch left it: the word of a [StartChoice.Mode]
+     * ("rooted", "rootless"), "" when it was never chosen.
+     */
+    String startMode() {
+        return p.getString("start_mode", "");
+    }
+
+    void setStartMode(String word) {
+        p.edit().putString("start_mode", word == null ? "" : word).apply();
+    }
+
     /** The app version (versionCode) whose warnings were read to the end; 0 = never. */
     int warningsRead() {
         return p.getInt("warnings", 0);

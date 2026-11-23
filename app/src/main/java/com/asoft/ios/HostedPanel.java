@@ -367,12 +367,25 @@ final class HostedPanel extends LinearLayout {
         if (limitChecking) {
             return;
         }
-        // where the rooted mode can run, Start asks which way; elsewhere it is the rootless start as before
-        if (StartChoice.asks(RootedDevice.fits(RootedDevice.here()))) {
-            chooseMode();
-        } else {
-            startWithoutRoot();
+        // the first Start asks on every phone (a root can be hidden from what RootDetect sees); later ones go the kept way
+        switch (StartChoice.atStart(keptMode())) {
+            case WITH_ROOT:
+                startWithRoot(StartChoice.Origin.KEPT);
+                break;
+            case WITHOUT_ROOT:
+                startWithoutRoot();
+                break;
+            default:
+                chooseMode();
         }
+    }
+
+    private StartChoice.Mode keptMode() {
+        return StartChoice.Mode.of(new RootedPrefs(activity).startMode());
+    }
+
+    private void keep(StartChoice.Mode m) {
+        new RootedPrefs(activity).setStartMode(m.word);
     }
 
     /** The rootless start: the child process limit first, then the memory sheet and the service. */
@@ -408,22 +421,32 @@ final class HostedPanel extends LinearLayout {
         }, "hosted-limit").start();
     }
 
-    /** Start on a phone the rooted mode fits: with root (RootedActivity) or without (the hosted start). */
+    /** The first Start: with root (RootedActivity) or without (the hosted start); without root is kept at once. */
     private void chooseMode() {
         new AlertDialog.Builder(activity)
                 .setTitle(StartChoice.TITLE)
                 .setMessage(StartChoice.QUESTION)
-                .setPositiveButton(StartChoice.WITH_ROOT, (d, w) -> startWithRoot())
-                .setNegativeButton(StartChoice.WITHOUT_ROOT, (d, w) -> startWithoutRoot())
+                .setPositiveButton(StartChoice.WITH_ROOT, (d, w) -> startWithRoot(StartChoice.Origin.QUESTION))
+                .setNegativeButton(StartChoice.WITHOUT_ROOT, (d, w) -> {
+                    keep(StartChoice.Mode.ROOTLESS);
+                    startWithoutRoot();
+                })
                 .setNeutralButton(StartChoice.CANCEL, null)
                 .show();
     }
 
     /**
-     * The rooted start: asks for root once (the root manager's question comes now), then opens the rooted screen, which
-     * starts on its own. The child process limit is a rootless matter and is not checked here.
+     * With root, from the question, a kept rooted Start or the menu's switch (@from): on a phone the rooted mode has a port
+     * for, asks su once whatever RootDetect saw (the root manager's question comes now). Allowed: the rooted mode is kept,
+     * and a Start opens the rooted screen, which starts on its own (the switch offers that). Not allowed: why, Try again,
+     * and (not from the switch) the start without root. The child process limit is a rootless matter and is not checked here.
      */
-    private void startWithRoot() {
+    private void startWithRoot(StartChoice.Origin from) {
+        String noPort = RootedDevice.whyNot(RootedDevice.here());
+        if (noPort != null) {
+            fallBackDialog(StartChoice.NO_PORT_TITLE, StartChoice.noPortText(noPort, from), from, false);
+            return;
+        }
         String busy = RootedBusy.now(activity);
         if (busy != null) {
             new AlertDialog.Builder(activity).setTitle("Not now").setMessage(busy).setPositiveButton("OK", null).show();
@@ -461,15 +484,19 @@ final class HostedPanel extends LinearLayout {
                 return;
             }
             if (StartChoice.afterGrant(s.grant) == StartChoice.Next.ROOTED_SCREEN) {
-                activity.startActivity(new Intent(activity, RootedActivity.class).putExtra(RootedActivity.EXTRA_START, true));
+                keep(StartChoice.Mode.ROOTED);
+                if (from == StartChoice.Origin.SWITCH) {
+                    new AlertDialog.Builder(activity)
+                            .setTitle(StartChoice.NOW_ROOTED_TITLE)
+                            .setMessage(StartChoice.NOW_ROOTED_TEXT)
+                            .setPositiveButton(StartChoice.START_NOW, (d, w) -> primaryAction())
+                            .setNegativeButton(StartChoice.LATER, null)
+                            .show();
+                } else {
+                    activity.startActivity(new Intent(activity, RootedActivity.class).putExtra(RootedActivity.EXTRA_START, true));
+                }
             } else {
-                new AlertDialog.Builder(activity)
-                        .setTitle(StartChoice.noRootTitle(s.grant))
-                        .setMessage(StartChoice.noRootText(s.grant))
-                        .setPositiveButton(StartChoice.START_WITHOUT_ROOT, (d, w) -> startWithoutRoot())
-                        .setNegativeButton(StartChoice.TRY_AGAIN, (d, w) -> startWithRoot())
-                        .setNeutralButton(StartChoice.CANCEL, null)
-                        .show();
+                fallBackDialog(StartChoice.noRootTitle(s.grant), StartChoice.noRootText(s.grant, from), from, true);
             }
         };
         asking.setOnShowListener(d -> asking.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
@@ -480,6 +507,31 @@ final class HostedPanel extends LinearLayout {
         asking.show();
         RootedJob.listen(me[0]);
         RootedJob.grant(activity);
+    }
+
+    /**
+     * Root could not be used (@retry: Try again asks su once more) or the phone has no port: the start without root
+     * (keeping the mode StartChoice.afterFallback gives), unless this came from the menu's switch, where nothing starts.
+     */
+    private void fallBackDialog(String title, String text, StartChoice.Origin from, boolean retry) {
+        AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(title).setMessage(text);
+        if (from == StartChoice.Origin.SWITCH) {
+            if (retry) {
+                b.setPositiveButton(StartChoice.TRY_AGAIN, (d, w) -> startWithRoot(from)).setNegativeButton(StartChoice.CANCEL, null);
+            } else {
+                b.setPositiveButton("OK", null);
+            }
+        } else {
+            b.setPositiveButton(StartChoice.START_WITHOUT_ROOT, (d, w) -> {
+                keep(StartChoice.afterFallback(from));
+                startWithoutRoot();
+            });
+            if (retry) {
+                b.setNegativeButton(StartChoice.TRY_AGAIN, (d, w) -> startWithRoot(from));
+            }
+            b.setNeutralButton(StartChoice.CANCEL, null);
+        }
+        b.show();
     }
 
     /** At the Start tap, before the (possibly slow) read: the panel says so, and the poll's redraws keep saying it until the read is done. */
@@ -505,9 +557,14 @@ final class HostedPanel extends LinearLayout {
 
     // -- the corner menu
 
-    /** What is rarely needed for iOS 27, as the other panels' menus have it: its screen, its small window, erasing it. */
+    /**
+     * What is rarely needed for iOS 27, as the other panels' menus have it: its start mode (with or without root), its screen,
+     * its small window, erasing it.
+     */
     private void showMenu() {
         PopupMenu m = new PopupMenu(activity, menu, Gravity.END);
+        final StartChoice.Mode kept = keptMode();
+        m.getMenu().add(0, 4, 0, StartChoice.switchLabel(kept));
         m.getMenu().add(0, 2, 0, "Screen: " + (HostedPrefs.renderFast(activity) ? "Fast (cooler)" : "Full (sharp)"));
         if (activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             m.getMenu().add(0, 3, 0, SmallWindow.menuItem(HostedPrefs.smallWindow(activity)));
@@ -520,11 +577,22 @@ final class HostedPanel extends LinearLayout {
             switch (item.getItemId()) {
                 case 2: chooseRender(); break;
                 case 3: chooseSmallWindow(); break;
+                case 4: switchMode(kept); break;
                 default: askErase();
             }
             return true;
         });
         m.show();
+    }
+
+    /** The menu's switch: to the mode without root at once; to the rooted mode only once su is allowed (startWithRoot). */
+    private void switchMode(StartChoice.Mode kept) {
+        if (kept == StartChoice.Mode.ROOTED) {
+            keep(StartChoice.Mode.ROOTLESS);
+            Toast.makeText(activity, StartChoice.NOW_ROOTLESS, Toast.LENGTH_LONG).show();
+            return;
+        }
+        startWithRoot(StartChoice.Origin.SWITCH);
     }
 
     /** iOS 27's screen quality (HostedPrefs.renderFast): fast or full, for the next start. */

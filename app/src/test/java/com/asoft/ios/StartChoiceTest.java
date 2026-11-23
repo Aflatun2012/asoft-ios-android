@@ -1,7 +1,6 @@
 package com.asoft.ios;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -12,9 +11,37 @@ public class StartChoiceTest {
     }
 
     @Test
-    public void asksOnlyWhereTheRootedModeFits() {
-        assertTrue(StartChoice.asks(true));
-        assertFalse(StartChoice.asks(false));
+    public void keptWordsReadBack() {
+        for (StartChoice.Mode m : StartChoice.Mode.values()) {
+            assertEquals(m.name(), m, StartChoice.Mode.of(m.word));
+        }
+        assertEquals("rooted", StartChoice.Mode.ROOTED.word);
+        assertEquals("rootless", StartChoice.Mode.ROOTLESS.word);
+        assertEquals(StartChoice.Mode.UNSET, StartChoice.Mode.of(null));
+        assertEquals(StartChoice.Mode.UNSET, StartChoice.Mode.of(""));
+        assertEquals(StartChoice.Mode.UNSET, StartChoice.Mode.of("Rooted"));
+    }
+
+    @Test
+    public void theFirstStartAsksThenTheKeptWayGoes() {
+        assertEquals(StartChoice.Step.ASK, StartChoice.atStart(StartChoice.Mode.UNSET));
+        assertEquals(StartChoice.Step.ASK, StartChoice.atStart(null));
+        assertEquals(StartChoice.Step.WITH_ROOT, StartChoice.atStart(StartChoice.Mode.ROOTED));
+        assertEquals(StartChoice.Step.WITHOUT_ROOT, StartChoice.atStart(StartChoice.Mode.ROOTLESS));
+    }
+
+    @Test
+    public void startingWithoutRootKeepsTheModeOnlyFromTheQuestion() {
+        assertEquals(StartChoice.Mode.ROOTLESS, StartChoice.afterFallback(StartChoice.Origin.QUESTION));
+        // a kept rooted start that falls back once: the next Start tries root again (a temporary root comes back)
+        assertEquals(StartChoice.Mode.ROOTED, StartChoice.afterFallback(StartChoice.Origin.KEPT));
+    }
+
+    @Test
+    public void theMenuOffersTheOtherMode() {
+        assertEquals(StartChoice.SWITCH_TO_ROOTLESS, StartChoice.switchLabel(StartChoice.Mode.ROOTED));
+        assertEquals(StartChoice.SWITCH_TO_ROOTED, StartChoice.switchLabel(StartChoice.Mode.ROOTLESS));
+        assertEquals(StartChoice.SWITCH_TO_ROOTED, StartChoice.switchLabel(StartChoice.Mode.UNSET));
     }
 
     @Test
@@ -31,28 +58,44 @@ public class StartChoiceTest {
     public void theQuestionSaysWhatEachWayCosts() {
         String q = StartChoice.QUESTION;
         for (String part : new String[] {"faster", "One UI", "emergency calls", "both volume keys together for 3 seconds",
-                "restarts", "Without root"}) {
+                "restarts", "A temporary root is enough", "Without root", "kept", "⋯ menu"}) {
             assertTrue(part, q.contains(part));
         }
     }
 
     @Test
-    public void everyNoRootTextOffersTheRootlessStart() {
+    public void everyNoRootTextEndsWithWhatIsLeft() {
         for (RootedGrant.Answer a : RootedGrant.Answer.values()) {
             if (a == RootedGrant.Answer.ALLOWED) {
                 continue;
             }
-            assertTrue(a.name(), StartChoice.noRootText(reading(a, "x")).endsWith("without root now."));
+            RootedGrant.Reading r = reading(a, "x");
+            assertTrue(a.name(), StartChoice.noRootText(r, StartChoice.Origin.QUESTION).endsWith("without root now."));
+            assertTrue(a.name(), StartChoice.noRootText(r, StartChoice.Origin.KEPT).endsWith("without root this time."));
+            assertTrue(a.name(), StartChoice.noRootText(r, StartChoice.Origin.SWITCH).endsWith("stays in the mode without root."));
         }
-        assertTrue(StartChoice.noRootText(null).endsWith("without root now."));
+        assertTrue(StartChoice.noRootText(null, StartChoice.Origin.QUESTION).endsWith("without root now."));
     }
 
     @Test
     public void noRootTexts() {
-        assertTrue(StartChoice.noRootText(reading(RootedGrant.Answer.NO_ANSWER, "")).contains("30 seconds"));
-        assertTrue(StartChoice.noRootText(reading(RootedGrant.Answer.FAULT, "boom")).contains("(boom)"));
-        assertTrue(StartChoice.noRootText(reading(RootedGrant.Answer.FAULT, "")).contains("(no reason given)"));
-        assertTrue(StartChoice.noRootText(null).contains("(the rooted mode is busy)"));
+        StartChoice.Origin q = StartChoice.Origin.QUESTION;
+        assertTrue(StartChoice.noRootText(reading(RootedGrant.Answer.NO_SU, ""), q).contains("hidden from apps"));
+        assertTrue(StartChoice.noRootText(reading(RootedGrant.Answer.NO_SU, ""), q).contains("temporary root"));
+        assertTrue(StartChoice.noRootText(reading(RootedGrant.Answer.NO_ANSWER, ""), q).contains("30 seconds"));
+        assertTrue(StartChoice.noRootText(reading(RootedGrant.Answer.FAULT, "boom"), q).contains("(boom)"));
+        assertTrue(StartChoice.noRootText(reading(RootedGrant.Answer.FAULT, ""), q).contains("(no reason given)"));
+        assertTrue(StartChoice.noRootText(null, q).contains("(the rooted mode is busy)"));
+    }
+
+    @Test
+    public void noPortTextSaysWhyAndWhatIsLeft() {
+        String why = RootedDevice.whyNot(new RootedDevice.Phone("SM-A556B", "a55x", "s5e8845"));
+        String t = StartChoice.noPortText(why, StartChoice.Origin.QUESTION);
+        assertTrue(t, t.startsWith(why + " "));
+        assertTrue(t, t.contains("SM-A556B"));
+        assertTrue(t, t.endsWith("without root now."));
+        assertTrue(StartChoice.noPortText(why, StartChoice.Origin.SWITCH).endsWith("stays in the mode without root."));
     }
 
     @Test
