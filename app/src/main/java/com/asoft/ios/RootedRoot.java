@@ -15,16 +15,12 @@ import java.util.Set;
 
 /**
  * Runs the root script's verbs: each as `su -c <launcher>` (RootedLauncher) with the script's hash, and the answer
- * read back as a [RootedReply]. The script is the copy inside the app (assets/rooted/oneios_root.sh), taken
- * whole and refused when it is not plain LF text: a script that was checked out with CRLF line endings cannot run
+ * read back as a [RootedReply]. The script is the copy inside the app (assets/rooted/asoft_root.sh), taken
+ * whole, and the launcher text is built from the template next to it (assets/rooted/asoft_launcher.sh.in). The script is
+ * refused when it is not plain LF text: a script that was checked out with CRLF line endings cannot run
  * under Android's sh, and no hash made of those bytes should make it look pinned.
  */
 final class RootedRoot {
-    /** What stages and starts things: the phone's root, or a fake in the tests. */
-    interface Runner {
-        Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Feed data, long silenceMs);
-    }
-
     static final class Result {
         final RootedReply reply;
         final RootedShell.End end;
@@ -68,26 +64,31 @@ final class RootedRoot {
 
     private final byte[] script;
     private final String sha256;
+    private final String template;
     private final List<String> launch;
     private final RootedLauncher.Layout layout;
     private final Set<RootedShell> running = ConcurrentHashMap.newKeySet();
     private volatile boolean cancelled;
 
-    RootedRoot(byte[] script, List<String> launch, RootedLauncher.Layout layout) {
+    RootedRoot(byte[] script, String template, List<String> launch, RootedLauncher.Layout layout) {
         String why = scriptProblem(script);
         if (why != null) {
             throw new IllegalArgumentException(why);
         }
         this.script = script;
         this.sha256 = sha256(script);
+        this.template = template;
         this.launch = launch;
         this.layout = layout;
     }
 
-    /** The app's own copy of the script, run through `su -c`. */
+    /** The app's own copy of the script and of the launcher template, run through `su -c`. */
     static RootedRoot of(Context c) throws IOException {
-        try (InputStream in = c.getAssets().open(RootedLauncher.ASSET)) {
-            return new RootedRoot(readAll(in), Arrays.asList("su", "-c"), RootedLauncher.Layout.PHONE);
+        try (InputStream in = c.getAssets().open(RootedLauncher.ASSET);
+                InputStream tin = c.getAssets().open(RootedLauncher.TEMPLATE_ASSET)) {
+            byte[] script = readAll(in);
+            String template = new String(readAll(tin), java.nio.charset.StandardCharsets.UTF_8);
+            return new RootedRoot(script, template, Arrays.asList("su", "-c"), RootedLauncher.Layout.PHONE);
         } catch (IllegalArgumentException e) {
             throw new IOException(e.getMessage(), e);
         }
@@ -106,16 +107,16 @@ final class RootedRoot {
     /** null when @bytes is a shell script that can be pinned: LF text for Android's sh, one MiB at most. */
     static String scriptProblem(byte[] bytes) {
         if (bytes.length < 16 || bytes.length > 1_048_576) {
-            return "the root script in the app has " + bytes.length + " bytes";
+            return "the script in the app has " + bytes.length + " bytes";
         }
         for (byte b : bytes) {
             if (b == '\r') {
-                return "the root script in the app has CR line endings (a CRLF checkout): Android's sh cannot run it";
+                return "the script in the app has CR line endings (a CRLF checkout): Android's sh cannot run it";
             }
         }
         String head = new String(bytes, 0, Math.min(bytes.length, 20), java.nio.charset.StandardCharsets.ISO_8859_1);
         if (!head.startsWith("#!/system/bin/sh\n")) {
-            return "the root script in the app does not start with #!/system/bin/sh";
+            return "the script in the app does not start with #!/system/bin/sh";
         }
         return null;
     }
@@ -138,7 +139,7 @@ final class RootedRoot {
     }
 
     Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Feed data, long silenceMs) {
-        String command = RootedLauncher.launcher(verb, args, sha256, script.length, layout);
+        String command = RootedLauncher.launcher(template, verb, args, sha256, script.length, layout);
         RootedShell.Feed input;
         switch (verb.stdin) {
             case SCRIPT:
@@ -175,10 +176,6 @@ final class RootedRoot {
         } finally {
             running.remove(sh);
         }
-    }
-
-    Runner runner() {
-        return this::run;
     }
 
     /** Ends the verbs that run now, and refuses the next ones until [reset]. */

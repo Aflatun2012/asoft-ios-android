@@ -2,47 +2,57 @@ package com.asoft.ios;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
- * The root script of the rooted mode (assets/rooted/oneios_root.sh) and its launcher. Every root command of the mode
- * is `su -c "<launcher>"`: a fixed text with only the verb's arguments, the script's SHA-256 and its length filled in
- * (what the app holds as the script is what root runs, or nothing runs). The launcher runs `$STAGE/bin/oneios_root.sh`
- * only when the stage, its `bin` and the script are root's and the script has the app's hash; `status` and `begin`
- * may first install it there from su's stdin. `status` on a phone without a stage answers without making one.
- *
- * The launcher's checks and the verbs' argument rules are those of OneOS's launcher (Apache-2.0, see
- * ROOTED-MODE-CREDITS.md), with `remove` (deleting the stage), the hardware checks and the boot screen files left out.
- * Pure (RootedLauncherTest).
+ * What the app needs to call one verb of the rooted mode's root script: the verb table, the checks of every argument,
+ * and the launcher text that is handed to {@code su -c}. This class is the boundary to a root shell: an argument that
+ * is not exactly the shape the root script accepts is a problem, never repaired, and shell text is built only from
+ * validated words and a fixed template. It is pure (no files, no Android, no processes). Covered by
+ * {@code RootedLauncherTest}.
  */
 final class RootedLauncher {
     private RootedLauncher() {}
 
-    static final String ASSET = "rooted/oneios_root.sh";
-    static final String STAGE = "/data/local/tmp/oneios";
+    /** The root script, an asset of the app. */
+    static final String ASSET = "rooted/asoft_root.sh";
+    /** The launcher text of the specification's R-3.7, an asset of the app. */
+    static final String TEMPLATE_ASSET = "rooted/asoft_launcher.sh.in";
+    static final String STAGE = "/data/adb/asoft-ios";
+    static final String SESSION_SCRIPT = "asoft_session.sh";
+    static final String RETURN_SCRIPT = "asoft_return.sh";
+    static final String BOOT_PATH = "boot.path";
+    /** The three names {@code put} takes, in that order. */
+    static final List<String> PUT_NAMES =
+            Collections.unmodifiableList(Arrays.asList(SESSION_SCRIPT, RETURN_SCRIPT, BOOT_PATH));
+    static final List<String> RENDERS = Collections.unmodifiableList(Arrays.asList("full", "fast"));
+    static final int RETURN_MIN = 30;
+    static final int RETURN_MAX = 600;
 
-    /** The session scripts root stages beside the runtime and the image set (assets/rooted). */
-    static final List<String> SESSION_SCRIPTS = Arrays.asList("oneios_switch.sh", "oneios_return.sh");
+    private static final int BYTES_MAX = 1048576;
+    private static final int BOOT_PATH_BYTES_MAX = 512;
+    private static final int WORD_MAX = 200;
+    private static final int APK_PATH_MAX = 300;
+    private static final String WORD_REST = "._+,/-";
+    private static final String APK_PATH_CHARS = "._/=~+-";
+    private static final String XNUHOST_SEGMENT_REST = "._+-";
+    private static final String APK_PREFIX = "/data/app/";
+    private static final String APK_MIDDLE = "/com.asoft.ios";
+    private static final String APK_SUFFIX = "/base.apk";
 
-    /** The boot screen's one input, staged with them: one line, the path of this app's apk (RootedBootScreen runs out of it). */
-    static final String BOOT_PATH = "rooted_boot.path";
-    static final List<String> SESSION_FILES = Arrays.asList("oneios_switch.sh", "oneios_return.sh", BOOT_PATH);
-
+    /** What the app feeds the {@code su} process: nothing, the root script itself (the launcher may install it), or the verb's payload. */
     enum Stdin { NONE, SCRIPT, DATA }
 
+    /** The verbs of the root script; {@code word} is the verb as the script takes it. */
     enum Verb {
+        SETUP("setup", Stdin.SCRIPT),
         STATUS("status", Stdin.SCRIPT),
-        BEGIN("begin", Stdin.SCRIPT),
-        RECEIVE("receive", Stdin.DATA),
-        SCRIPT("script", Stdin.DATA),
-        FINISH("finish", Stdin.NONE),
-        SWITCH("switch", Stdin.NONE),
-        /** Back to One UI: runs oneios_return.sh; nothing happens without an open session. */
+        PUT("put", Stdin.DATA),
+        PREFLIGHT("preflight", Stdin.NONE),
+        START("start", Stdin.NONE),
         RETURN("return", Stdin.NONE),
-        /** Read only: the session logs in the stage, each with its size, time and last lines. */
         LOGS("logs", Stdin.NONE),
-        /** Read only: up to 1 MiB of one log, whole lines, ending at a byte offset (0 = the file's end). */
         LOGFILE("logfile", Stdin.NONE);
 
         final String word;
@@ -54,9 +64,15 @@ final class RootedLauncher {
         }
     }
 
-    /** What the launcher's checks look at: the phone, or a fake root in the tests. */
+    /** What the launcher's checks look at: the phone, or a fake root in tests (the layout placeholders of R-3.7). */
     static final class Layout {
-        final String stage, sh, proc, uid, owner;
+        static final Layout PHONE = new Layout(STAGE, "/system/bin/sh", "/proc", "0", "0:0");
+
+        final String stage;
+        final String sh;
+        final String proc;
+        final String uid;
+        final String owner;
 
         Layout(String stage, String sh, String proc, String uid, String owner) {
             this.stage = stage;
@@ -65,283 +81,335 @@ final class RootedLauncher {
             this.uid = uid;
             this.owner = owner;
         }
+    }
 
-        static final Layout PHONE = new Layout(STAGE, "/system/bin/sh", "/proc", "0", "0:0");
+    /** {@code kept} when it is one of {@link #RENDERS}, else "full". */
+    static String render(String kept) {
+        return kept != null && RENDERS.contains(kept) ? kept : "full";
+    }
+
+    /** The content rule of boot.path (R-4.6): a plain path, no "..", at most 300 characters, matching the apk glob. */
+    static boolean validApkPath(String path) {
+        if (path == null || path.length() > APK_PATH_MAX) {
+            return false;
+        }
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            if (!isAlnum(c) && APK_PATH_CHARS.indexOf(c) < 0) {
+                return false;
+            }
+        }
+        if (path.contains("..")) {
+            return false;
+        }
+        // The shell glob /data/app/*/com.asoft.ios*/base.apk, where each star may match anything, slashes included.
+        if (!path.startsWith(APK_PREFIX) || !path.endsWith(APK_SUFFIX)) {
+            return false;
+        }
+        if (path.length() < APK_PREFIX.length() + APK_MIDDLE.length() + APK_SUFFIX.length()) {
+            return false;
+        }
+        String middle = path.substring(APK_PREFIX.length(), path.length() - APK_SUFFIX.length());
+        return middle.contains(APK_MIDDLE);
+    }
+
+    /** The engine file name rule (R-4.7, R-2.6): relative, segments of the file-name shape, no "..", at most 200 characters. */
+    static boolean validXnuhost(String name) {
+        if (name == null || name.isEmpty() || name.length() > WORD_MAX || name.contains("..")) {
+            return false;
+        }
+        int start = 0;
+        while (true) {
+            int slash = name.indexOf('/', start);
+            int end = slash < 0 ? name.length() : slash;
+            if (!validSegment(name, start, end)) {
+                return false;
+            }
+            if (slash < 0) {
+                return true;
+            }
+            start = slash + 1;
+        }
+    }
+
+    /** The ids of R-4.11: session, start, return, display, feeder, or xnuhost-1..18 digits. */
+    static boolean validLogId(String id) {
+        if (id == null) {
+            return false;
+        }
+        if (id.equals("session") || id.equals("start") || id.equals("return") || id.equals("display")
+                || id.equals("feeder")) {
+            return true;
+        }
+        String prefix = "xnuhost-";
+        return id.startsWith(prefix) && isDigits(id.substring(prefix.length()), 1, 18);
+    }
+
+    /** Empty means these arguments are what the root script accepts. Each problem is one sentence naming verb and argument. */
+    static List<String> problems(Verb verb, List<String> args) {
+        List<String> out = new ArrayList<>();
+        if (verb == null) {
+            out.add("The verb is missing.");
+            return out;
+        }
+        if (args == null) {
+            out.add(verb.word + ": the argument list is missing.");
+            return out;
+        }
+        String[] names = argNames(verb);
+        if (args.size() != names.length) {
+            out.add(verb.word + ": expected " + names.length + " argument(s) but got " + args.size() + ".");
+            return out;
+        }
+        for (int i = 0; i < names.length; i++) {
+            String value = args.get(i);
+            if (!isWord(value)) {
+                out.add(verb.word + ": " + names[i] + " is not a plain word.");
+                continue;
+            }
+            String need = shapeNeeded(verb, names[i], value, args);
+            if (need != null) {
+                out.add(verb.word + ": " + names[i] + " must be " + need + ".");
+            }
+        }
+        return out;
     }
 
     /**
-     * The render sizes the switch takes as its optional third argument (xnuhost's `render=`): full, the panel's own pixels
-     * at @3x, or fast, two thirds of them per side at @2x (the same points), which the display helper scales up to the panel.
+     * The launcher text for one verb: {@code template} with its eight placeholders filled. Throws
+     * IllegalArgumentException (message = the reasons) for anything that does not have exactly the allowed shape.
      */
-    static final List<String> RENDERS = Arrays.asList("full", "fast");
-
-    /** The render size the next switch uses for a kept setting: the setting when it is one of [RENDERS], anything else is full. */
-    static String render(String kept) {
-        return kept != null && RENDERS.contains(kept) ? kept : RENDERS.get(0);
+    static String launcher(String template, Verb verb, List<String> args, String sha256, long bytes, Layout layout) {
+        List<String> why = problems(verb, args);
+        if (!isHex64(sha256)) {
+            why.add("The root script's SHA-256 must be 64 lowercase hex digits.");
+        }
+        if (bytes < 1 || bytes > BYTES_MAX) {
+            why.add("The root script's length must be 1 to " + BYTES_MAX + " bytes.");
+        }
+        why.addAll(layoutProblems(layout));
+        if (template == null) {
+            why.add("The launcher template is missing.");
+        }
+        if (!why.isEmpty()) {
+            throw new IllegalArgumentException(String.join(" ", why));
+        }
+        String[] tokens = {"@STAGE@", "@SH@", "@PROC@", "@UID@", "@OWNER@", "@SHA256@", "@BYTES@", "@ARGS@"};
+        String[] values = {layout.stage, layout.sh, layout.proc, layout.uid, layout.owner, sha256,
+                Long.toString(bytes), argsText(verb, args)};
+        for (String token : tokens) {
+            if (!template.contains(token)) {
+                why.add("The launcher template lacks " + token + ".");
+            }
+        }
+        if (!why.isEmpty()) {
+            throw new IllegalArgumentException(String.join(" ", why));
+        }
+        String filled = fill(template, tokens, values);
+        for (String token : tokens) {
+            if (filled.contains(token)) {
+                throw new IllegalArgumentException("The filled launcher still contains " + token + ".");
+            }
+        }
+        return filled;
     }
 
-    static final long LOG_CHUNK_MAX = 1048576;
+    // One left-to-right pass: a value is copied as it is and never scanned again.
+    private static String fill(String template, String[] tokens, String[] values) {
+        StringBuilder b = new StringBuilder();
+        int i = 0;
+        while (i < template.length()) {
+            int hit = -1;
+            if (template.charAt(i) == '@') {
+                for (int k = 0; k < tokens.length; k++) {
+                    if (template.startsWith(tokens[k], i)) {
+                        hit = k;
+                        break;
+                    }
+                }
+            }
+            if (hit < 0) {
+                b.append(template.charAt(i));
+                i++;
+            } else {
+                b.append(values[hit]);
+                i += tokens[hit].length();
+            }
+        }
+        return b.toString();
+    }
 
-    /** The switch's optional fourth argument: the watcher's limit, in seconds, for the guest's "ready" (600 without one). */
-    static final int RETURN_MIN = 30, RETURN_MAX = 600;
+    private static String argsText(Verb verb, List<String> args) {
+        StringBuilder b = new StringBuilder("'").append(verb.word).append('\'');
+        for (String a : args) {
+            b.append(" '").append(a).append('\'');
+        }
+        return b.toString();
+    }
 
-    private static final Pattern TOKEN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._+,/-]{0,199}$");
-    private static final Pattern DEC = Pattern.compile("^[0-9]{1,18}$");
-    private static final Pattern HEX64 = Pattern.compile("^[0-9a-f]{64}$");
-    private static final Pattern WORD = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$");
-    private static final Pattern FORMATS = Pattern.compile("^[0-9]{1,4}(,[0-9]{1,4}){0,15}$");
-    private static final Pattern SEGMENT = Pattern.compile("^[A-Za-z0-9_][A-Za-z0-9._+-]*$");
-    private static final Pattern PATH = Pattern.compile("^/[A-Za-z0-9._/-]+$");
-    private static final Pattern NUMBER = Pattern.compile("^[0-9]{1,10}$");
-    private static final Pattern OWNER = Pattern.compile("^[0-9]{1,10}:[0-9]{1,10}$");
+    private static List<String> layoutProblems(Layout layout) {
+        List<String> out = new ArrayList<>();
+        if (layout == null) {
+            out.add("The layout is missing.");
+            return out;
+        }
+        if (!validLayoutPath(layout.stage)) {
+            out.add("The layout's stage must be an absolute path of letters, digits and . _ / -, without \"..\".");
+        }
+        if (!validLayoutPath(layout.sh)) {
+            out.add("The layout's sh must be an absolute path of letters, digits and . _ / -, without \"..\".");
+        }
+        if (!validLayoutPath(layout.proc)) {
+            out.add("The layout's proc must be an absolute path of letters, digits and . _ / -, without \"..\".");
+        }
+        if (!isDigits(layout.uid, 1, 10)) {
+            out.add("The layout's uid must be 1 to 10 digits.");
+        }
+        if (!validOwner(layout.owner)) {
+            out.add("The layout's owner must be digits:digits.");
+        }
+        return out;
+    }
 
-    /** A relative path of plain segments (what root's `receive` accepts). */
-    static boolean validPath(String path) {
-        if (path.isEmpty() || path.length() > 200 || path.contains("..")) {
+    private static boolean validLayoutPath(String p) {
+        if (p == null || p.length() < 2 || p.length() > 4096 || p.charAt(0) != '/' || p.contains("..")) {
             return false;
         }
-        for (String seg : path.split("/", -1)) {
-            if (!SEGMENT.matcher(seg).matches()) {
+        boolean named = false;
+        for (int i = 0; i < p.length(); i++) {
+            char c = p.charAt(i);
+            if (isAlnum(c) || c == '.' || c == '_' || c == '-') {
+                named = true;
+            } else if (c != '/') {
+                return false;
+            }
+        }
+        return named;
+    }
+
+    private static boolean validOwner(String s) {
+        if (s == null) {
+            return false;
+        }
+        int colon = s.indexOf(':');
+        return colon > 0 && isDigits(s.substring(0, colon), 1, 10) && isDigits(s.substring(colon + 1), 1, 10);
+    }
+
+    private static String[] argNames(Verb verb) {
+        switch (verb) {
+            case PUT:
+                return new String[] {"name", "bytes", "sha256"};
+            case PREFLIGHT:
+                return new String[] {"xnuhost", "abi", "render"};
+            case START:
+                return new String[] {"versionCode", "ack", "xnuhost", "abi", "render", "returnMax"};
+            case LOGFILE:
+                return new String[] {"id", "end", "bytes"};
+            default:
+                return new String[0];
+        }
+    }
+
+    /** The requirement an argument fails, as text after "must be"; null when the value has the shape. */
+    private static String shapeNeeded(Verb verb, String name, String value, List<String> args) {
+        switch (name) {
+            case "name":
+                return PUT_NAMES.contains(value) ? null : "one of " + String.join(", ", PUT_NAMES);
+            case "bytes":
+                int max = verb == Verb.PUT && BOOT_PATH.equals(args.get(0)) ? BOOT_PATH_BYTES_MAX : BYTES_MAX;
+                return inRange(value, 1, max) ? null : "a whole number from 1 to " + max;
+            case "sha256":
+                return isHex64(value) ? null : "64 lowercase hex digits";
+            case "xnuhost":
+                return validXnuhost(value) ? null : "the engine's file name relative to runtime/";
+            case "abi":
+                return isDigits(value, 1, 4) ? null : "1 to 4 digits";
+            case "render":
+                return RENDERS.contains(value) ? null : "full or fast";
+            case "versionCode":
+                return isDigits(value, 1, 10) ? null : "1 to 10 digits";
+            case "ack":
+                return value.equals("0") || value.equals("1") ? null : "0 or 1";
+            case "returnMax":
+                return inRange(value, RETURN_MIN, RETURN_MAX)
+                        ? null : "a whole number from " + RETURN_MIN + " to " + RETURN_MAX;
+            case "id":
+                return validLogId(value) ? null : "session, start, return, display, feeder or xnuhost-<digits>";
+            case "end":
+                return isDigits(value, 1, 18) ? null : "1 to 18 digits";
+            default:
+                return "a known argument";
+        }
+    }
+
+    private static boolean validSegment(String s, int from, int to) {
+        if (to <= from) {
+            return false;
+        }
+        char first = s.charAt(from);
+        if (!isAlnum(first) && first != '_') {
+            return false;
+        }
+        for (int i = from + 1; i < to; i++) {
+            char c = s.charAt(i);
+            if (!isAlnum(c) && XNUHOST_SEGMENT_REST.indexOf(c) < 0) {
                 return false;
             }
         }
         return true;
     }
 
-    /** The ids of the session logs `logfile` takes. */
-    static boolean validLogId(String id) {
-        switch (id) {
-            case "session":
-            case "switch":
-            case "return":
-            case "display":
-            case "feeder":
-                return true;
-            default:
-                return id.matches("^xnuhost-[0-9]{1,18}$");
+    /** One plain word of R-3.1: [A-Za-z0-9][A-Za-z0-9._+,/-]{0,199}. */
+    private static boolean isWord(String s) {
+        if (s == null || s.isEmpty() || s.length() > WORD_MAX || !isAlnum(s.charAt(0))) {
+            return false;
         }
-    }
-
-    /** Problems with these arguments for @verb; empty = the launcher may carry them. */
-    static List<String> problems(Verb verb, List<String> args) {
-        List<String> p = new ArrayList<>();
-        for (String a : args) {
-            if (!TOKEN.matcher(a).matches()) {
-                p.add("argument '" + cut(a) + "' is not a plain word");
+        for (int i = 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!isAlnum(c) && WORD_REST.indexOf(c) < 0) {
+                return false;
             }
         }
-        switch (verb) {
-            case STATUS:
-            case RETURN:
-            case LOGS:
-                need(verb, args, 0, p);
-                break;
-            case LOGFILE:
-                need(verb, args, 3, p);
-                if (args.size() > 0 && !validLogId(args.get(0))) {
-                    p.add("logfile: '" + cut(args.get(0)) + "' is not a session log");
-                }
-                arg(verb, args, 1, DEC, "an offset", p);
-                if (args.size() > 2) {
-                    long n = DEC.matcher(args.get(2)).matches() ? Long.parseLong(args.get(2)) : 0;
-                    if (n < 1 || n > LOG_CHUNK_MAX) {
-                        p.add("logfile: 1 to " + LOG_CHUNK_MAX + " bytes a call");
-                    }
-                }
-                break;
-            case BEGIN:
-                need(verb, args, 1, p);
-                kind(verb, args, 0, p);
-                break;
-            case RECEIVE:
-                need(verb, args, 5, p);
-                kind(verb, args, 0, p);
-                if (args.size() > 1 && !validPath(args.get(1))) {
-                    p.add("receive: '" + cut(args.get(1)) + "' is not a plain relative path");
-                }
-                arg(verb, args, 2, DEC, "a size", p);
-                arg(verb, args, 3, HEX64, "a SHA-256", p);
-                if (args.size() > 4 && !args.get(4).equals("0644") && !args.get(4).equals("0755")) {
-                    p.add("receive: mode '" + cut(args.get(4)) + "'");
-                }
-                break;
-            case SCRIPT:
-                need(verb, args, 3, p);
-                if (args.size() > 0 && !SESSION_FILES.contains(args.get(0))) {
-                    p.add("script: '" + cut(args.get(0)) + "' is not a session script");
-                }
-                arg(verb, args, 1, DEC, "a size", p);
-                arg(verb, args, 2, HEX64, "a SHA-256", p);
-                break;
-            case FINISH:
-                String kind = args.isEmpty() ? "" : args.get(0);
-                if (kind.equals("runtime")) {
-                    need(verb, args, 7, p);
-                    arg(verb, args, 1, DEC, "a file count", p);
-                    arg(verb, args, 2, WORD, "a version", p);
-                    arg(verb, args, 3, DEC, "a session ABI", p);
-                    if (args.size() > 4 && !validPath(args.get(4))) {
-                        p.add("finish: '" + cut(args.get(4)) + "' is not a plain relative path");
-                    }
-                    arg(verb, args, 5, FORMATS, "a list of image formats", p);
-                    if (args.size() > 6 && !args.get(6).equals("0") && !args.get(6).equals("1")) {
-                        p.add("finish: placeholder is 0 or 1");
-                    }
-                } else if (kind.equals("image")) {
-                    need(verb, args, 5, p);
-                    arg(verb, args, 1, DEC, "a file count", p);
-                    arg(verb, args, 2, DEC, "a format", p);
-                    arg(verb, args, 3, WORD, "a version", p);
-                    arg(verb, args, 4, WORD, "a build", p);
-                } else {
-                    p.add("finish: runtime or image");
-                }
-                break;
-            case SWITCH:
-                if (args.size() < 2 || args.size() > 4) {
-                    p.add("switch takes 2 to 4 arguments, got " + args.size());
-                }
-                arg(verb, args, 0, DEC, "a versionCode", p);
-                if (args.size() > 1 && !args.get(1).equals("0") && !args.get(1).equals("1")) {
-                    p.add("switch: the tick is 0 or 1");
-                }
-                if (args.size() > 2 && !RENDERS.contains(args.get(2))) {
-                    p.add("switch: the render size is full or fast");
-                }
-                if (args.size() > 3) {
-                    long n = DEC.matcher(args.get(3)).matches() ? Long.parseLong(args.get(3)) : 0;
-                    if (n < RETURN_MIN || n > RETURN_MAX) {
-                        p.add("switch: the return limit is " + RETURN_MIN + " to " + RETURN_MAX + " seconds");
-                    }
-                }
-                break;
-            default:
-                break;
-        }
-        return p;
+        return true;
     }
 
-    private static String cut(String s) {
-        return s.length() > 40 ? s.substring(0, 40) : s;
+    private static boolean isAlnum(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
     }
 
-    private static void need(Verb verb, List<String> args, int n, List<String> p) {
-        if (args.size() != n) {
-            p.add(verb.word + " takes " + n + " arguments, got " + args.size());
+    static boolean isHex64(String s) {
+        if (s == null || s.length() != 64) {
+            return false;
         }
-    }
-
-    private static void arg(Verb verb, List<String> args, int i, Pattern re, String what, List<String> p) {
-        if (i < args.size() && !re.matcher(args.get(i)).matches()) {
-            p.add(verb.word + ": '" + cut(args.get(i)) + "' is not " + what);
-        }
-    }
-
-    private static void kind(Verb verb, List<String> args, int i, List<String> p) {
-        if (i < args.size() && !args.get(i).equals("runtime") && !args.get(i).equals("image")) {
-            p.add(verb.word + ": '" + cut(args.get(i)) + "' is not runtime or image");
-        }
-    }
-
-    /** The launcher text for `su -c`; @sha256 and @bytes are those of the script inside the app. */
-    static String launcher(Verb verb, List<String> args, String sha256, long bytes, Layout layout) {
-        List<String> p = problems(verb, args);
-        if (!p.isEmpty()) {
-            throw new IllegalArgumentException(String.join("; ", p));
-        }
-        if (!HEX64.matcher(sha256).matches()) {
-            throw new IllegalArgumentException("bad script hash");
-        }
-        if (bytes < 1 || bytes > 1_048_576) {
-            throw new IllegalArgumentException("bad script size");
-        }
-        for (String v : new String[] {layout.stage, layout.sh, layout.proc}) {
-            if (!PATH.matcher(v).matches()) {
-                throw new IllegalArgumentException("bad path " + v);
+        for (int i = 0; i < 64; i++) {
+            char c = s.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+                return false;
             }
         }
-        if (!NUMBER.matcher(layout.uid).matches() || !OWNER.matcher(layout.owner).matches()) {
-            throw new IllegalArgumentException("bad owner");
+        return true;
+    }
+
+    /** Only ASCII digits, between min and max of them. */
+    private static boolean isDigits(String s, int min, int max) {
+        if (s == null || s.length() < min || s.length() > max) {
+            return false;
         }
-        List<String> words = new ArrayList<>();
-        words.add(verb.word);
-        words.addAll(args);
-        return TEMPLATE
-                .replace("@ARGS@", String.join(" ", words))
-                .replace("@STAGE@", layout.stage)
-                .replace("@SH@", layout.sh)
-                .replace("@PROC@", layout.proc)
-                .replace("@UID@", layout.uid)
-                .replace("@OWNER@", layout.owner)
-                .replace("@SHA@", sha256)
-                .replace("@LEN@", Long.toString(bytes));
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 
-    static String launcher(Verb verb, List<String> args, String sha256, long bytes) {
-        return launcher(verb, args, sha256, bytes, Layout.PHONE);
+    /** A canonical decimal (no leading zero) from lo to hi. */
+    private static boolean inRange(String s, int lo, int hi) {
+        if (!isDigits(s, 1, 7) || (s.length() > 1 && s.charAt(0) == '0')) {
+            return false;
+        }
+        int v = Integer.parseInt(s);
+        return v >= lo && v <= hi;
     }
-
-    // Adapted from OneOS's OneiosRoot.TEMPLATE (Apache-2.0): without the `remove` verb.
-    static final String TEMPLATE = """
-umask 077
-set -- @ARGS@
-S=@STAGE@
-F=$S/bin/oneios_root.sh
-W=@SHA@
-mine() {
-    [ -L "$1" ] && return 1
-    [ -e "$1" ] || return 1
-    case "$(stat -c '%u %A' "$1" 2>/dev/null)" in
-        "@UID@ "?????w*|"@UID@ "????????w*) return 1 ;;
-        "@UID@ "*) return 0 ;;
-    esac
-    return 1
-}
-if mine "$S" && mine "$S/bin" && mine "$F" && [ "$(sha256sum "$F" 2>/dev/null | cut -d' ' -f1)" = "$W" ]; then
-    exec @SH@ "$F" "$@"
-fi
-case "$1" in
-    status)
-        if [ ! -e "$S" ] && [ ! -L "$S" ]; then
-            echo "@@RESULT stage none"
-            echo "@@OK status"
-            exit 0
-        fi
-        ;;
-    begin) ;;
-    *)
-        echo "@@REFUSED the root script is not in the stage, or it changed: open the rooted mode again"
-        exit 2
-        ;;
-esac
-for m in @PROC@/1/mountinfo @PROC@/self/mountinfo; do
-    awk '$5 == "/" { f = 1 } END { exit !f }' "$m" 2>/dev/null || { echo "@@REFUSED could not read $m"; exit 2; }
-done
-if awk -v s="$S" '$5 == s || index($5, s "/") == 1 { f = 1 } END { exit !f }' @PROC@/1/mountinfo @PROC@/self/mountinfo; then
-    echo "@@REFUSED something is mounted in the stage - restart the phone first"
-    exit 2
-fi
-if [ -L "$S" ] || { [ -e "$S" ] && [ ! -d "$S" ]; }; then
-    echo "@@REFUSED $S is not a folder"
-    exit 2
-fi
-[ -d "$S" ] || mkdir "$S" || { echo "@@FAILED could not make the stage"; exit 4; }
-chown @OWNER@ "$S" && chmod 0700 "$S" || { echo "@@FAILED could not make the stage root's"; exit 4; }
-if [ -e "$S/bin" ] || [ -L "$S/bin" ]; then
-    if [ -L "$S/bin" ] || [ ! -d "$S/bin" ] || ! mine "$S/bin"; then
-        mv "$S/bin" "$S/bin.old-$(date +%s)-$$" || { echo "@@FAILED could not move the old bin aside"; exit 4; }
-    fi
-fi
-[ -d "$S/bin" ] || mkdir "$S/bin" || { echo "@@FAILED could not make the stage's bin"; exit 4; }
-chown @OWNER@ "$S/bin" && chmod 0700 "$S/bin" || { echo "@@FAILED could not make bin root's"; exit 4; }
-rm -f "$F.new"
-head -c @LEN@ > "$F.new" || { rm -f "$F.new"; echo "@@FAILED could not write the root script"; exit 4; }
-if [ "$(sha256sum "$F.new" 2>/dev/null | cut -d' ' -f1)" != "$W" ]; then
-    rm -f "$F.new"
-    echo "@@REFUSED the root script did not arrive intact"
-    exit 2
-fi
-chown @OWNER@ "$F.new" && chmod 0700 "$F.new" && mv -f "$F.new" "$F" || { echo "@@FAILED could not install the root script"; exit 4; }
-exec @SH@ "$F" "$@"
-""";
 }

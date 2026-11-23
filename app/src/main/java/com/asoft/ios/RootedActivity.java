@@ -299,7 +299,7 @@ public class RootedActivity extends Activity {
         t.setTypeface(Ui.MEDIUM);
         t.setPadding(dp(4), dp(22), 0, 0);
         note("Your root manager asks now, once. The app runs one command as root (the id of the user) to see that it is allowed; "
-                + "after that it only runs its own script, pinned by its SHA-256, in /data/local/tmp/oneios.", Ui.DIM);
+                + "after that it only runs its own script, pinned by its SHA-256, kept in /data/adb/asoft-ios.", Ui.DIM);
         if (s.busy()) {
             busyLine(s);
             return;
@@ -316,7 +316,8 @@ public class RootedActivity extends Activity {
 
     private void statePage(RootedJob.State s) {
         final RootedStatus st = s.status;
-        final boolean ready = st.ready && !st.sessionOpen;
+        final RootedCheck ck = s.check;
+        final boolean ready = ck.ready();
         // the device and the state, as the home screen draws them
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.HORIZONTAL);
@@ -327,7 +328,7 @@ public class RootedActivity extends Activity {
         d.setStroke(Math.max(1, dp(0.75f)), Ui.LINE);
         hero.setBackground(d);
         DeviceView dev = new DeviceView(this, DeviceView.ISLAND, TINT);
-        dev.show(null, st.image != null, st.sessionOpen);
+        dev.show(null, ck.image != null, st.sessionOpen);
         hero.addView(dev, new LinearLayout.LayoutParams(dp(80), dp(164)));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -347,8 +348,8 @@ public class RootedActivity extends Activity {
         col.addView(line);
         TextView why = Ui.text(this, col, st.sessionOpen ? "iOS runs now, or a session did not return. Hold Volume Up and Volume Down "
                 + "for 3 seconds, or go back from here."
-                : ready ? "The image set and the runtime are staged, and the root script's own checks pass."
-                : (st.notReady == null ? "Not set up." : st.notReady), 13, Ui.DIM);
+                : ready ? "The image set and the runtime are in place, and the preflight passed."
+                : (ck.notReady() == null ? "Not set up." : ck.notReady()), 13, Ui.DIM);
         why.setLineSpacing(dp(1.5f), 1f);
         why.setPadding(0, dp(8), dp(8), 0);
         box.addView(hero, Ui.top(dp(16)));
@@ -363,21 +364,15 @@ public class RootedActivity extends Activity {
             View primary = null;
             if (st.sessionOpen) {
                 primary = Ui.capsule(this, "Back to Android", false, v -> askBack());
-            } else if (ready) {
+            } else if (ready || !ck.preflightAsked && ck.mayStart() && ck.setUp()) {
                 primary = Ui.capsule(this, "Start iOS 27", false, v -> askStart());
+            } else if (!ck.setUp()) {
+                primary = Ui.capsule(this, "Set up", false, v -> RootedJob.setUp(this));
             }
-            RootedRuntime.Manifest bundled = RootedRuntime.bundled(this);
-            boolean offerRuntime = bundled != null && !st.sessionOpen
-                    && (st.runtime == null || !st.runtime.version.equals(bundled.version));
             if (primary != null) {
                 actions(primary, Ui.link(this, "Check again", Ui.LINK, v -> RootedJob.check(this)));
             } else {
                 actions(Ui.capsule(this, "Check again", true, v -> RootedJob.check(this)));
-            }
-            if (offerRuntime) {
-                TextView l = Ui.link(this, "Put the runtime " + bundled.version + " on the phone", Ui.LINK, v -> askRuntime(bundled));
-                l.setPadding(dp(4), dp(10), dp(8), dp(2));
-                box.addView(l, new LinearLayout.LayoutParams(-2, -2));
             }
         }
 
@@ -388,12 +383,12 @@ public class RootedActivity extends Activity {
         RootedDevice.Phone ph = RootedDevice.here();
         row(g, "Phone", "", ph.model + " (" + ph.soc + ")", null);
         row(g, "Root", "", "Allowed", null);
-        row(g, "iOS image set", st.image == null ? "Built from Apple's own files, so it cannot come with this app. It goes to "
-                + RootedLauncher.STAGE + "/image." : "", st.image == null ? "Not staged"
-                : "iOS " + st.image.version + " (" + st.image.build + ")" + (st.image.bytes > 0 ? ", " + bytes(st.image.bytes) : ""), null);
-        row(g, "Runtime (xnuhost)", st.runtime == null && RootedRuntime.bundled(this) == null
-                ? "This build carries no runtime package; the folder " + RootedLauncher.STAGE + "/runtime is used as it is."
-                : "", st.runtime == null ? "Not staged" : st.runtime.version + (st.runtime.placeholder ? " (placeholder)" : ""), null);
+        row(g, "iOS image set", ck.image == null ? "Built from Apple's own files, so it cannot come with this app. It goes to "
+                + RootedCheck.SET + "/image." : "", ck.image == null ? "Not staged"
+                : "iOS " + ck.image.version + " (" + ck.image.build + ")" + (ck.image.bytes > 0 ? ", " + bytes(ck.image.bytes) : ""), null);
+        row(g, "Runtime (xnuhost)", ck.runtime == null
+                ? "This app carries no runtime; the folder " + RootedCheck.SET + "/runtime is used as it is." : "",
+                ck.runtime == null ? "Not staged" : ck.runtime.version, null);
         row(g, "Session", "", st.sessionOpen ? "Open" + (st.sessionState == null ? "" : " (" + st.sessionState + ")") : "None", null);
         final boolean fast = prefs.render().equals("fast");
         View.OnClickListener flip = st.sessionOpen ? null : v -> {
@@ -424,8 +419,8 @@ public class RootedActivity extends Activity {
         h.setTypeface(Ui.MEDIUM);
         h.setPadding(dp(18), dp(26), dp(18), dp(10));
         LinearLayout g = group(0);
-        row(g, "Preflight with this build's scripts", "Puts this build's session scripts in the stage, in the place of the ones there, "
-                + "and asks the preflight. Nothing is stopped or started.", "Run", st.sessionOpen ? null : v -> askCheckOnly());
+        row(g, "Preflight with this build's scripts", "Puts this build's session scripts in the app's own stage, in the place of the "
+                + "ones there, and asks the preflight. Nothing is stopped or started.", "Run", st.sessionOpen ? null : v -> askSetUp());
         row(g, "Boot screen by itself", "Shows the boot screen over Android for " + RootedDev.BOOT_SECONDS
                 + " seconds, walking through its lines, then removes it. No session is started.", "Show",
                 st.sessionOpen ? null : v -> askBootScreen());
@@ -495,13 +490,15 @@ public class RootedActivity extends Activity {
 
     // -- what asks first
 
-    private void askCheckOnly() {
+
+    private void askSetUp() {
         new AlertDialog.Builder(this)
-                .setTitle("Stage this build's scripts?")
-                .setMessage("The two session scripts and the boot screen's path in " + RootedLauncher.STAGE + " are replaced by this "
-                        + "build's. An app that staged its own puts them back at its next start.\n\n"
+                .setTitle("Put this build's scripts in the stage?")
+                .setMessage("The stage " + RootedLauncher.STAGE + " is made if it is missing, and the two session scripts and the boot "
+                        + "screen's path in it are replaced by this build's where they differ. Nothing is written in "
+                        + RootedCheck.SET + ".\n\n"
                         + "Then the preflight runs: it only reads. Android keeps running.")
-                .setPositiveButton("Stage and check", (d, w) -> RootedJob.checkOnly(this))
+                .setPositiveButton("Set up and check", (d, w) -> RootedJob.setUp(this))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
@@ -556,17 +553,6 @@ public class RootedActivity extends Activity {
                 .setTitle("Go back to Android?")
                 .setMessage("This asks the session script to return to Android now. If it cannot be done in place, the phone restarts.")
                 .setPositiveButton("Go back", (d, w) -> RootedJob.back(this))
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void askRuntime(RootedRuntime.Manifest m) {
-        new AlertDialog.Builder(this)
-                .setTitle("Put the runtime " + m.version + " on the phone?")
-                .setMessage("It replaces only the runtime (xnuhost and its tools, " + bytes(m.bytes()) + ") in "
-                        + RootedLauncher.STAGE + "/runtime. The iOS image set and the data of iOS are not touched. "
-                        + "Root checks every file before anything is replaced.")
-                .setPositiveButton("Put it there", (d, w) -> RootedJob.stageRuntime(this))
                 .setNegativeButton("Cancel", null)
                 .show();
     }

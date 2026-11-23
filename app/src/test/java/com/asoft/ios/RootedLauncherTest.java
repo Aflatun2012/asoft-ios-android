@@ -7,211 +7,489 @@ import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import org.junit.Test;
 
 public class RootedLauncherTest {
-    private static final String SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static final String HASH = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static final String TEMPLATE = "umask 077\n"
+            + "S=@STAGE@ H=@SH@ P=@PROC@ U=@UID@ O=@OWNER@ X=@SHA256@ B=@BYTES@\n"
+            + "exec @SH@ @STAGE@/bin/asoft_root.sh @ARGS@ # @ARGS@ @PROC@ @UID@ @OWNER@ @SHA256@ @BYTES@\n";
 
-    private static List<String> a(String... s) {
-        return new ArrayList<>(Arrays.asList(s));
+    private static List<String> l(String... a) {
+        return new ArrayList<>(Arrays.asList(a));
     }
 
-    private static List<String> problems(RootedLauncher.Verb v, String... args) {
-        return RootedLauncher.problems(v, a(args));
-    }
-
-    @Test
-    public void everyVerbOfTheScriptHasAWordAndNothingElseIs() {
-        List<String> words = new ArrayList<>();
-        for (RootedLauncher.Verb v : RootedLauncher.Verb.values()) {
-            words.add(v.word);
+    private static String repeat(char c, int n) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            b.append(c);
         }
-        assertEquals(Arrays.asList("status", "begin", "receive", "script", "finish", "switch", "return", "logs", "logfile"), words);
-        // nothing deletes the stage, and the hardware checks are not part of this app
-        for (String gone : new String[] {"remove", "check", "uncheck", "checkfile"}) {
-            assertFalse(gone, words.contains(gone));
+        return b.toString();
+    }
+
+    private static void ok(RootedLauncher.Verb v, String... args) {
+        assertEquals(v.word + " " + Arrays.toString(args), new ArrayList<String>(),
+                RootedLauncher.problems(v, l(args)));
+    }
+
+    private static void bad(RootedLauncher.Verb v, String... args) {
+        List<String> p = RootedLauncher.problems(v, l(args));
+        assertFalse(v.word + " " + Arrays.toString(args), p.isEmpty());
+        for (String s : p) {
+            assertTrue(s, s.startsWith(v.word + ":"));
         }
     }
 
-    @Test
-    public void verbsWithoutArgumentsTakeNone() {
-        assertTrue(problems(RootedLauncher.Verb.STATUS).isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.RETURN).isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.LOGS).isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.STATUS, "now").isEmpty());
-    }
+    // ---- constants and the verb table
 
     @Test
-    public void switchTakesAVersionCodeAndTheTick() {
-        assertTrue(problems(RootedLauncher.Verb.SWITCH, "8", "1").isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.SWITCH, "8", "0").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "8", "2").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "x8", "1").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "8").isEmpty());
-    }
-
-    @Test
-    public void switchTakesAnOptionalRenderSizeOfFullOrFast() {
-        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1").isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full").isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "fast").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "half").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "fast", "x").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100").isEmpty());
-        assertEquals(Arrays.asList("full", "fast"), RootedLauncher.RENDERS);
-    }
-
-    @Test
-    public void switchTakesAnOptionalReturnLimitOf30To600Seconds() {
-        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "60").isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "fast", "30").isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "600").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "29").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "601").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "abc").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "60", "1").isEmpty());
-        assertEquals("switch takes 2 to 4 arguments, got 5", problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "60", "1").get(0));
-        assertEquals("switch: the return limit is 30 to 600 seconds", problems(RootedLauncher.Verb.SWITCH, "100", "1", "full", "29").get(0));
+    public void constants() {
+        assertEquals("/data/adb/asoft-ios", RootedLauncher.STAGE);
+        assertEquals(l("asoft_session.sh", "asoft_return.sh", "boot.path"), RootedLauncher.PUT_NAMES);
+        assertEquals(l("full", "fast"), RootedLauncher.RENDERS);
         assertEquals(30, RootedLauncher.RETURN_MIN);
         assertEquals(600, RootedLauncher.RETURN_MAX);
-        assertTrue(RootedLauncher.launcher(RootedLauncher.Verb.SWITCH, a("8", "1", "full", "60"), SHA, 26_000).contains("set -- switch 8 1 full 60\n"));
+        assertEquals("rooted/asoft_root.sh", RootedLauncher.ASSET);
+        assertEquals("rooted/asoft_launcher.sh.in", RootedLauncher.TEMPLATE_ASSET);
     }
 
     @Test
-    public void aKeptRenderSettingIsTakenOnlyWhenItIsOneOfTheSizes() {
+    public void verbTable() {
+        String[] words = {"setup", "status", "put", "preflight", "start", "return", "logs", "logfile"};
+        RootedLauncher.Verb[] verbs = RootedLauncher.Verb.values();
+        assertEquals(words.length, verbs.length);
+        for (int i = 0; i < words.length; i++) {
+            assertEquals(words[i], verbs[i].word);
+        }
+        assertEquals(RootedLauncher.Stdin.SCRIPT, RootedLauncher.Verb.SETUP.stdin);
+        assertEquals(RootedLauncher.Stdin.SCRIPT, RootedLauncher.Verb.STATUS.stdin);
+        assertEquals(RootedLauncher.Stdin.DATA, RootedLauncher.Verb.PUT.stdin);
+        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.PREFLIGHT.stdin);
+        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.START.stdin);
+        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.RETURN.stdin);
+        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.LOGS.stdin);
+        assertEquals(RootedLauncher.Stdin.NONE, RootedLauncher.Verb.LOGFILE.stdin);
+    }
+
+    @Test
+    public void render() {
+        assertEquals("full", RootedLauncher.render("full"));
+        assertEquals("fast", RootedLauncher.render("fast"));
         assertEquals("full", RootedLauncher.render(null));
         assertEquals("full", RootedLauncher.render(""));
-        assertEquals("fast", RootedLauncher.render("fast"));
-        assertEquals("full", RootedLauncher.render("full"));
         assertEquals("full", RootedLauncher.render("FAST"));
-        assertEquals("full", RootedLauncher.render("half"));
+        assertEquals("full", RootedLauncher.render("fast "));
+        assertEquals("full", RootedLauncher.render("other"));
     }
 
-    @Test
-    public void receiveTakesAPlainRelativePathAndAHash() {
-        assertTrue(problems(RootedLauncher.Verb.RECEIVE, "runtime", "bin/xnuhost", "12153448", SHA, "0755").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.RECEIVE, "runtime", "../xnuhost", "1", SHA, "0755").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.RECEIVE, "runtime", "/bin/xnuhost", "1", SHA, "0755").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.RECEIVE, "runtime", "a b", "1", SHA, "0755").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.RECEIVE, "runtime", "bin/x", "1", SHA.toUpperCase(), "0755").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.RECEIVE, "runtime", "bin/x", "1", SHA, "0777").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.RECEIVE, "kernel", "bin/x", "1", SHA, "0755").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.RECEIVE, "runtime", "bin/x", "1;rm", SHA, "0755").isEmpty());
-    }
+    // ---- argument-free verbs
 
     @Test
-    public void scriptsAreTheTwoSessionScriptsOnly() {
-        assertTrue(problems(RootedLauncher.Verb.SCRIPT, "oneios_switch.sh", "2000", SHA).isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.SCRIPT, "oneios_return.sh", "2000", SHA).isEmpty());
-        // the boot screen's files belonged to another app: not taken here
-        assertFalse(problems(RootedLauncher.Verb.SCRIPT, "boot_status.sh", "2000", SHA).isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SCRIPT, "oneios_root.sh", "2000", SHA).isEmpty());
-        // the app's own boot screen has one input: where its apk is
-        assertTrue(problems(RootedLauncher.Verb.SCRIPT, "rooted_boot.path", "80", SHA).isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SCRIPT, "rooted_boot.dex", "80", SHA).isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.SCRIPT, "../rooted_boot.path", "80", SHA).isEmpty());
-    }
-
-    @Test
-    public void finishHasTwoShapes() {
-        assertTrue(problems(RootedLauncher.Verb.FINISH, "runtime", "17", "0.1.30-s25", "1", "bin/xnuhost", "1", "0").isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.FINISH, "runtime", "17", "0.1.30-s25", "1", "bin/xnuhost", "1,2", "1").isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.FINISH, "image", "22", "1", "27.0.1", "24A446").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.FINISH, "image", "22", "1", "27.0.1").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.FINISH, "runtime", "17", "0.1.30", "1", "bin/xnuhost", "1,,2", "0").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.FINISH, "kernel").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.FINISH).isEmpty());
-    }
-
-    @Test
-    public void logfileTakesALogIdAnOffsetAndABoundedSize() {
-        assertTrue(problems(RootedLauncher.Verb.LOGFILE, "session", "0", "262144").isEmpty());
-        assertTrue(problems(RootedLauncher.Verb.LOGFILE, "xnuhost-12", "0", "1048576").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.LOGFILE, "session", "0", "1048577").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.LOGFILE, "session", "0", "0").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.LOGFILE, "../data", "0", "100").isEmpty());
-        assertFalse(problems(RootedLauncher.Verb.LOGFILE, "xnuhost-1x", "0", "100").isEmpty());
-        assertTrue(RootedLauncher.validLogId("feeder"));
-        assertFalse(RootedLauncher.validLogId("bootui"));
-    }
-
-    @Test
-    public void aLauncherCarriesTheVerbTheHashAndTheLength() {
-        String s = RootedLauncher.launcher(RootedLauncher.Verb.SWITCH, a("8", "1"), SHA, 26_000);
-        assertTrue(s.contains("set -- switch 8 1\n"));
-        assertTrue(s.contains("W=" + SHA + "\n"));
-        assertTrue(s.contains("head -c 26000 "));
-        assertTrue(s.contains("S=/data/local/tmp/oneios\n"));
-        assertTrue(s.contains("exec /system/bin/sh \"$F\" \"$@\""));
-        assertFalse("every placeholder is filled", s.contains("@ARGS@") || s.contains("@SHA@") || s.contains("@LEN@")
-                || s.contains("@STAGE@") || s.contains("@UID@") || s.contains("@OWNER@") || s.contains("@SH@") || s.contains("@PROC@"));
-    }
-
-    @Test
-    public void aLauncherIsPlainLfTextAndNeverMentionsTheOtherApp() {
-        String s = RootedLauncher.launcher(RootedLauncher.Verb.STATUS, new ArrayList<String>(), SHA, 100);
-        assertFalse(s.contains("\r"));
-        assertFalse(s.toLowerCase().contains("oneos"));
-        assertFalse(s.contains("remove"));
-    }
-
-    @Test
-    public void onlyStatusAndBeginMayInstallTheScript() {
-        String t = RootedLauncher.TEMPLATE;
-        int refuse = t.indexOf("*)\n        echo \"@@REFUSED the root script is not in the stage");
-        assertTrue(refuse > 0);
-        assertTrue(t.indexOf("    status)") > 0 && t.indexOf("    status)") < refuse);
-        assertTrue(t.indexOf("    begin) ;;") > 0 && t.indexOf("    begin) ;;") < refuse);
-        for (String other : new String[] {"switch)", "return)", "logs)", "script)", "receive)", "finish)"}) {
-            assertFalse(other, t.contains("    " + other));
+    public void verbsWithoutArguments() {
+        RootedLauncher.Verb[] none = {RootedLauncher.Verb.SETUP, RootedLauncher.Verb.STATUS,
+                RootedLauncher.Verb.RETURN, RootedLauncher.Verb.LOGS};
+        for (RootedLauncher.Verb v : none) {
+            ok(v);
+            bad(v, "x");
+            bad(v, "");
         }
     }
 
     @Test
-    public void badArgumentsAndBadPinsAreRefusedBeforeAnythingIsBuilt() {
+    public void nullVerbAndNullArguments() {
+        assertFalse(RootedLauncher.problems(null, l()).isEmpty());
+        assertFalse(RootedLauncher.problems(RootedLauncher.Verb.STATUS, null).isEmpty());
+        assertFalse(RootedLauncher.problems(RootedLauncher.Verb.PUT, l("boot.path", null, HASH)).isEmpty());
+    }
+
+    // ---- put
+
+    @Test
+    public void putGoodShapes() {
+        ok(RootedLauncher.Verb.PUT, "asoft_session.sh", "1", HASH);
+        ok(RootedLauncher.Verb.PUT, "asoft_session.sh", "1048576", HASH);
+        ok(RootedLauncher.Verb.PUT, "asoft_return.sh", "4096", HASH);
+        ok(RootedLauncher.Verb.PUT, "boot.path", "1", HASH);
+        ok(RootedLauncher.Verb.PUT, "boot.path", "512", HASH);
+    }
+
+    @Test
+    public void putBytesBoundaries() {
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "0", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "1048577", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_return.sh", "1048577", HASH);
+        bad(RootedLauncher.Verb.PUT, "boot.path", "0", HASH);
+        bad(RootedLauncher.Verb.PUT, "boot.path", "513", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "-1", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "01", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "1.5", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "99999999999", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "1 ", HASH);
+    }
+
+    @Test
+    public void putNameAndHash() {
+        bad(RootedLauncher.Verb.PUT, "asoft_root.sh", "10", HASH);
+        bad(RootedLauncher.Verb.PUT, "ASOFT_SESSION.SH", "10", HASH);
+        bad(RootedLauncher.Verb.PUT, "bin/asoft_session.sh", "10", HASH);
+        bad(RootedLauncher.Verb.PUT, "", "10", HASH);
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "10", HASH.toUpperCase());
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "10", HASH.substring(0, 63));
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "10", HASH + "0");
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "10", HASH.substring(0, 63) + "g");
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "10", HASH.substring(0, 63) + "A");
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "10", "");
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "10");
+        bad(RootedLauncher.Verb.PUT, "asoft_session.sh", "10", HASH, "extra");
+    }
+
+    // ---- preflight and start
+
+    @Test
+    public void preflightGood() {
+        ok(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "full");
+        ok(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1234", "fast");
+        ok(RootedLauncher.Verb.PREFLIGHT, "xnuhost", "0", "full");
+    }
+
+    @Test
+    public void preflightBad() {
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "12345", "full");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "", "full");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1a", "full");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "slow");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "Full");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "");
+        bad(RootedLauncher.Verb.PREFLIGHT, "/bin/xnuhost", "1", "full");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1");
+    }
+
+    @Test
+    public void startGood() {
+        ok(RootedLauncher.Verb.START, "1", "1", "bin/xnuhost", "1", "full", "30");
+        ok(RootedLauncher.Verb.START, "1234567890", "1", "bin/xnuhost", "9999", "fast", "600");
+        ok(RootedLauncher.Verb.START, "0", "0", "bin/xnuhost", "1", "full", "300");
+    }
+
+    @Test
+    public void startReturnMaxBoundaries() {
+        ok(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "30");
+        ok(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "600");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "29");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "601");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "0");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "-30");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "030");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", "3e2");
+    }
+
+    @Test
+    public void startOtherArguments() {
+        bad(RootedLauncher.Verb.START, "12345678901", "1", "x", "1", "full", "30");
+        bad(RootedLauncher.Verb.START, "", "1", "x", "1", "full", "30");
+        bad(RootedLauncher.Verb.START, "v1", "1", "x", "1", "full", "30");
+        bad(RootedLauncher.Verb.START, "1", "2", "x", "1", "full", "30");
+        bad(RootedLauncher.Verb.START, "1", "", "x", "1", "full", "30");
+        bad(RootedLauncher.Verb.START, "1", "true", "x", "1", "full", "30");
+        bad(RootedLauncher.Verb.START, "1", "1", "../x", "1", "full", "30");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "12345", "full", "30");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "medium", "30");
+        bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full");
+        bad(RootedLauncher.Verb.START);
+    }
+
+    @Test
+    public void everyProblemIsOneSentenceNamingTheArgument() {
+        List<String> p = RootedLauncher.problems(RootedLauncher.Verb.START,
+                l("1", "7", "x", "1", "full", "601"));
+        assertEquals(2, p.size());
+        assertTrue(p.get(0), p.get(0).contains("ack"));
+        assertTrue(p.get(1), p.get(1).contains("returnMax"));
+    }
+
+    // ---- logfile
+
+    @Test
+    public void logfileGood() {
+        ok(RootedLauncher.Verb.LOGFILE, "session", "0", "1");
+        ok(RootedLauncher.Verb.LOGFILE, "start", "123456789012345678", "1048576");
+        ok(RootedLauncher.Verb.LOGFILE, "return", "5", "65536");
+        ok(RootedLauncher.Verb.LOGFILE, "display", "5", "65536");
+        ok(RootedLauncher.Verb.LOGFILE, "feeder", "5", "65536");
+        ok(RootedLauncher.Verb.LOGFILE, "xnuhost-1700000000", "0", "4096");
+    }
+
+    @Test
+    public void logfileBad() {
+        bad(RootedLauncher.Verb.LOGFILE, "switch", "0", "1");
+        bad(RootedLauncher.Verb.LOGFILE, "session", "1234567890123456789", "1");
+        bad(RootedLauncher.Verb.LOGFILE, "session", "", "1");
+        bad(RootedLauncher.Verb.LOGFILE, "session", "-1", "1");
+        bad(RootedLauncher.Verb.LOGFILE, "session", "0", "0");
+        bad(RootedLauncher.Verb.LOGFILE, "session", "0", "1048577");
+        bad(RootedLauncher.Verb.LOGFILE, "xnuhost-", "0", "1");
+        bad(RootedLauncher.Verb.LOGFILE, "xnuhost-1234567890123456789", "0", "1");
+        bad(RootedLauncher.Verb.LOGFILE, "xnuhost-12a", "0", "1");
+        bad(RootedLauncher.Verb.LOGFILE, "session", "0");
+    }
+
+    // ---- plain words: nothing else may reach the shell
+
+    @Test
+    public void everyArgumentMustBeAPlainWord() {
+        String[] evil = {"a b", "a'b", "a\"b", "a;b", "a$b", "a\nb", "a\rb", "a`b", "a|b", "a&b", "a(b", "a\\b",
+                "a*b", "a\tb", "a>b", "a#b", "é", "", " ", "-x", "_x", ".x", "/x", ",x"};
+        for (String e : evil) {
+            bad(RootedLauncher.Verb.LOGFILE, e, "0", "1");
+            bad(RootedLauncher.Verb.LOGFILE, "session", e, "1");
+            bad(RootedLauncher.Verb.LOGFILE, "session", "0", e);
+            bad(RootedLauncher.Verb.PREFLIGHT, e, "1", "full");
+            bad(RootedLauncher.Verb.PREFLIGHT, "x", e, "full");
+            bad(RootedLauncher.Verb.PREFLIGHT, "x", "1", e);
+            bad(RootedLauncher.Verb.PUT, e, "1", HASH);
+            bad(RootedLauncher.Verb.PUT, "boot.path", e, HASH);
+            bad(RootedLauncher.Verb.PUT, "boot.path", "1", e);
+            bad(RootedLauncher.Verb.START, e, "1", "x", "1", "full", "30");
+            bad(RootedLauncher.Verb.START, "1", e, "x", "1", "full", "30");
+            bad(RootedLauncher.Verb.START, "1", "1", e, "1", "full", "30");
+            bad(RootedLauncher.Verb.START, "1", "1", "x", e, "full", "30");
+            bad(RootedLauncher.Verb.START, "1", "1", "x", "1", e, "30");
+            bad(RootedLauncher.Verb.START, "1", "1", "x", "1", "full", e);
+        }
+        List<String> nulls = RootedLauncher.problems(RootedLauncher.Verb.LOGFILE, l("session", "0", null));
+        assertEquals(1, nulls.size());
+    }
+
+    @Test
+    public void xnuhostWordLengthAndSegments() {
+        ok(RootedLauncher.Verb.PREFLIGHT, repeat('a', 200), "1", "full");
+        bad(RootedLauncher.Verb.PREFLIGHT, repeat('a', 201), "1", "full");
+    }
+
+    // ---- name rules
+
+    @Test
+    public void validXnuhost() {
+        String[] good = {"xnuhost", "bin/xnuhost", "bin/xnu-host_1.2+3", "a/b/c", "bin/_x", "A9", repeat('a', 200),
+                "a.b"};
+        for (String g : good) {
+            assertTrue(g, RootedLauncher.validXnuhost(g));
+        }
+        String[] bad = {null, "", "/bin/xnuhost", "bin/", "bin//x", "bin/../x", "..", "../x", "a..b", ".x", "a/.x",
+                "-x", "a b", "a;b", "a'b", "a$b", "a\nb", "a,b", "a\\b", repeat('a', 201), "bin/x/", "é"};
+        for (String b : bad) {
+            assertFalse(String.valueOf(b), RootedLauncher.validXnuhost(b));
+        }
+    }
+
+    @Test
+    public void validLogId() {
+        String[] good = {"session", "start", "return", "display", "feeder", "xnuhost-1", "xnuhost-123456789012345678",
+                "xnuhost-0007"};
+        for (String g : good) {
+            assertTrue(g, RootedLauncher.validLogId(g));
+        }
+        String[] bad = {null, "", "switch", "Session", "session ", "xnuhost", "xnuhost-", "xnuhost--1",
+                "xnuhost-1234567890123456789", "xnuhost-1a", "xnuhost_1", "watchdog_feeder", "../session"};
+        for (String b : bad) {
+            assertFalse(String.valueOf(b), RootedLauncher.validLogId(b));
+        }
+    }
+
+    @Test
+    public void validApkPath() {
+        String good = "/data/app/~~abc==/com.asoft.ios-xyz==/base.apk";
+        assertTrue(RootedLauncher.validApkPath(good));
+        assertTrue(RootedLauncher.validApkPath("/data/app/x/com.asoft.ios/base.apk"));
+        assertTrue(RootedLauncher.validApkPath("/data/app/x/com.asoft.ios.dev-1/base.apk"));
+        String[] bad = {null, "", "/data/app/x/com.asoft.ios/base.apk\n", "/data/app/x/com.asoft.ios/base.apk ",
+                "/data/app/x/com.asoft.ios/split.apk", "/data/app/x/com.other/base.apk",
+                "/data/app/../x/com.asoft.ios/base.apk", "/data/app/x/com.asoft.ios/../base.apk",
+                "data/app/x/com.asoft.ios/base.apk", "/data/local/x/com.asoft.ios/base.apk",
+                "/data/app/com.asoft.ios/base.apk", "/data/app/x/com.asoft.ios'/base.apk",
+                "/data/app/x/com.asoft.ios;x/base.apk", "/data/app/x/com.asoft.ios$/base.apk",
+                "/data/app/x y/com.asoft.ios/base.apk", "/data/app/x/com.asoft.ios\n/base.apk"};
+        for (String b : bad) {
+            assertFalse(String.valueOf(b), RootedLauncher.validApkPath(b));
+        }
+    }
+
+    @Test
+    public void validApkPathLengthBoundary() {
+        String head = "/data/app/";
+        String tail = "/com.asoft.ios/base.apk";
+        String at300 = head + repeat('a', 300 - head.length() - tail.length()) + tail;
+        assertEquals(300, at300.length());
+        assertTrue(RootedLauncher.validApkPath(at300));
+        assertFalse(RootedLauncher.validApkPath(head + repeat('a', 301 - head.length() - tail.length()) + tail));
+    }
+
+    // ---- launcher text
+
+    private static String launch(RootedLauncher.Verb v, List<String> args) {
+        return RootedLauncher.launcher(TEMPLATE, v, args, HASH, 1234, RootedLauncher.Layout.PHONE);
+    }
+
+    @Test
+    public void launcherFillsEveryPlaceholderEverywhere() {
+        String out = launch(RootedLauncher.Verb.PUT, l("boot.path", "61", HASH));
+        String args = "'put' 'boot.path' '61' '" + HASH + "'";
+        String expect = "umask 077\n"
+                + "S=/data/adb/asoft-ios H=/system/bin/sh P=/proc U=0 O=0:0 X=" + HASH + " B=1234\n"
+                + "exec /system/bin/sh /data/adb/asoft-ios/bin/asoft_root.sh " + args + " # " + args
+                + " /proc 0 0:0 " + HASH + " 1234\n";
+        assertEquals(expect, out);
+        assertFalse(out.contains("@"));
+    }
+
+    @Test
+    public void launcherArgsOfAnArgumentFreeVerb() {
+        String out = RootedLauncher.launcher("@ARGS@|@STAGE@|@SH@|@PROC@|@UID@|@OWNER@|@SHA256@|@BYTES@",
+                RootedLauncher.Verb.STATUS, l(), HASH, 1, RootedLauncher.Layout.PHONE);
+        assertEquals("'status'|/data/adb/asoft-ios|/system/bin/sh|/proc|0|0:0|" + HASH + "|1", out);
+    }
+
+    @Test
+    public void launcherWithAFakeRootLayout() {
+        RootedLauncher.Layout fake = new RootedLauncher.Layout("/tmp/x.1/stage", "/bin/dash", "/tmp/x.1/proc",
+                "1000", "1000:1000");
+        String out = RootedLauncher.launcher("@STAGE@ @SH@ @PROC@ @UID@ @OWNER@ @SHA256@ @BYTES@ @ARGS@",
+                RootedLauncher.Verb.LOGS, l(), HASH, 5, fake);
+        assertEquals("/tmp/x.1/stage /bin/dash /tmp/x.1/proc 1000 1000:1000 " + HASH + " 5 'logs'", out);
+    }
+
+    @Test
+    public void launcherKeepsTemplateTextAroundTokens() {
+        String t = "@@STAGE@ @UID@@ @OWNER@@SH@ @PROC@ @SHA256@ @BYTES@ @ARGS@ @x@";
+        String out = RootedLauncher.launcher(t, RootedLauncher.Verb.RETURN, l(), HASH, 9, RootedLauncher.Layout.PHONE);
+        assertEquals("@/data/adb/asoft-ios 0@ 0:0/system/bin/sh /proc " + HASH + " 9 'return' @x@", out);
+    }
+
+    @Test
+    public void launcherBytesBoundaries() {
+        assertTrue(RootedLauncher.launcher(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 1,
+                RootedLauncher.Layout.PHONE).contains("B=1\n"));
+        assertTrue(RootedLauncher.launcher(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 1048576,
+                RootedLauncher.Layout.PHONE).contains("B=1048576\n"));
+        refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 0, RootedLauncher.Layout.PHONE);
+        refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 1048577, RootedLauncher.Layout.PHONE);
+        refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, -5, RootedLauncher.Layout.PHONE);
+        refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, Long.MAX_VALUE, RootedLauncher.Layout.PHONE);
+    }
+
+    @Test
+    public void launcherRefusesBadHash() {
+        String[] bad = {null, "", HASH.toUpperCase(), HASH.substring(1), HASH + "0", HASH.substring(1) + "g",
+                HASH.substring(1) + " ", HASH.substring(1) + "'"};
+        for (String h : bad) {
+            refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), h, 10, RootedLauncher.Layout.PHONE);
+        }
+    }
+
+    @Test
+    public void launcherRefusesBadArguments() {
+        refused(TEMPLATE, RootedLauncher.Verb.STATUS, l("x"), HASH, 10, RootedLauncher.Layout.PHONE);
+        refused(TEMPLATE, RootedLauncher.Verb.PUT, l("boot.path", "513", HASH), HASH, 10, RootedLauncher.Layout.PHONE);
+        refused(TEMPLATE, RootedLauncher.Verb.LOGFILE, l("session", "0", "1; reboot"), HASH, 10,
+                RootedLauncher.Layout.PHONE);
+        refused(TEMPLATE, null, l(), HASH, 10, RootedLauncher.Layout.PHONE);
+        refused(TEMPLATE, RootedLauncher.Verb.STATUS, null, HASH, 10, RootedLauncher.Layout.PHONE);
+    }
+
+    @Test
+    public void launcherMessageIsTheProblemsJoined() {
         try {
-            RootedLauncher.launcher(RootedLauncher.Verb.SWITCH, a("8; reboot", "1"), SHA, 100);
+            launch(RootedLauncher.Verb.START, l("1", "7", "x", "1", "full", "601"));
             fail();
-        } catch (IllegalArgumentException expected) {
-            assertTrue(expected.getMessage(), expected.getMessage().contains("not a plain word"));
-        }
-        try {
-            RootedLauncher.launcher(RootedLauncher.Verb.STATUS, Collections.<String>emptyList(), "abc", 100);
-            fail();
-        } catch (IllegalArgumentException expected) {
-            assertEquals("bad script hash", expected.getMessage());
-        }
-        try {
-            RootedLauncher.launcher(RootedLauncher.Verb.STATUS, Collections.<String>emptyList(), SHA, 0);
-            fail();
-        } catch (IllegalArgumentException expected) {
-            assertEquals("bad script size", expected.getMessage());
+        } catch (IllegalArgumentException e) {
+            List<String> p = RootedLauncher.problems(RootedLauncher.Verb.START,
+                    l("1", "7", "x", "1", "full", "601"));
+            assertEquals(String.join(" ", p), e.getMessage());
         }
     }
 
     @Test
-    public void pathsOfTheLayoutAreChecked() {
-        RootedLauncher.Layout bad = new RootedLauncher.Layout("/data/x y", "/system/bin/sh", "/proc", "0", "0:0");
-        try {
-            RootedLauncher.launcher(RootedLauncher.Verb.STATUS, Collections.<String>emptyList(), SHA, 100, bad);
-            fail();
-        } catch (IllegalArgumentException expected) {
-            assertTrue(expected.getMessage().startsWith("bad path"));
+    public void launcherRefusesBadLayoutValues() {
+        String[] badPaths = {null, "", "/", "//", "rel/path", "/a/../b", "/a b", "/a;b", "/a'b", "/a$b", "/a\nb", "/a,b",
+                "/a@b"};
+        for (String p : badPaths) {
+            refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 10,
+                    new RootedLauncher.Layout(p, "/bin/sh", "/proc", "0", "0:0"));
+            refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 10,
+                    new RootedLauncher.Layout("/s", p, "/proc", "0", "0:0"));
+            refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 10,
+                    new RootedLauncher.Layout("/s", "/bin/sh", p, "0", "0:0"));
         }
+        String[] badUid = {null, "", "a", "-1", "12345678901", "1 ", "1;", "1.0"};
+        for (String u : badUid) {
+            refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 10,
+                    new RootedLauncher.Layout("/s", "/bin/sh", "/proc", u, "0:0"));
+        }
+        String[] badOwner = {null, "", "0", "0:", ":0", "a:b", "0:0:0", "0-0", "12345678901:0", "0:12345678901",
+                "0 :0", "0:0;"};
+        for (String o : badOwner) {
+            refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 10,
+                    new RootedLauncher.Layout("/s", "/bin/sh", "/proc", "0", o));
+        }
+        refused(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 10, null);
+        assertTrue(RootedLauncher.launcher(TEMPLATE, RootedLauncher.Verb.STATUS, l(), HASH, 10,
+                new RootedLauncher.Layout("/a-b/c_d.e", "/bin/sh", "/proc", "1234567890", "10:20")) != null);
     }
 
     @Test
-    public void plainPathsAreAcceptedAndOddOnesNot() {
-        assertTrue(RootedLauncher.validPath("bin/xnuhost"));
-        assertTrue(RootedLauncher.validPath("NOTICE"));
-        assertTrue(RootedLauncher.validPath("lib/libfoo-1.2+b.so"));
-        assertFalse(RootedLauncher.validPath(""));
-        assertFalse(RootedLauncher.validPath("a//b"));
-        assertFalse(RootedLauncher.validPath("a/"));
-        assertFalse(RootedLauncher.validPath(".hidden"));
-        assertFalse(RootedLauncher.validPath("a/.b"));
-        assertFalse(RootedLauncher.validPath("a/../b"));
+    public void launcherRefusesATemplateThatLacksAPlaceholder() {
+        String[] tokens = {"@STAGE@", "@SH@", "@PROC@", "@UID@", "@OWNER@", "@SHA256@", "@BYTES@", "@ARGS@"};
+        for (String t : tokens) {
+            String without = TEMPLATE.replace(t, "x");
+            assertFalse(without.contains(t));
+            try {
+                RootedLauncher.launcher(without, RootedLauncher.Verb.STATUS, l(), HASH, 10,
+                        RootedLauncher.Layout.PHONE);
+                fail(t);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains(t));
+            }
+        }
+        refused(null, RootedLauncher.Verb.STATUS, l(), HASH, 10, RootedLauncher.Layout.PHONE);
+        refused("", RootedLauncher.Verb.STATUS, l(), HASH, 10, RootedLauncher.Layout.PHONE);
+    }
+
+    @Test
+    public void filledTextNeverHoldsAnAtToken() {
+        for (RootedLauncher.Verb v : RootedLauncher.Verb.values()) {
+            List<String> args = new ArrayList<>();
+            switch (v) {
+                case PUT:
+                    args = l("boot.path", "1", HASH);
+                    break;
+                case PREFLIGHT:
+                    args = l("bin/xnuhost", "1", "fast");
+                    break;
+                case START:
+                    args = l("1", "1", "bin/xnuhost", "1", "full", "60");
+                    break;
+                case LOGFILE:
+                    args = l("session", "0", "100");
+                    break;
+                default:
+                    break;
+            }
+            String out = launch(v, args);
+            assertFalse(v.word, out.contains("@"));
+            assertTrue(out.contains("'" + v.word + "'"));
+        }
+    }
+
+    private static void refused(String template, RootedLauncher.Verb v, List<String> args, String hash, long bytes,
+            RootedLauncher.Layout layout) {
+        try {
+            RootedLauncher.launcher(template, v, args, hash, bytes, layout);
+            fail("should have been refused");
+        } catch (IllegalArgumentException e) {
+            assertFalse(e.getMessage().isEmpty());
+        }
     }
 }

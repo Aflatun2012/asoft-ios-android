@@ -1,116 +1,325 @@
 package com.asoft.ios;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * What the root script's `status` verb printed: what is staged in /data/local/tmp/oneios (the runtime, the image set), whether a
- * session is open, how the last one came back, and whether a switch would start now ({@link #ready}) or the one
- * line why not ({@link #notReady}). The rows are the script's `@@RESULT` lines without the tag. Pure (RootedStatusTest).
+ * What the root script's {@code status} verb answered (R-4.4), read from its {@code @@RESULT} rows and its
+ * {@code | } data rows. It is pure and never throws: an unknown row or word is ignored, and a malformed known row
+ * leaves its fields at their "not said" values. The one exception is the {@code session} row, which fails safe: its
+ * second word (open or none) decides alone, and an unusable state word reads as "unknown" for an open session. Covered by {@code RootedStatusTest}.
  */
 final class RootedStatus {
-    static final class Runtime {
-        final String version, sessionAbi, xnuhost, imageFormats;
-        final boolean placeholder;
+    private static final String[] JSON_FILES = {"runtime.json", "manifest.json"};
+    private static final String[] SESSION_WORDS = {"starting", "running", "failed", "returning", "returned", "unknown", "never"};
+    private static final String[] RETURN_KINDS = {"inplace", "failsafe", "reboot"};
 
-        Runtime(String version, String sessionAbi, String xnuhost, String imageFormats, boolean placeholder) {
-            this.version = version;
-            this.sessionAbi = sessionAbi;
-            this.xnuhost = xnuhost;
-            this.imageFormats = imageFormats;
-            this.placeholder = placeholder;
-        }
-    }
+    /** True when at least one well-formed "stage" row came. */
+    final boolean answered;
+    /** False for "stage none": the mode was never set up on this phone. */
+    final boolean stagePresent;
+    /** Script name to SHA-256, only for names whose hash is 64 lowercase hex. */
+    final Map<String, String> scripts;
+    /** Path, or null for "none" or not said. */
+    final String busybox;
+    final String resetprop;
+    /** Null for "unknown" or not said. */
+    final String model;
+    final String device;
+    final String soc;
+    final boolean runtimePresent;
+    final boolean imagePresent;
+    /** Never null. */
+    final Json runtimeJson;
+    final Json manifestJson;
+    final boolean sessionOpen;
+    /** "starting" ... "returned", "never", "unknown"; null when not said. */
+    final String sessionState;
+    /** "inplace", "failsafe" or "reboot"; null = none. */
+    final String lastReturn;
+    /** Epoch seconds; 0 = not said. */
+    final long lastReturnAt;
+    /** The rest of the outcome line; null when none. */
+    final String lastReturnDetail;
 
-    static final class Image {
-        final String format, version, build;
-        /** -1 = not said. */
+    /** One JSON file of the set as {@code status} passed it through. */
+    static final class Json {
+        /** "ok", "none", "untrusted", "toolarge", "missing" (no row came), "broken" (bytes said differ from bytes received). */
+        final String state;
+        /** As the row said; -1 when not said. */
         final long bytes;
+        /** The chunks joined with nothing between them; null unless the state is "ok". */
+        final String text;
 
-        Image(String format, String version, String build, long bytes) {
-            this.format = format;
-            this.version = version;
-            this.build = build;
+        private Json(String state, long bytes, String text) {
+            this.state = state;
             this.bytes = bytes;
+            this.text = text;
         }
     }
 
-    boolean staged;
-    Runtime runtime;
-    Image image;
-    boolean sessionOpen;
-    /** The control state of the session ("running", "returned", "never"...); null when not said. */
-    String sessionState;
-    /** "inplace", "failsafe" or "reboot": how the last session came back; null = none yet. */
-    String lastReturn;
-    /** When it came back (seconds since 1970), 0 = not said. */
-    long lastReturnAt;
-    String lastReturnDetail;
-    boolean ready;
-    /** Why a switch would not start now; null when it would. */
-    String notReady;
-    /** At least one `@@RESULT stage` row came: the answer is a status, not an empty one. */
-    boolean answered;
+    private RootedStatus(boolean answered, boolean stagePresent, Map<String, String> scripts, String busybox,
+            String resetprop, String model, String device, String soc, boolean runtimePresent, boolean imagePresent,
+            Json runtimeJson, Json manifestJson, boolean sessionOpen, String sessionState, String lastReturn,
+            long lastReturnAt, String lastReturnDetail) {
+        this.answered = answered;
+        this.stagePresent = stagePresent;
+        this.scripts = scripts;
+        this.busybox = busybox;
+        this.resetprop = resetprop;
+        this.model = model;
+        this.device = device;
+        this.soc = soc;
+        this.runtimePresent = runtimePresent;
+        this.imagePresent = imagePresent;
+        this.runtimeJson = runtimeJson;
+        this.manifestJson = manifestJson;
+        this.sessionOpen = sessionOpen;
+        this.sessionState = sessionState;
+        this.lastReturn = lastReturn;
+        this.lastReturnAt = lastReturnAt;
+        this.lastReturnDetail = lastReturnDetail;
+    }
 
-    static RootedStatus parse(List<String> results) {
-        RootedStatus s = new RootedStatus();
-        for (String line : results) {
-            String[] w = line.trim().split(" +");
-            if (w.length == 0 || w[0].isEmpty()) {
+    /**
+     * Parses the result rows (without the tag, in order) and the data rows (without the leading "| ", in order, not
+     * trimmed). A later well-formed row of one kind replaces an earlier one.
+     */
+    static RootedStatus parse(List<String> results, List<String> rows) {
+        boolean answered = false;
+        boolean stagePresent = false;
+        Map<String, String> scripts = new LinkedHashMap<>();
+        String busybox = null;
+        String resetprop = null;
+        String model = null;
+        String device = null;
+        String soc = null;
+        boolean runtimePresent = false;
+        boolean imagePresent = false;
+        String[] jsonState = new String[JSON_FILES.length];
+        long[] jsonBytes = {-1, -1};
+        boolean sessionOpen = false;
+        String sessionState = null;
+        String lastReturn = null;
+        long lastReturnAt = 0;
+        String lastReturnDetail = null;
+
+        List<String> res = results == null ? Collections.<String>emptyList() : results;
+        for (String row : res) {
+            // The outcome line's free text may hold any spaces, so it is read before the rows are split into words.
+            if (row != null && row.startsWith("outcome ")) {
+                if (row.equals("outcome none")) {
+                    lastReturn = null;
+                    lastReturnAt = 0;
+                    lastReturnDetail = null;
+                } else {
+                    String[] o = outcome(row);
+                    if (o != null) {
+                        lastReturn = o[0];
+                        lastReturnAt = Long.parseLong(o[1]);
+                        lastReturnDetail = o[2];
+                    }
+                }
+                continue;
+            }
+            String[] w = words(row);
+            if (w == null) {
                 continue;
             }
             switch (w[0]) {
                 case "stage":
-                    s.answered = true;
-                    s.staged = w.length > 1 && w[1].equals("present");
+                    if (w.length == 2 && (w[1].equals("present") || w[1].equals("none"))) {
+                        answered = true;
+                        stagePresent = w[1].equals("present");
+                    }
+                    break;
+                case "script":
+                    if (w.length == 3) {
+                        if (RootedLauncher.isHex64(w[2])) {
+                            scripts.put(w[1], w[2]);
+                        } else if (w[2].equals("none")) {
+                            scripts.remove(w[1]);
+                        }
+                    }
+                    break;
+                case "tools":
+                    if (w.length == 5 && w[1].equals("busybox") && w[3].equals("resetprop")) {
+                        busybox = w[2].equals("none") ? null : w[2];
+                        resetprop = w[4].equals("none") ? null : w[4];
+                    }
+                    break;
+                case "device":
+                    if (w.length == 4) {
+                        model = w[1].equals("unknown") ? null : w[1];
+                        device = w[2].equals("unknown") ? null : w[2];
+                        soc = w[3].equals("unknown") ? null : w[3];
+                    }
                     break;
                 case "runtime":
-                    if (w.length >= 5) {
-                        s.runtime = new Runtime(w[1], w[2], w[3], w[4], w.length > 5 && w[5].equals("1"));
+                    if (w.length == 2 && (w[1].equals("present") || w[1].equals("none"))) {
+                        runtimePresent = w[1].equals("present");
                     }
                     break;
                 case "image":
-                    if (w.length >= 4 && !w[1].equals("none")) {
-                        s.image = new Image(w[1], w[2], w[3], w.length > 4 ? num(w[4]) : -1);
+                    if (w.length == 2 && (w[1].equals("present") || w[1].equals("none"))) {
+                        imagePresent = w[1].equals("present");
                     }
+                    break;
+                case "json":
+                    readJsonHeader(w, jsonState, jsonBytes);
                     break;
                 case "session":
-                    s.sessionOpen = w.length > 1 && w[1].equals("open");
-                    s.sessionState = w.length > 2 ? w[2] : null;
-                    break;
-                case "outcome":
-                    if (w.length > 1 && (w[1].equals("inplace") || w[1].equals("failsafe") || w[1].equals("reboot"))) {
-                        s.lastReturn = w[1];
-                        s.lastReturnAt = w.length > 2 ? Math.max(0, num(w[2])) : 0;
-                        s.lastReturnDetail = w.length > 3 ? join(w, 3) : null;
+                    // Fail safe: the second word alone decides open or not; an unknown state never hides an open session.
+                    if (w.length >= 2 && (w[1].equals("open") || w[1].equals("none"))) {
+                        sessionOpen = w[1].equals("open");
+                        if (w.length >= 3 && isSessionWord(w[2])) {
+                            sessionState = w[2];
+                        } else {
+                            sessionState = sessionOpen ? "unknown" : null;
+                        }
                     }
-                    break;
-                case "ready":
-                    s.ready = w.length > 1 && w[1].equals("1");
-                    s.notReady = s.ready ? null : (w.length > 2 ? join(w, 2) : "the preflight did not say why");
                     break;
                 default:
                     break;
             }
         }
-        return s;
-    }
 
-    private static long num(String s) {
-        try {
-            return Long.parseLong(s);
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
-
-    private static String join(String[] w, int from) {
-        StringBuilder b = new StringBuilder();
-        for (int i = from; i < w.length; i++) {
-            if (b.length() > 0) {
-                b.append(' ');
+        StringBuilder[] texts = {new StringBuilder(), new StringBuilder()};
+        List<String> data = rows == null ? Collections.<String>emptyList() : rows;
+        for (String row : data) {
+            for (int f = 0; row != null && f < JSON_FILES.length; f++) {
+                String prefix = JSON_FILES[f] + " ";
+                if (row.startsWith(prefix)) {
+                    texts[f].append(row, prefix.length(), row.length());
+                }
             }
-            b.append(w[i]);
         }
-        return b.toString();
+        Json runtimeJson = finishJson(jsonState[0], jsonBytes[0], texts[0]);
+        Json manifestJson = finishJson(jsonState[1], jsonBytes[1], texts[1]);
+        return new RootedStatus(answered, stagePresent, Collections.unmodifiableMap(scripts), busybox, resetprop,
+                model, device, soc, runtimePresent, imagePresent, runtimeJson, manifestJson, sessionOpen,
+                sessionState, lastReturn, lastReturnAt, lastReturnDetail);
+    }
+
+    /** The scripts of {@code mine} (name to sha256) that the stage lacks or holds with another hash, in the order of {@code mine}. */
+    List<String> scriptsToPut(Map<String, String> mine) {
+        List<String> out = new ArrayList<>();
+        if (mine == null) {
+            return out;
+        }
+        for (Map.Entry<String, String> e : mine.entrySet()) {
+            String have = scripts.get(e.getKey());
+            if (have == null || !have.equals(e.getValue())) {
+                out.add(e.getKey());
+            }
+        }
+        return out;
+    }
+
+    // json <file> none | untrusted | toolarge <bytes> | <bytes>
+    private static void readJsonHeader(String[] w, String[] state, long[] bytes) {
+        if (w.length < 3) {
+            return;
+        }
+        int f = fileIndex(w[1]);
+        if (f < 0) {
+            return;
+        }
+        if (w.length == 3 && (w[2].equals("none") || w[2].equals("untrusted"))) {
+            state[f] = w[2];
+            bytes[f] = -1;
+        } else if (w.length == 3 && isDigits(w[2], 18)) {
+            state[f] = "pending";
+            bytes[f] = Long.parseLong(w[2]);
+        } else if (w.length == 4 && w[2].equals("toolarge") && isDigits(w[3], 18)) {
+            state[f] = "toolarge";
+            bytes[f] = Long.parseLong(w[3]);
+        }
+    }
+
+    private static Json finishJson(String state, long bytes, StringBuilder text) {
+        if (state == null) {
+            return new Json("missing", -1, null);
+        }
+        if (!state.equals("pending")) {
+            return new Json(state, bytes, null);
+        }
+        if (text.length() != bytes) {
+            return new Json("broken", bytes, null);
+        }
+        return new Json("ok", bytes, text.toString());
+    }
+
+    // "outcome <kind> <epoch>[ <detail>]" as {kind, epoch, detail}; null when malformed. The detail is null when empty.
+    private static String[] outcome(String row) {
+        String rest = row.substring("outcome ".length());
+        int sp1 = rest.indexOf(' ');
+        if (sp1 < 0 || !isReturnKind(rest.substring(0, sp1))) {
+            return null;
+        }
+        int sp2 = rest.indexOf(' ', sp1 + 1);
+        String epoch = sp2 < 0 ? rest.substring(sp1 + 1) : rest.substring(sp1 + 1, sp2);
+        if (!isDigits(epoch, 18)) {
+            return null;
+        }
+        String detail = sp2 < 0 || sp2 + 1 >= rest.length() ? null : rest.substring(sp2 + 1);
+        return new String[] {rest.substring(0, sp1), epoch, detail};
+    }
+
+    private static int fileIndex(String name) {
+        for (int i = 0; i < JSON_FILES.length; i++) {
+            if (JSON_FILES[i].equals(name)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isSessionWord(String s) {
+        for (String w : SESSION_WORDS) {
+            if (w.equals(s)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isReturnKind(String s) {
+        for (String k : RETURN_KINDS) {
+            if (k.equals(s)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Words separated by single spaces; null when the row is null, empty, or has an empty word. */
+    private static String[] words(String row) {
+        if (row == null || row.isEmpty()) {
+            return null;
+        }
+        String[] w = row.split(" ", -1);
+        for (String s : w) {
+            if (s.isEmpty()) {
+                return null;
+            }
+        }
+        return w;
+    }
+
+    private static boolean isDigits(String s, int max) {
+        if (s.isEmpty() || s.length() > max) {
+            return false;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 }

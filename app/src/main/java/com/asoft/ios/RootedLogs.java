@@ -69,8 +69,8 @@ final class RootedLogs {
         switch (id) {
             case "session":
                 return "iOS session (xnuhost)";
-            case "switch":
-                return "The switch";
+            case "start":
+                return "The start";
             case "return":
                 return "The return";
             case "display":
@@ -111,7 +111,7 @@ final class RootedLogs {
 
     /**
      * How the log that ends with @lines ended, in a line, or "" when it says nothing of an end: a kernel panic, the
-     * reason xnuhost gave for stopping ("stopping: ..."), or its exit code, as the switch script reads the same log.
+     * reason xnuhost gave for stopping ("stopping: ..."), or its exit code, as the session script reads the same log.
      */
     static String ending(List<String> lines) {
         String panic = "", why = "", code = "", err = "";

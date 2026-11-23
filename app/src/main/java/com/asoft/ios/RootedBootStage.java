@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * How far iOS's boot has got, read from xnuhost's log, for the boot screen's line (RootedBootScreen) and its tests:
  * the nine markers of the session log (xnuhost loads the kernel, enters it, the kernel starts, the root volume
  * mounts, a new Data volume is made, launchd is loaded and runs, backboardd and SpringBoard start) and the tenth, the
- * guest's first frame, and how xnuhost ended when it did. The same rules as the switch script's `log_scan` (the
+ * guest's first frame, and how xnuhost ended when it did. The markers are R-8.2 and R-8.3 of docs/rooted-session-spec.md (the
  * stage only ever goes up; a new "session ABI" line begins a boot again). Pure (RootedBootStageTest).
  */
 final class RootedBootStage {

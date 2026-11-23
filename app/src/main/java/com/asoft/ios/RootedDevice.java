@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * Which phones the rooted mode (iOS 27 as a process of the phone's own kernel, OneiOS's xnuhost) is offered on: the
  * ones its runtime has a profile for, the Galaxy S24 Ultra (SM-S928, e3q, SM8650) and the Galaxy S25 Ultra (SM-S938,
- * pa3q, SM8750). The same three ids the session script checks again as root (oneios_switch.sh), so the app never
+ * pa3q, SM8750). The same three ids the session script checks again as root (the block between DEVICES-BEGIN and DEVICES-END of asoft_session.sh), so the app never
  * offers what root would refuse. Pure but for [here] (RootedDeviceTest).
  */
 final class RootedDevice {
@@ -31,19 +31,25 @@ final class RootedDevice {
         }
     }
 
+    /**
+     * The supported phones, as the block between DEVICES-BEGIN and DEVICES-END of asoft_session.sh lists them (a test compares
+     * the two): model prefix, device, SoC, and the phone's name for the screen.
+     */
+    static final String[][] PHONES = {
+        {"SM-S928", "e3q", "SM8650", "Galaxy S24 Ultra"},
+        {"SM-S938", "pa3q", "SM8750", "Galaxy S25 Ultra"},
+    };
+
     /** null when the mode is offered on @p; else the one line why not, for the screen. */
     static String problem(Phone p) {
-        if (p.model.startsWith("SM-S928")) {
-            if (p.device.equals("e3q") && p.soc.equals("SM8650")) {
-                return null;
+        for (String[] row : PHONES) {
+            if (p.model.startsWith(row[0])) {
+                if (p.device.equals(row[1]) && p.soc.equals(row[2])) {
+                    return null;
+                }
+                return "iOS 27 runs on the " + row[3] + " (" + row[1] + ", " + row[2] + "); this " + row[0] + " is " + p.device + ", "
+                        + p.soc + ".";
             }
-            return "iOS 27 runs on the Galaxy S24 Ultra (e3q, SM8650); this SM-S928 is " + p.device + ", " + p.soc + ".";
-        }
-        if (p.model.startsWith("SM-S938")) {
-            if (p.device.equals("pa3q") && p.soc.equals("SM8750")) {
-                return null;
-            }
-            return "iOS 27 runs on the Galaxy S25 Ultra (pa3q, SM8750); this SM-S938 is " + p.device + ", " + p.soc + ".";
         }
         return "Not supported on this phone yet: it is made for the Galaxy S24 Ultra and the Galaxy S25 Ultra, and this is "
                 + p.label() + ".";

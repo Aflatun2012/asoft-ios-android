@@ -4,50 +4,70 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.Test;
 
 public class HomeLineTest {
-    private static RootedStatus status(String... rows) {
-        return RootedStatus.parse(Arrays.asList(rows));
+    private static RootedCheck ready() {
+        return RootedCheckTest.good().withPreflight(true, null);
     }
 
     @Test
     public void aPhoneTheModeIsNotOfferedOnSaysSoWhateverWasRead() {
         assertEquals(HomeLine.UNSUPPORTED, HomeLine.of(false, null));
-        assertEquals(HomeLine.UNSUPPORTED, HomeLine.of(false, status("stage present", "ready 1")));
+        assertEquals(HomeLine.UNSUPPORTED, HomeLine.of(false, ready()));
         assertEquals("Not supported on this phone yet", HomeLine.state(HomeLine.UNSUPPORTED));
     }
 
     @Test
     public void nothingReadYetIsUnknown() {
         assertEquals(HomeLine.UNKNOWN, HomeLine.of(true, null));
-        assertEquals(HomeLine.UNKNOWN, HomeLine.of(true, status()));
+        RootedCheck nothing = RootedCheck.of(RootedStatus.parse(new ArrayList<String>(), new ArrayList<String>()), RootedCheckTest.mine());
+        assertEquals(HomeLine.UNKNOWN, HomeLine.of(true, nothing));
         assertTrue(HomeLine.state(HomeLine.UNKNOWN).contains("needs root"));
     }
 
     @Test
     public void readyNotReadyAndOpen() {
-        RootedStatus ready = status("stage present", "runtime 0.1.30-s25 1 bin/xnuhost 1 0", "image 1 27.0.1 24A446 100", "session none returned", "ready 1");
+        RootedCheck ready = ready();
         assertEquals(HomeLine.READY, HomeLine.of(true, ready));
         assertTrue(HomeLine.detail(HomeLine.READY, ready).contains("27.0.1"));
-        RootedStatus not = status("stage present", "runtime none", "image none", "ready 0 no iOS image set is staged");
-        assertEquals(HomeLine.NOT_SET_UP, HomeLine.of(true, not));
-        assertEquals("no iOS image set is staged", HomeLine.detail(HomeLine.NOT_SET_UP, not));
-        RootedStatus open = status("stage present", "session open running", "ready 0 an iOS session is already running");
+        // a set that is up but not asked yet, a refused preflight, no stage and a missing image are not ready
+        assertEquals(HomeLine.NOT_SET_UP, HomeLine.of(true, RootedCheckTest.good()));
+        RootedCheck refused = RootedCheckTest.good().withPreflight(false, "no iOS image set is installed");
+        assertEquals(HomeLine.NOT_SET_UP, HomeLine.of(true, refused));
+        assertEquals("no iOS image set is installed", HomeLine.detail(HomeLine.NOT_SET_UP, refused));
+        RootedCheck noStage = RootedCheck.of(RootedCheckTest.status("none", null, null, null), RootedCheckTest.mine());
+        assertEquals(HomeLine.NOT_SET_UP, HomeLine.of(true, noStage));
+        assertEquals("The mode is not set up on this phone yet.", HomeLine.detail(HomeLine.NOT_SET_UP, noStage));
+        RootedCheck open = RootedCheck.of(RootedCheckTest.status("present", "open running", RootedCheckTest.RUNTIME,
+                RootedCheckTest.IMAGE), RootedCheckTest.mine());
         assertEquals(HomeLine.OPEN, HomeLine.of(true, open));
         assertTrue(HomeLine.detail(HomeLine.OPEN, open).contains("Volume Up and Volume Down"));
     }
 
     @Test
     public void aFailsafeReturnIsNotHiddenOnHome() {
-        RootedStatus s = status("stage present", "image 1 27.0.1 24A446 100", "outcome failsafe 1763160100 x", "ready 1");
-        assertEquals(HomeLine.TROUBLE, HomeLine.of(true, s));
+        List<String> results = new ArrayList<>();
+        results.add("stage present");
+        results.add("script asoft_session.sh " + RootedCheckTest.H1);
+        results.add("script asoft_return.sh " + RootedCheckTest.H2);
+        results.add("script boot.path " + RootedCheckTest.H3);
+        results.add("json runtime.json " + RootedCheckTest.RUNTIME.length());
+        results.add("json manifest.json " + RootedCheckTest.IMAGE.length());
+        results.add("session none returned");
+        results.add("outcome failsafe 1763160100 x");
+        List<String> rows = new ArrayList<>();
+        rows.add("runtime.json " + RootedCheckTest.RUNTIME);
+        rows.add("manifest.json " + RootedCheckTest.IMAGE);
+        RootedCheck c = RootedCheck.of(RootedStatus.parse(results, rows), RootedCheckTest.mine()).withPreflight(true, null);
+        assertEquals(HomeLine.TROUBLE, HomeLine.of(true, c));
         assertTrue(HomeLine.state(HomeLine.TROUBLE).contains("restart"));
     }
 
     @Test
-    public void everyStateHasWordsWithoutAStatus() {
+    public void everyStateHasWordsWithoutACheck() {
         for (int s : new int[] {HomeLine.UNKNOWN, HomeLine.UNSUPPORTED, HomeLine.NOT_SET_UP, HomeLine.READY, HomeLine.OPEN, HomeLine.TROUBLE}) {
             assertFalse(HomeLine.state(s).isEmpty());
             assertFalse(HomeLine.detail(s, null).isEmpty());

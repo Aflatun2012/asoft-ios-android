@@ -22,7 +22,7 @@ import java.util.zip.ZipFile;
 /**
  * The screen the rooted mode shows between the stop of Android's framework and the first picture of iOS: the
  * ASoftware logo on black, a line for how far iOS's boot has got, and the way back. A root process of its own, run by the
- * switch script through app_process with this APK as its class path (`CLASSPATH=<apk> app_process /system/bin
+ * session script through app_process with this APK as its class path (`CLASSPATH=<apk> app_process /system/bin
  * com.asoft.ios.RootedBootScreen <apk> <stage> <seconds>`), not by the app: the app is gone with the framework.
  * It needs only surfaceflinger, so it draws on a SurfaceControl layer it makes itself, below the display helper's layer, which
  * covers it when iOS draws and which this process then leaves.

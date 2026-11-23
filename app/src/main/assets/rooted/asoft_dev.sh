@@ -1,66 +1,88 @@
 #!/system/bin/sh
-# ASoftware iOS, rooted mode: the development helper. Written for this app; no line of it is taken from OneOS, OneLineage
-# or OneiOS (the other three scripts in this folder are adapted from OneOS; this one is not).
-#
-# Run as root by a debuggable build only (RootedDev: this file's text after a `set --` line, as one `su -c`). It is never
-# staged and never left on the phone. It starts no session, stops nothing and writes no file. Not run on a phone yet.
-#
-#   bootscreen <apk> <seconds>   shows the rooted mode's boot screen by itself over whatever is on the display for
-#                                <seconds> (10 to 60), then its layer is gone. <apk> is the path of this app's apk.
-#
-# The answer is the root script's wire format (RootedReply): "@@STEP <text>", rows "| <text>" (what the boot screen printed),
-# and a closing "@@OK bootscreen", or "@@REFUSED <why>" (exit 2; a usage error is "@@REFUSED usage: ..." with exit 3) or
-# "@@FAILED <why>" (exit 4, not used for now).
-T="${ONEIOS_TEST_ROOT:-}"
-if [ -n "$T" ] && [ "$(id -u)" = 0 ]; then
-    echo "@@REFUSED ONEIOS_TEST_ROOT is for tests, never as root"
-    exit 3
-fi
-STAGE="$T/data/local/tmp/oneios"
+# asoft_dev.sh: tools of development builds only (specification section 13). Never staged on the phone:
+# the app sends "set -- '<verb>' '<arg>' ..." as a first line followed by this text as one su -c command.
+# It reads nothing from standard input, writes nothing to the stage and has no acting layer: whatever
+# it starts ends with it. Answers and exit codes are those of the root script (0 ok, 2 refused, 3 usage).
+umask 077
+LC_ALL=C
+export LC_ALL
 
-no_use() { echo "@@REFUSED usage: $*"; exit 3; }
-no_go() { echo "@@REFUSED $*"; exit 2; }
-
-[ "${1:-}" = bootscreen ] && [ $# -eq 3 ] || no_use "bootscreen <apk> <seconds>"
-apk=$2
-secs=$3
-case "$secs" in
-    ''|*[!0-9]*) no_use "bootscreen seconds '$secs'" ;;
-esac
-[ ${#secs} -le 2 ] && [ "$secs" -ge 10 ] && [ "$secs" -le 60 ] || no_use "bootscreen seconds '$secs' (10 to 60)"
-# The same rule the root script applies to the boot screen's path: a plain path of an apk of this app.
-case "$apk" in
-    ''|*..*|*[!A-Za-z0-9._/=~+-]*) no_use "bootscreen apk '$apk'" ;;
-esac
-[ ${#apk} -le 300 ] || no_use "bootscreen apk is too long"
-case "$apk" in
-    /data/app/*/com.asoft.ios*/base.apk) ;;
-    *) no_use "bootscreen apk '$apk' is not the path of this app's apk" ;;
-esac
-
-[ -n "$T" ] || [ "$(id -u)" = 0 ] || no_go "not root"
-{ [ -f "$T$apk" ] && [ ! -L "$T$apk" ]; } || no_go "$apk is not a plain file"
-
-# An iOS session of this boot that has not returned owns the display: not now.
-boot_now=$(cat "$T/proc/sys/kernel/random/boot_id" 2>/dev/null)
-if [ -n "$boot_now" ] && [ "$(cat "$STAGE/control/boot" 2>/dev/null)" = "$boot_now" ]; then
-    case "$(cat "$STAGE/control/state" 2>/dev/null)" in
-        starting|running|returning) no_go "an iOS session is open: its screen is not this tool's" ;;
-    esac
-fi
-
-ap=$(command -v app_process 2>/dev/null)
-[ -n "$ap" ] || no_go "no app_process on this phone"
-
-echo "@@STEP Showing the boot screen for $secs s"
-# A boot screen that hangs must not keep its layer over Android: where there is a timeout, it ends the process.
-if tmo=$(command -v timeout 2>/dev/null) && [ -n "$tmo" ]; then
-    set -- "$tmo" $((secs + 15)) "$ap"
+if [ -n "${ASOFT_TEST_ROOT:-}" ]; then
+  TEST=1
+  TR=${ASOFT_TEST_ROOT%/}
+  PATH=$TR/bin:$PATH
+  # busybox ash runs its own applets before it looks at PATH: send the faked command through $TR/bin
+  id() { if [ -x "$TR/bin/id" ]; then "$TR/bin/id" "$@"; else command id "$@"; fi; }
+  timeout() { if [ -x "$TR/bin/timeout" ]; then "$TR/bin/timeout" "$@"; else command timeout "$@"; fi; }
 else
-    set -- "$ap"
+  TEST=0
+  TR=
 fi
-CLASSPATH="$T$apk" "$@" /system/bin com.asoft.ios.RootedBootScreen "$T$apk" "$STAGE" "$secs" alone </dev/null 2>&1 |
-    while IFS= read -r line || [ -n "$line" ]; do
-        echo "| $line"
-    done
-echo "@@OK bootscreen"
+STAGE=$TR/data/adb/asoft-ios
+USAGE='bootscreen <apk> <seconds>'
+
+refuse() { printf '@@REFUSED %.500s\n' "$1"; exit 2; }
+usage() { printf '@@REFUSED usage: %.480s\n' "$1"; exit 3; }
+
+# open_session: R-2.7 rules (a) and (b), read from the stage's control folder
+open_session() {
+  _boot=$(cat "$TR/proc/sys/kernel/random/boot_id" 2>/dev/null)
+  _cb=
+  _cs=
+  [ -f "$STAGE/control/boot" ] && { IFS= read -r _cb; } 2>/dev/null < "$STAGE/control/boot"
+  [ -f "$STAGE/control/state" ] && { IFS= read -r _cs; } 2>/dev/null < "$STAGE/control/state"
+  if [ -n "$_boot" ] && [ "$_cb" = "$_boot" ]; then
+    case $_cs in starting|running|returning) return 0 ;; esac
+  fi
+  _xp=
+  _xn=
+  [ -f "$STAGE/control/xnuhost.pid" ] && { IFS= read -r _xp; } 2>/dev/null < "$STAGE/control/xnuhost.pid"
+  [ -f "$STAGE/control/mntns" ] && { IFS= read -r _xn; } 2>/dev/null < "$STAGE/control/mntns"
+  case $_xp in ''|*[!0-9]*) return 1 ;; esac
+  [ -n "$_xn" ] && [ "$(readlink "$TR/proc/$_xp/ns/mnt" 2>/dev/null)" = "$_xn" ]
+}
+
+# valid_apk <path>: plain path of this app's apk
+valid_apk() {
+  case $1 in *'
+'*) return 1 ;; esac
+  printf '%s\n' "$1" | grep -Eq '^/data/app/[^/]+/com\.asoft\.ios[^/]*/base\.apk$' || return 1
+  printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9._/=~+-]+$' || return 1
+  case $1 in *..*) return 1 ;; esac
+  [ ${#1} -le 300 ]
+}
+
+verb_bootscreen() {
+  [ $# -eq 2 ] || usage "$USAGE"
+  valid_apk "$1" || usage "$USAGE"
+  printf '%s\n' "$2" | grep -Eq '^[1-6][0-9]$' && [ "$2" -ge 10 ] && [ "$2" -le 60 ] || usage "$USAGE"
+  _apk=$TR$1
+  if [ ! -f "$_apk" ] || [ -L "$_apk" ]; then refuse "the apk is not a regular file"; fi
+  if open_session; then refuse "a session is open; the boot screen draws over the panel and never runs during a session"; fi
+  _ap=$TR/system/bin/app_process
+  [ -x "$_ap" ] || refuse "app_process is not executable"
+  _to=
+  if command -v timeout > /dev/null 2>&1; then _to="timeout $(($2 + 15))"; fi
+  # the program's lines become rows; its exit status is not an error
+  CLASSPATH=$_apk $_to "$_ap" /system/bin com.asoft.ios.RootedBootScreen "$_apk" "$STAGE" "$2" alone 2>&1 < /dev/null \
+    | tr -d '\000-\010\013-\037\177' | cut -b 1-400 | awk 'NR <= 4000 { print "| " $0 }'
+  printf '@@OK bootscreen\n'
+  exit 0
+}
+
+if [ $TEST = 1 ]; then
+  if [ "$(id -u)" = 0 ]; then
+    printf '@@REFUSED ASOFT_TEST_ROOT is for tests, never as root\n'
+    exit 3
+  fi
+elif [ "$(id -u)" != 0 ]; then
+  refuse "not root"
+fi
+
+VERB=${1:-}
+if [ $# -gt 0 ]; then shift; fi
+case $VERB in
+  bootscreen) verb_bootscreen "$@" ;;
+  *) usage "$USAGE" ;;
+esac
+exit 3

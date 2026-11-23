@@ -22,8 +22,8 @@ public class RootedReplyTest {
 
     @Test
     public void resultRowsAndOkAreTaken() {
-        RootedReply r = reply("@@RESULT stage present", "@@RESULT runtime 0.1.30-s25 1 bin/xnuhost 1 0", "@@OK status");
-        assertEquals(Arrays.asList("stage present", "runtime 0.1.30-s25 1 bin/xnuhost 1 0"), r.results);
+        RootedReply r = reply("@@RESULT stage present", "@@RESULT runtime present", "@@OK status");
+        assertEquals(Arrays.asList("stage present", "runtime present"), r.results);
         assertEquals("status", r.ok);
         assertTrue(r.succeeded(0));
         assertNull(r.problem(0));
@@ -45,7 +45,7 @@ public class RootedReplyTest {
 
     @Test
     public void anOkWithAnotherExitIsNotSuccess() {
-        RootedReply r = reply("@@OK switch");
+        RootedReply r = reply("@@OK start");
         assertFalse(r.succeeded(4));
         assertFalse(r.succeeded(null));
         assertEquals("exit 4", r.problem(4));
@@ -97,88 +97,14 @@ public class RootedReplyTest {
         assertEquals("line 0", r.log.get(0));
     }
 
-    // -- status
-
-    @Test
-    public void aStatusOfAPhoneThatIsReady() {
-        List<String> rows = Arrays.asList(
-                "stage present",
-                "runtime 0.1.30-s25 1 bin/xnuhost 1 0",
-                "image 1 27.0.1 24A446 17898940269",
-                "session none returned",
-                "outcome inplace 1763160000 5b1a3c9e-0000-4000-8000-000000000001",
-                "ready 1");
-        RootedStatus s = RootedStatus.parse(rows);
-        assertTrue(s.answered);
-        assertTrue(s.staged);
-        assertEquals("0.1.30-s25", s.runtime.version);
-        assertEquals("1", s.runtime.sessionAbi);
-        assertEquals("bin/xnuhost", s.runtime.xnuhost);
-        assertEquals("1", s.runtime.imageFormats);
-        assertFalse(s.runtime.placeholder);
-        assertEquals("27.0.1", s.image.version);
-        assertEquals("24A446", s.image.build);
-        assertEquals(17898940269L, s.image.bytes);
-        assertFalse(s.sessionOpen);
-        assertEquals("returned", s.sessionState);
-        assertEquals("inplace", s.lastReturn);
-        assertEquals(1763160000L, s.lastReturnAt);
-        assertTrue(s.ready);
-        assertNull(s.notReady);
-    }
-
-    @Test
-    public void aStatusThatIsNotReadyCarriesTheOneLineWhy() {
-        RootedStatus s = RootedStatus.parse(Arrays.asList("stage present", "runtime none", "image none", "session none never", "outcome none",
-                "ready 0 no OneiOS runtime is staged: xnuhost, the program that runs iOS, comes with it"));
-        assertTrue(s.staged);
-        assertNull(s.runtime);
-        assertNull(s.image);
-        assertNull(s.lastReturn);
-        assertFalse(s.ready);
-        assertEquals("no OneiOS runtime is staged: xnuhost, the program that runs iOS, comes with it", s.notReady);
-    }
-
-    @Test
-    public void aPhoneWithoutAStageIsAnAnswerToo() {
-        RootedStatus s = RootedStatus.parse(Arrays.asList("stage none"));
-        assertTrue(s.answered);
-        assertFalse(s.staged);
-    }
-
-    @Test
-    public void anOpenSessionAndAFailsafeReturn() {
-        RootedStatus s = RootedStatus.parse(Arrays.asList("stage present", "session open running",
-                "outcome failsafe 1763160100 user 0 not unlocked within 180 s"));
-        assertTrue(s.sessionOpen);
-        assertEquals("running", s.sessionState);
-        assertEquals("failsafe", s.lastReturn);
-        assertEquals("user 0 not unlocked within 180 s", s.lastReturnDetail);
-    }
-
-    @Test
-    public void aPlaceholderRuntimeIsSaid() {
-        RootedStatus s = RootedStatus.parse(Arrays.asList("stage present", "runtime 0.1.0 1 bin/xnuhost 1 1"));
-        assertTrue(s.runtime.placeholder);
-    }
-
-    @Test
-    public void garbageRowsAreIgnoredAndNothingIsAnAnswer() {
-        RootedStatus s = RootedStatus.parse(Arrays.asList("", "mystery 1 2", "runtime short", "outcome sideways 1"));
-        assertFalse(s.answered);
-        assertNull(s.runtime);
-        assertNull(s.lastReturn);
-        assertNotNull(s);
-    }
-
     // -- the logs verb
 
     @Test
     public void logsComeGroupedByTheirIdsInTheScriptsOrder() {
         List<String> results = Arrays.asList("session none", "log session 300 1763160000", "log xnuhost-3 90 1763000000",
-                "log switch 40 1763159000", "log odd/../id 5 1");
+                "log start 40 1763159000", "log odd/../id 5 1");
         List<String> rows = Arrays.asList("session [   0.001] xnuhost I xnuhost: session ABI 1", "session [   9.000] xnuhost I exit 0",
-                "xnuhost-3 old line", "switch === rooted-mode switch ===", "nobody this is no log's", "noid");
+                "xnuhost-3 old line", "start === start 2026-11-23 ===", "nobody this is no log's", "noid");
         List<RootedLogs.Entry> logs = RootedLogs.parse(results, rows);
         assertEquals(3, logs.size());
         assertEquals("session", logs.get(0).id);
@@ -186,7 +112,7 @@ public class RootedReplyTest {
         assertEquals(300, logs.get(0).size);
         assertEquals(1763160000L, logs.get(0).mtimeSec);
         assertEquals("Earlier session 3", logs.get(1).title());
-        assertEquals("The switch", logs.get(2).title());
+        assertEquals("The start", logs.get(2).title());
         assertFalse(RootedLogs.sessionOpen(results));
         assertTrue(RootedLogs.sessionOpen(Arrays.asList("session open")));
     }

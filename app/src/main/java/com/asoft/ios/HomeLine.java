@@ -11,19 +11,19 @@ final class HomeLine {
     /** Nothing read yet; the phone is not supported; not set up; ready to start; a session is open; the last one ended badly. */
     static final int UNKNOWN = 0, UNSUPPORTED = 1, NOT_SET_UP = 2, READY = 3, OPEN = 4, TROUBLE = 5;
 
-    /** @offered the phone is one the mode is offered on; @status what the screen last read (null: nothing yet). */
-    static int of(boolean offered, RootedStatus status) {
+    /** @offered the phone is one the mode is offered on; @check what the screen last read (null: nothing yet). */
+    static int of(boolean offered, RootedCheck check) {
         if (!offered) {
             return UNSUPPORTED;
         }
-        if (status == null || !status.answered) {
+        if (check == null || !check.status.answered) {
             return UNKNOWN;
         }
-        if (status.sessionOpen) {
+        if (check.status.sessionOpen) {
             return OPEN;
         }
-        if (status.ready) {
-            return status.lastReturn != null && status.lastReturn.equals("failsafe") ? TROUBLE : READY;
+        if (check.ready()) {
+            return "failsafe".equals(check.status.lastReturn) ? TROUBLE : READY;
         }
         return NOT_SET_UP;
     }
@@ -46,19 +46,19 @@ final class HomeLine {
     }
 
     /** The line under the state. */
-    static String detail(int s, RootedStatus status) {
+    static String detail(int s, RootedCheck check) {
         switch (s) {
             case UNSUPPORTED:
                 return "Made for the Galaxy S24 Ultra and S25 Ultra.";
             case READY:
             case TROUBLE:
-                return status != null && status.image != null
-                        ? "iOS " + status.image.version + " runs on this phone's own kernel. Android stops while it runs."
+                return check != null && check.image != null
+                        ? "iOS " + check.image.version + " runs on this phone's own kernel. Android stops while it runs."
                         : "Android stops while iOS runs.";
             case OPEN:
                 return "Hold Volume Up and Volume Down for 3 seconds to go back to Android.";
             case NOT_SET_UP:
-                return status != null && status.notReady != null ? status.notReady : "The image set and the runtime are not staged.";
+                return check != null && check.notReady() != null ? check.notReady() : "The mode is not set up on this phone yet.";
             default:
                 return "iOS 27 on this phone's own kernel, not in an emulator. Android stops while it runs.";
         }

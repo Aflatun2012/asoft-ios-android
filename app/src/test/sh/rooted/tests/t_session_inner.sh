@@ -1,0 +1,341 @@
+# T-50 to T-55: the guest's start (--inner), run in the foreground on a fake phone.
+
+# inner_last: the last line of the output
+_inner_last() {
+  printf '%s\n' "$OUT" | tail -n 1
+}
+
+# T-50: the mounts in order, the cover last, every read-only remount naming its path twice. That every mount goes
+# through the busybox copy is T-03's lint (the layer's mount function uses it); the inner's own line naming it is
+# checked below.
+test_T50() {
+  inner_phone
+  # copy the inner's output at the first mount: the busybox line must already be in it
+  hook_act_on '*MOUNT\ --make-rprivate*' "cp \"$TW/run.out\" \"$TW/at_first_mount\""
+  run_inner
+  assert_rc 0
+  assert_trace_order '^MOUNT --make-rprivate /$' '^MOUNT -t tmpfs -o mode=0755,size=1m,nosuid,nodev tmpfs /data/adb/asoft-ios/view$' \
+    '^MOUNT --bind /data/local/tmp/oneios/runtime /data/adb/asoft-ios/view/runtime$' \
+    '^MOUNT --bind /data/local/tmp/oneios/image /data/adb/asoft-ios/view/image$' \
+    '^MOUNT --bind /data/local/tmp/oneios/data /data/adb/asoft-ios/view/data$' \
+    '^MOUNT --bind /data/adb/asoft-ios/session /data/adb/asoft-ios/view/session$' \
+    '^MOUNT -o remount,bind,ro /data/adb/asoft-ios/view/runtime /data/adb/asoft-ios/view/runtime$' \
+    '^MOUNT -o remount,bind,ro /data/adb/asoft-ios/view/image /data/adb/asoft-ios/view/image$' \
+    '^MOUNT --move /data/adb/asoft-ios/view /data$' '^RUN ro-probe /data/runtime$' '^RUN ro-probe /data/image$' '^EXEC '
+  assert_trace_count '^MOUNT' 9
+  # the cover is the last mount
+  _last=$(trace_body | grep '^MOUNT' | tail -n 1)
+  assert_eq 'MOUNT --move /data/adb/asoft-ios/view /data' "$_last"
+  # every read-only remount names its path twice
+  trace_body | grep 'remount,bind,ro' | while read -r _k _o _r _p1 _p2; do
+    [ "$_p1" = "$_p2" ] || { echo "remount names $_p1 and $_p2"; exit 1; }
+  done || fail "a remount did not name its path twice"
+  assert_eq 2 "$(trace_body | grep -c 'remount,bind,ro ')"
+  assert_grep "$TW/at_first_mount" ' busybox /data/adb/asoft-ios/bin/busybox$'
+  assert_contains "$OUT" "mount --move"
+  # --move fails: --rbind follows at once, the inner still goes on to the engine
+  inner_phone
+  true > "$TD/move_fail"
+  run_inner
+  assert_rc 0
+  trace_body | grep -A1 '^MOUNT --move' | tail -n 1 | grep -q '^MOUNT --rbind /data/adb/asoft-ios/view /data$' \
+    || fail "MOUNT --move is not directly followed by MOUNT --rbind: $(trace_body)"
+  assert_contains "$OUT" "mount --rbind"
+  assert_trace_order '^MOUNT --rbind ' '^RUN ro-probe /data/runtime$' '^RUN ro-probe /data/image$' '^EXEC '
+}
+reg T-50 inner_mounts
+
+test_T51() {
+  inner_phone
+  RUN_ENV="ONEIOS_RETURN_MAX=5 ASOFT_APP=1 ASOFT_ACK=1 HOME=/x LD_PRELOAD=/x"
+  run_inner
+  assert_rc 0
+  _want='/data/runtime/bin/xnuhost --session-abi 1 --mode takeover --runtime /data/runtime --image /data/image --data /data/data --session /data/session ENV ONEIOS_DATA=/data/data ONEIOS_IMAGE=/data/image ONEIOS_MODE=takeover ONEIOS_RUNTIME=/data/runtime ONEIOS_SESSION=/data/session ONEIOS_SESSION_ABI=1 PATH=/system/bin:/system/xbin TMPDIR=/data/session/tmp'
+  assert_eq "EXEC $_want" "$(trace_body | grep '^EXEC ')"
+  assert_trace_count '^EXEC ' 1
+  # the engine is the last thing: nothing is traced after it
+  assert_eq EXEC "$(trace_body | tail -n 1 | cut -d' ' -f1)"
+}
+reg T-51 inner_engine_command_and_environment
+
+# a fake engine that prints a help text. The re-check (T-55a) wants an arm64 ELF header, so the file starts with
+# the header's bytes (one of them a line end) and the shell that the system's exec falls back to runs the rest.
+_inner_engine() {
+  printf '\177ELF\002\n#padding1234\267\000\nprintf "%%s\\n" "%s"\n' "$1" > "$SET/runtime/bin/xnuhost"
+  chmod 700 "$SET/runtime/bin/xnuhost"
+  ph_runtime_sums
+}
+
+test_T52() {
+  _tail='--session /data/session'
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast] [--mode m]'
+  run_inner bin/xnuhost fast
+  assert_rc 0
+  assert_trace_order "$_tail --set render=fast ENV "
+  assert_contains "$OUT" "--set render=fast"
+  # no render setting in the help text: not added, and the log says full size
+  inner_phone
+  _inner_engine 'usage: xnuhost [--mode m]'
+  run_inner bin/xnuhost fast
+  assert_rc 0
+  assert_no_trace 'render=fast'
+  assert_contains "$OUT" "no render setting"
+  assert_contains "$OUT" "full size"
+  # full never adds it, and never asks the engine
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast]'
+  run_inner bin/xnuhost full
+  assert_rc 0
+  assert_no_trace 'render=fast'
+  assert_not_contains "$OUT" "render fast"
+}
+reg T-52 inner_render
+
+# the engine's --help is asked under timeout 10 (R-1.6.21); a timeout is an empty answer: full size
+test_T52b() {
+  if [ "${SH##*/}" = ash ]; then skip "busybox ash does not run a fake timeout"; fi
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast]'
+  sess_fake_timeout
+  true > "$TD/timeout_via_sh"
+  run_inner bin/xnuhost fast
+  assert_rc 0
+  assert_grep "$TD/timeout_calls" '^10 .*/xnuhost$'
+  assert_contains "$OUT" "--set render=fast"
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast]'
+  sess_fake_timeout
+  true > "$TD/timeout_via_sh"
+  printf '%s
+' "$TD/view/runtime/bin/xnuhost" > "$TD/timeout_hang"
+  run_inner bin/xnuhost fast
+  assert_rc 0
+  assert_contains "$OUT" "no render setting"
+  assert_no_trace 'render=fast'
+}
+reg T-52b inner_help_under_timeout
+
+test_T53() {
+  inner_phone
+  hook_act_on '*WRITE\ /sys/fs/cgroup/asoft_session/cgroup.procs\ SELF' 'if [ -e "$ASOFT_TEST_ROOT/data/adb/asoft-ios/session/xnuhost.pid" ]; then echo present > "$ASOFT_TEST_ROOT/.asoft/pid_at_cgroup"; else echo absent > "$ASOFT_TEST_ROOT/.asoft/pid_at_cgroup"; fi'
+  hook_act_on '*WRITE\ /proc/self/oom_score_adj\ 500' 'if [ -e "$ASOFT_TEST_ROOT/data/adb/asoft-ios/session/xnuhost.pid" ]; then echo present > "$ASOFT_TEST_ROOT/.asoft/pid_at_oom"; else echo absent > "$ASOFT_TEST_ROOT/.asoft/pid_at_oom"; fi'
+  run_inner
+  assert_rc 0
+  assert_trace_order '^WRITE /sys/fs/cgroup/asoft_session/cgroup.procs SELF$' '^WRITE /proc/self/oom_score_adj 500$' '^EXEC '
+  assert_file_eq "$TD/pid_at_cgroup" absent "the pid file must not exist when the cgroup write happens"
+  assert_file_eq "$TD/pid_at_oom" present "the pid file must exist when oom_score_adj is written"
+  _p=$(cat "$STAGE/session/xnuhost.pid")
+  is_pid_text=$(printf '%s' "$_p" | grep -Ec '^[0-9]+$')
+  assert_eq 1 "$is_pid_text"
+  assert_file_eq "$STAGE/control/inner.pid" "$_p"
+}
+reg T-53 inner_cgroup_before_pid_before_oom
+
+test_T54() {
+  # id@what to do@the step the inner must name
+  cat > "$TW/faults" <<'EOF'
+nssame@ns@checks
+nobusybox@nobb@checks
+leaksystem@leak system@view
+leakadb@leak adb@view
+leakcontrol@leak control@view
+missing@missing@view
+rwruntime@rw runtime@view
+rwimage@rw image@view
+notexec@notexec@recheck
+statereturning@statereturning@state
+statehook@statehook@lastlook
+statefailed@statefailed@lastlook
+stateempty@stateempty@state
+EOF
+  while read -r _line; do
+    _id=${_line%%@*}
+    _rest=${_line#*@}
+    _what=${_rest%%@*}
+    _step=${_rest#*@}
+    inner_phone
+    case $_what in
+      ns) put_link 'mnt:[4026531841]' "$T/proc/self/ns/mnt" ;;
+      nobb) rm -f "$STAGE/bin/busybox" ;;
+      'leak '*) printf '%s\n' "${_what#leak }" > "$TD/view_leak" ;;
+      missing)
+        # a fake ls that leaves one entry out (busybox ash prefers its own ls, so the case cannot run there)
+        if [ "${SH##*/}" = ash ]; then continue; fi
+        write_fake ls <<'EOF2'
+#!/bin/sh
+/bin/ls "$@" | grep -v '^session$'
+EOF2
+        ;;
+      'rw '*) printf '%s\n' "${_what#rw }" > "$TD/view_rw" ;;
+      notexec) chmod 600 "$SET/runtime/bin/xnuhost" ;;
+      statereturning) printf 'returning\n' > "$STAGE/control/state" ;;
+      statefailed) hook_act_on '*MOUNT\ --move*' 'printf "failed\n" > "$ASOFT_TEST_ROOT/data/adb/asoft-ios/control/state"' ;;
+      stateempty) true > "$STAGE/control/state" ;;
+      statehook) hook_act_on '*MOUNT\ --move*' 'printf "returning\n" > "$ASOFT_TEST_ROOT/data/adb/asoft-ios/control/state"' ;;
+    esac
+    run_inner
+    assert_rc 70 "fault $_id"
+    assert_eq "asoft inner: ended with status 70 in step: $_step" "$(_inner_last)" "fault $_id: last line"
+    assert_no_trace '^EXEC ' "fault $_id"
+    assert_contains "$OUT" "asoft inner: " "fault $_id"
+  done < "$TW/faults"
+}
+reg T-54 inner_faults
+
+# the state is rewritten in place and the outer writes running as soon as it has recorded the engine, so both
+# looks accept starting and running, and both read an empty text once more after 0.1 s (R-6.31.8, R-6.31.16, R-1.6.14)
+test_T54b() {
+  _state=$STAGE/control/state
+  _lastlook='*WRITE\ /proc/self/oom_score_adj\ 500*'
+  _fill='printf "starting\n" > "$ASOFT_TEST_ROOT/data/adb/asoft-ios/control/state"'
+  _empty='true > "$ASOFT_TEST_ROOT/data/adb/asoft-ios/control/state"'
+  # running at the first look
+  inner_phone
+  printf 'running\n' > "$_state"
+  run_inner
+  assert_rc 0 "running at step 8"
+  assert_trace_count '^EXEC ' 1
+  # the outer wrote running right before the last look (the oom_score_adj write comes just before it)
+  inner_phone
+  hook_act_on "$_lastlook" 'printf "running\n" > "$ASOFT_TEST_ROOT/data/adb/asoft-ios/control/state"'
+  run_inner
+  assert_rc 0 "running at the last look: $OUT"
+  assert_trace_count '^EXEC ' 1
+  assert_trace_count '^SLEEP ' 0
+  # an empty text is read once more after 0.1 s: at step 8 ...
+  inner_phone
+  true > "$_state"
+  hook_nap "$_fill"
+  run_inner
+  assert_rc 0 "empty at step 8, filled during the wait: $OUT"
+  assert_trace_count '^SLEEP 0.1$' 1
+  assert_trace_count '^EXEC ' 1
+  # ... and at the last look
+  inner_phone
+  hook_act_on "$_lastlook" "$_empty"
+  hook_nap "$_fill"
+  run_inner
+  assert_rc 0 "empty at the last look, filled during the wait: $OUT"
+  assert_trace_count '^SLEEP 0.1$' 1
+  assert_trace_count '^EXEC ' 1
+  # still empty after the second read: the guest is not started, and the wait was one 0.1 s nap
+  inner_phone
+  hook_act_on "$_lastlook" "$_empty"
+  run_inner
+  assert_rc 70
+  assert_eq "asoft inner: ended with status 70 in step: lastlook" "$(_inner_last)"
+  assert_contains "$OUT" "(state '')"
+  assert_trace_count '^SLEEP 0.1$' 1
+  assert_no_trace '^EXEC '
+  inner_phone
+  true > "$_state"
+  run_inner
+  assert_rc 70
+  assert_eq "asoft inner: ended with status 70 in step: state" "$(_inner_last)"
+  assert_trace_count '^SLEEP 0.1$' 1
+  assert_no_trace '^EXEC '
+  # any other word at the last look (returning, failed) still ends it
+  for _w in returning failed returned; do
+    inner_phone
+    hook_act_on "$_lastlook" "printf \"$_w\n\" > \"\$ASOFT_TEST_ROOT/data/adb/asoft-ios/control/state\""
+    run_inner
+    assert_rc 70 "word $_w at the last look"
+    assert_no_trace '^EXEC ' "word $_w"
+  done
+}
+reg T-54b inner_state_looks
+
+test_T55() {
+  inner_phone
+  rm -f "$T/sys/fs/cgroup/cgroup.controllers"
+  run_inner
+  assert_rc 0
+  assert_contains "$OUT" "no cgroup v2"
+  assert_trace_count '^EXEC ' 1
+  assert_no_trace 'asoft_session/cgroup.procs'
+  assert_no_trace 'mkdir'
+  assert_nofile "$T/sys/fs/cgroup/asoft_session"
+  # and with the controllers there it joins the cgroup
+  inner_phone
+  run_inner
+  assert_contains "$OUT" "session cgroup"
+  assert_dir "$T/sys/fs/cgroup/asoft_session"
+  # the folder is made through the layer, before the inner joins it
+  assert_trace_order '^RUN mkdir /sys/fs/cgroup/asoft_session$' '^WRITE /sys/fs/cgroup/asoft_session/cgroup.procs SELF$' '^EXEC '
+}
+reg T-55 inner_without_cgroup_controllers
+
+# T-55a: the set is looked at again through the view, after the binds and before the cover (R-6.31 step 7a). A hook
+# on a --bind line changes the set (or, for the last case, the view itself); the inner must stop with status 70 in
+# step "recheck", say the set changed, and start no engine. Hooks run before the layer's effect of their own line, and
+# the view's links point at the set's folders by path, so a change made at the first bind is what the check reads.
+_recheck_hook() {
+  # $1 = the line glob, $2 = shell text run once at that line (S = the set's folder)
+  hook_act_on "$1" "if [ ! -e \"\$ASOFT_TEST_ROOT/.asoft/did\" ]; then true > \"\$ASOFT_TEST_ROOT/.asoft/did\"; S=\$ASOFT_TEST_ROOT/data/local/tmp/oneios; $2; fi"
+}
+
+_recheck_case() {
+  # $1 = id, $2 = the change, $3 = text the message must contain, $4 = the line glob (default: the first bind)
+  inner_phone
+  _rg=$4
+  [ -n "$_rg" ] || _rg='*MOUNT\ --bind\ *'
+  _recheck_hook "$_rg" "$2"
+  run_inner
+  assert_rc 70 "change $1: $OUT"
+  assert_eq "asoft inner: ended with status 70 in step: recheck" "$(_inner_last)" "change $1: last line"
+  assert_contains "$OUT" "the set changed between the preflight and the mounts" "change $1"
+  assert_contains "$OUT" "$3" "change $1"
+  assert_no_trace '^EXEC ' "change $1"
+  assert_no_trace '^MOUNT --move' "change $1: the cover must not be made"
+}
+
+test_T55a() {
+  _recheck_case runtimebyte 'printf Z | dd of="$S/runtime/runtime.json" bs=1 seek=0 count=1 conv=notrunc 2> /dev/null' "differs from its checksum"
+  _recheck_case unlisted 'printf x > "$S/runtime/extra.txt"; chmod 600 "$S/runtime/extra.txt"' "does not list: extra.txt"
+  _recheck_case dirwrite 'chmod 770 "$S/runtime/bin"' "not root's"
+  _recheck_case engine 'rm -f "$S/runtime/bin/xnuhost"; printf "\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000other\n" > "$S/runtime/bin/xnuhost"; chmod 700 "$S/runtime/bin/xnuhost"' "differs from its checksum"
+  _recheck_case imagesize 'printf more >> "$S/image/os.img"' "changed since the image was installed"
+  _recheck_case imagegroupw 'chmod 660 "$S/image/manifest.json"' "not root's"
+  # the folder exchanged for a copy: same bytes, new inodes, so the image ids no longer match
+  _recheck_case imagecopy 'mv "$S/image" "$S/image.old"; cp -R "$S/image.old" "$S/image"' "changed since the image was installed"
+  # the check reads through the view: the set's folder is untouched, but the view shows another runtime
+  inner_phone
+  _recheck_hook '*MOUNT\ --bind\ *image*' 'cp -R "$S/runtime" "$S/runtime.other"; printf Z | dd of="$S/runtime.other/runtime.json" bs=1 seek=0 count=1 conv=notrunc 2> /dev/null; rm -f "$ASOFT_TEST_ROOT/.asoft/view/runtime"; ln -s "$S/runtime.other" "$ASOFT_TEST_ROOT/.asoft/view/runtime"'
+  run_inner
+  assert_rc 70 "view shows another runtime: $OUT"
+  assert_contains "$OUT" "differs from its checksum"
+  assert_no_trace '^EXEC '
+  # ... and the same for the image: the set's own folder is untouched, the view shows a copy that is not the one
+  # the ids were recorded for (a re-check that read the image from the set would pass)
+  inner_phone
+  _recheck_hook '*MOUNT\ --bind\ *view/data*' 'cp -R "$S/image" "$S/image.other"; rm -f "$ASOFT_TEST_ROOT/.asoft/view/image"; ln -s "$S/image.other" "$ASOFT_TEST_ROOT/.asoft/view/image"'
+  run_inner
+  assert_rc 70 "view shows another image: $OUT"
+  assert_contains "$OUT" "changed since the image was installed"
+  assert_no_trace '^EXEC '
+  # the re-check comes after the read-only remounts: a change made when the first remount is traced is seen
+  _recheck_case afterremount 'printf Z | dd of="$S/runtime/runtime.json" bs=1 seek=0 count=1 conv=notrunc 2> /dev/null' "differs from its checksum" '*remount,bind,ro*'
+  # data/ seen through the view must be a real folder that is root's
+  _recheck_case datawritable 'mkdir -p "$S/data"; chmod 770 "$S/data"' "data/, seen through the view, is not a real folder owned by root"
+  # nothing changed: the engine starts and the log names the re-check, which comes before the cover
+  inner_phone
+  run_inner
+  assert_rc 0
+  assert_contains "$OUT" "re-checked the set through the view"
+  assert_trace_count '^EXEC ' 1
+  # a verification that gives no answer (the checksum function made to print nothing) is a difference, not a pass
+  inner_phone
+  sed -i 's|^verify_listed() {$|verify_listed() { case $1 in */runtime*) return 0 ;; esac|' "$STAGE/bin/asoft_session.sh"
+  run_inner
+  assert_rc 70 "no answer: $OUT"
+  assert_contains "$OUT" "runtime: the check gave no answer"
+  assert_no_trace '^EXEC '
+  # a change after the binds, at the cover, is no longer looked at: the check is the step before the cover
+  inner_phone
+  _recheck_hook '*MOUNT\ --move*' 'printf more >> "$S/image/os.img"'
+  run_inner
+  assert_rc 0
+  assert_trace_count '^EXEC ' 1
+}
+reg T-55a inner_recheck_through_view
