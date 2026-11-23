@@ -1,22 +1,30 @@
 #!/bin/bash
-# The hosted XNU mode's engine (xnuhost, iOS 27 without root) into the debug build's jniLibs:
+# The hosted XNU mode's engine (xnuhost, iOS 27 without root) and its audio helper into the debug build's jniLibs:
 #   bash pull-xnuhost.sh [path of libxnuhost.so]
-# The default is the test app's copy (D:\asoft-android\tmp-rootless\xhprobe), built by its build-xnuhost.sh from my copy of
-# the OneiOS sources. Its SHA-256 must be the one app/src/main/assets/hosted/runtime.json records. The file is
-# gitignored and goes into debug builds only: there is no licence for OneiOS's tree yet, so no release APK and no
-# commit carries it.
+# The default is the K2 build (D:\asoft-android\tmp-k2, made by D:\asoft-android\k2\build-k2.sh from the k2-overlay branch of my copy of the
+# OneiOS sources): libxnuhost.so and liboneiosaudio.so beside it. The SHA-256 of each must be the one app/src/main/assets/hosted/runtime.json
+# records (engine, audio_helper). The files are gitignored and go into debug builds only: there is no licence for OneiOS's tree yet, so no
+# release APK and no commit carries them.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-SRC=${1:-/d/asoft-android/tmp-rootless/xhprobe/app/src/main/jniLibs/arm64-v8a/libxnuhost.so}
+SRC=${1:-/d/asoft-android/tmp-k2/jniLibs/arm64-v8a/libxnuhost.so}
+HELPER=$(dirname "$SRC")/liboneiosaudio.so
 OUT=$HERE/app/src/debug/jniLibs/arm64-v8a
 JSON=$HERE/app/src/main/assets/hosted/runtime.json
-WANT=$(python -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["engine"]["sha256"])' "$JSON")
-GOT=$(sha256sum "$SRC" | cut -d' ' -f1)
-if [ "$WANT" != "$GOT" ]; then
-    echo "pull-xnuhost: $SRC is $GOT, runtime.json records $WANT" >&2
-    exit 1
-fi
+want() { python -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]]["sha256"])' "$JSON" "$1"; }
+check() {
+    local file=$1 key=$2 got
+    got=$(sha256sum "$file" | cut -d' ' -f1)
+    if [ "$(want "$key")" != "$got" ]; then
+        echo "pull-xnuhost: $file is $got, runtime.json ($key) records $(want "$key")" >&2
+        exit 1
+    fi
+}
+check "$SRC" engine
+check "$HELPER" audio_helper
 mkdir -p "$OUT"
 cp "$SRC" "$OUT/libxnuhost.so"
-ls -l "$OUT/libxnuhost.so"
-echo "$GOT  libxnuhost.so"
+cp "$HELPER" "$OUT/liboneiosaudio.so"
+ls -l "$OUT/libxnuhost.so" "$OUT/liboneiosaudio.so"
+echo "$(want engine)  libxnuhost.so"
+echo "$(want audio_helper)  liboneiosaudio.so"

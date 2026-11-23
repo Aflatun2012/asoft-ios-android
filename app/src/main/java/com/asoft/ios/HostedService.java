@@ -58,6 +58,14 @@ public class HostedService extends Service {
     static final long MIN_FREE_BYTES = 1_500_000_000L;
 
     private PowerManager.WakeLock wakeLock;
+    /**
+     * The phone's side of xnuhost's overlay bridges (battery tree, vibration, nameservers), while a run is on its way or going.
+     * Made on the run thread, stopped by the run thread (finishRun) or the main thread (onDestroy): only touched under LOCK, so that
+     * an onDestroy between the start and the assignment leaves nothing registered.
+     */
+    private HostedOverlay overlay;
+    /** onDestroy has run (under LOCK): an overlay made after it is stopped at once. */
+    private boolean destroyed;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
@@ -215,14 +223,30 @@ public class HostedService extends Service {
         int pid;
         try {
             HostedRun.prepare(root);
+            // the overlay mode's files for the phone's hardware (battery tree before xnuhost starts, vibration while it runs)
+            HostedOverlay made = HostedOverlay.start(this, HostedRun.session(root));
+            boolean keep;
+            synchronized (LOCK) {
+                keep = !destroyed && !IDLE.equals(state);
+                if (keep) {
+                    overlay = made;
+                }
+            }
+            if (!keep) {
+                made.stop();                       // the service went (or the run ended) while it started: nothing stays registered
+            }
             if (STOPPING.equals(state)) {          // the stop came while the checks ran
                 note("stopped before the spawn");
                 finishRun();
                 return;
             }
+            // the overlay mode's network: the host's nameservers for xnuhost's wifi=user (HostedNet)
+            List<String> sets = new java.util.ArrayList<>(HostedPrefs.extraSets(HostedPrefs.renderFast(this)));
+            sets.addAll(HostedNet.sets(this));
+            note(HostedNet.startNote(sets));
             List<String> cmd = HostedRun.command(HostedRun.engineFile(this).getPath(), HostedRun.image(root),
-                    HostedRun.data(root), HostedRun.session(root), HostedPrefs.ramMiB(this),
-                    HostedPrefs.extraSets(HostedPrefs.renderFast(this)));
+                    HostedRun.data(root), HostedRun.session(root), HostedPrefs.ramMiB(this), sets);
+            note(HostedRun.audioNote(HostedRun.engineFile(this), runtimeJson()));
             if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                 // a measuring run of a dev build: an input script, the frame counter (HostedPrefs.devArgs)
                 cmd.addAll(HostedPrefs.devArgs(new File(root, HostedPrefs.DEV_ARGS)));
@@ -301,9 +325,15 @@ public class HostedService extends Service {
     /** The run is over, however it went: the state goes back to idle and the service lets go of its notification and wake lock. */
     private void finishRun() {
         childPid = 0;
+        HostedOverlay stopping;
         synchronized (LOCK) {
             runThread = false;
             state = IDLE;
+            stopping = overlay;
+            overlay = null;
+        }
+        if (stopping != null) {
+            stopping.stop();
         }
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
@@ -349,6 +379,15 @@ public class HostedService extends Service {
         if (pid > 0 && HostedRun.livePid(HostedRun.session(HostedRun.root(this)), PROC) == pid) {
             Render.terminate(pid);
             note("service destroyed while xnuhost " + pid + " ran: TERM sent");
+        }
+        HostedOverlay stopping;
+        synchronized (LOCK) {
+            destroyed = true;
+            stopping = overlay;
+            overlay = null;
+        }
+        if (stopping != null) {
+            stopping.stop();
         }
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
