@@ -37,6 +37,26 @@ final class HostedPrefs {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_RAM, clampRam(mib)).apply();
     }
 
+    private static final String KEY_LAST_END = "last-end", KEY_LAST_END_AT = "last-end-at";
+
+    /**
+     * How the last run ended and when (epoch ms), kept because Android often ends the app's own process right after iOS 27
+     * ended in the background, and the panel's line went with it.
+     */
+    static void setLastEnd(Context c, String text, long atMs) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_END, text).putLong(KEY_LAST_END_AT, atMs).apply();
+    }
+
+    /** "" when there is none. */
+    static String lastEnd(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_END, "");
+    }
+
+    /** 0 when there is none. */
+    static long lastEndAt(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_END_AT, 0);
+    }
+
     private static final String KEY_RENDER_FAST = "render-fast";
 
     /**

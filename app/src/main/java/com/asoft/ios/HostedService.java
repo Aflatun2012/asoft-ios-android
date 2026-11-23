@@ -30,11 +30,13 @@ import java.util.Locale;
  * app's own child (Render.spawn, like QEMU), the screen is an Activity that only looks at it (HostedScreenActivity).
  * One guest at a time: not while a QEMU guest runs or is set up (Guest.start refuses the other way round), and a
  * second start while this one runs is refused (xnuhost also holds a flock on run/data/xnuhost.lock). Stopped by the
- * pid in session/xnuhost.pid, after checking that process's command line (HostedRun.stop): TERM, 20 s, KILL.
+ * pid in session/xnuhost.pid, after checking that process's command line (HostedRun.stop): TERM, 20 s, KILL. While it runs the
+ * phone's free room is watched (HostedData.Watch): a warning when it gets low, and below the stop line the guest is turned off the
+ * way Stop does, because its Data store only grows and a disk that cannot grow breaks the guest's data.
  */
 public class HostedService extends Service {
     private static final String CHANNEL = "hosted";
-    private static final int NOTIFICATION = 3;
+    private static final int NOTIFICATION = 3, NOTIFICATION_END = 4;
     static final String ACTION_STOP = "stop";
 
     /** idle: nothing; starting: asked for or spawned, no first frame yet; running; stopping: the stop was asked for. */
@@ -47,6 +49,8 @@ public class HostedService extends Service {
     static volatile String startError;
     /** How the last run ended, one line ("" before any). */
     static volatile String lastEnd = "";
+    /** When it ended (epoch ms); 0 before any. */
+    static volatile long lastEndAt;
     /** The pid of xnuhost as this service spawned it (its child); 0 when none. */
     private static volatile int childPid;
     /** What the start found out about Android's child process limit (HostedPhantom), for how a SIGKILL of this run is told. */
@@ -82,6 +86,26 @@ public class HostedService extends Service {
 
     static String state() {
         return state;
+    }
+
+    /** An xnuhost of this app's is alive, whether or not this process follows it (after an app restart nothing here does). */
+    static boolean guestAlive(Context c) {
+        return HostedRun.livePid(HostedRun.session(HostedRun.root(c)), PROC) != 0;
+    }
+
+    /** How the last run ended: from this process when it saw one, else from what was kept (a fresh process after an app restart). */
+    static String lastEnd(Context c) {
+        return lastEnd.isEmpty() ? HostedPrefs.lastEnd(c) : lastEnd;
+    }
+
+    static long lastEndAt(Context c) {
+        return lastEnd.isEmpty() ? HostedPrefs.lastEndAt(c) : lastEndAt;
+    }
+
+    private void setLastEnd(String how) {
+        lastEnd = how;
+        lastEndAt = System.currentTimeMillis();
+        HostedPrefs.setLastEnd(this, how, lastEndAt);
     }
 
     /** Asks for a start. The state is set here, before the service runs, so a screen opened at once finds a guest on its way. */
@@ -129,12 +153,33 @@ public class HostedService extends Service {
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle("ASoftware iOS 27")
                 .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setOngoing(true);
         // K0: the stop ends xnuhost the way a TERM does (its tasks end, the Data store is synced); iOS's own shutdown
         // first is K1's (plan 1.12)
         n.addAction(new Notification.Action.Builder(null, "Stop iOS 27", stop).build());
         startForeground(NOTIFICATION, n.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+    }
+
+    /**
+     * A run the room watch turned off leaves a notification that stays: the service's own goes with the run, a toast is two
+     * lines, and the user may be in another app when it happens.
+     */
+    private void tellOutOfRoom(String text) {
+        Quiet.run(this, "hosted end notification", () -> {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "iOS 27", NotificationManager.IMPORTANCE_LOW));
+            PendingIntent open = PendingIntent.getActivity(this, 2, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+            nm.notify(NOTIFICATION_END, new Notification.Builder(this, CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_notify_error)
+                    .setContentTitle("iOS 27 was turned off")
+                    .setContentText(text)
+                    .setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build());
+        });
     }
 
     @Override
@@ -156,6 +201,8 @@ public class HostedService extends Service {
             state = STARTING;
         }
         foreground("Starting iOS 27");
+        // a new run: what the last one's end left in the shade is old news
+        Quiet.run(this, "hosted end notification", () -> getSystemService(NotificationManager.class).cancel(NOTIFICATION_END));
         if (wakeLock == null) {
             wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "asoft:hosted");
             wakeLock.acquire();
@@ -275,6 +322,9 @@ public class HostedService extends Service {
         File ready = new File(HostedRun.session(root), "ready");
         boolean sawReady = false;
         long lowestAvailKb = -1, nextSample = t0;
+        // the room watch: xnuhost's Data store only grows, and a disk that cannot grow breaks the guest's data
+        HostedData.Watch watch = new HostedData.Watch();
+        long nextWatch = t0, outOfRoom = -1;
         while (Render.alive(pid)) {
             if (!sawReady && ready.exists()) {
                 sawReady = true;
@@ -291,6 +341,29 @@ public class HostedService extends Service {
                 }
                 nextSample = now + SAMPLE_MS;
             }
+            if (now >= nextWatch && !STOPPING.equals(state)) {
+                nextWatch = now + HostedData.WATCH_MS;
+                long free = getFilesDir().getUsableSpace();
+                // a failed read gives 0 for both numbers: that is not a full phone
+                if (free > 0 || getFilesDir().getTotalSpace() > 0) {
+                    HostedData.Action act = watch.sample(free);
+                    if (act == HostedData.Action.WARN) {
+                        String text = HostedData.lowText(free);
+                        note("room: " + text);
+                        foreground(text);
+                        ui.post(() -> Toast.makeText(this, HostedData.lowToast(free), Toast.LENGTH_LONG).show());
+                    } else if (act == HostedData.Action.CLEAR) {
+                        note("room: enough again, " + HostedData.size(free) + " free");
+                        foreground("iOS 27 is running");
+                    } else if (act == HostedData.Action.STOP) {
+                        outOfRoom = free;
+                        note("room: " + HostedData.size(free) + " free, below " + HostedData.size(HostedData.STOP_FREE_BYTES)
+                                + ": turning iOS 27 off");
+                        foreground("Turning iOS 27 off: the phone is out of room");
+                        stopGuest();
+                    }
+                }
+            }
             try {
                 Thread.sleep(500);
             } catch (InterruptedException e) {
@@ -305,16 +378,23 @@ public class HostedService extends Service {
         // the limit as it is now: a read through adb at the kill (the number can have been reset since the start; the start's
         // state is only ACKNOWLEDGED, SKIPPED, LIFTED, MONITOR_OFF or NOT_APPLICABLE here, because an on limit refuses the start)
         HostedPhantom.State atKill = killed ? HostedPhantom.stateForKill(atStart, HostedPhantomAccess.stateAtKill(this)) : atStart;
-        String how = HostedRun.exitText(status, killed ? HostedPhantom.killText(Build.VERSION.SDK_INT, atStart, atKill, lowestAvailKb) : null);
+        String exit = HostedRun.exitText(status, killed ? HostedPhantom.killText(Build.VERSION.SDK_INT, atStart, atKill, lowestAvailKb) : null);
+        // the watch's own stop is told as that, whatever the exit status says (the TERM ends it cleanly or the KILL does not)
+        String how = outOfRoom >= 0 ? HostedData.stopText(outOfRoom) : exit;
         if (killed && HostedPhantom.revokesAck(atStart, lowestAvailKb)) {
             // "I lifted it another way" was taken on the user's word and this run was killed with memory to spare: the next Start
             // asks again (a kill with memory short says nothing against it)
             HostedPhantomAccess.setAck(this, false);
             note("the answer \"lifted another way\" is taken back after the kill");
         }
-        lastEnd = how;
+        setLastEnd(how);
         note("xnuhost " + pid + " ended after " + (SystemClock.elapsedRealtime() - t0) / 1000 + " s: " + how
-                + (asked ? " (the stop was asked for)" : ""));
+                + (outOfRoom >= 0 ? " (" + exit + ")" : "") + (asked ? " (the stop was asked for)" : ""));
+        if (outOfRoom >= 0) {
+            long had = outOfRoom;
+            ui.post(() -> Toast.makeText(this, HostedData.stopToast(had), Toast.LENGTH_LONG).show());
+            tellOutOfRoom(HostedData.stopNotice(outOfRoom));
+        }
         if (!HostedRun.cleanExit(status) && !asked) {
             startError = how + lastLogLines(root);
             ui.post(() -> Toast.makeText(this, startError, Toast.LENGTH_LONG).show());
