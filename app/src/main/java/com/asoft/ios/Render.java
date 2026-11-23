@@ -28,8 +28,9 @@ final class Render {
     /**
      * Starts @argv with @envp (K=V) in the directory @cwd (the app's files dir, where libslirp reads
      * resolv.conf: patch-slirp.py), output to @log, keeping the guest RAM fd; the pid, or -1.
+     * @syncLog: the log is opened O_DSYNC, each line QEMU writes is on the disk when its write returns (RestartTrace).
      */
-    static native int spawn(String[] argv, String[] envp, String log, String cwd);
+    static native int spawn(String[] argv, String[] envp, String log, String cwd, boolean syncLog);
 
     /** CNTFRQ_EL0, the phone's counter frequency in Hz; 0 when it cannot be read (CounterFreq caches and checks it). */
     static native long counterHz();

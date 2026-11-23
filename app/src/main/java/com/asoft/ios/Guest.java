@@ -1677,10 +1677,11 @@ final class Guest {
         loadedTag = null;
         // (the files dir as every QEMU's: Render.spawn)
         pid = Render.spawn(new String[] {"/system/bin/sh", "-c", CRASH_TEST}, envp.toArray(new String[0]),
-                new File(runDir(c), "qemu-stderr.txt").getPath(), c.getFilesDir().getPath());
+                new File(runDir(c), "qemu-stderr.txt").getPath(), c.getFilesDir().getPath(), false);
         if (pid < 0) {
             throw new IOException("cannot start the crash test");
         }
+        syncLogs(c, pid, LogSync.USUAL);
         state = "booting";
         boolean v = os != IOS16;
         // the engine the system runs on, so the record's engine line (and its SHA-1) is a real one
@@ -1749,18 +1750,29 @@ final class Guest {
 
     /** The end of QEMU's stderr: why it stopped, for the screen. */
     static String lastWords(Context c) {
-        try {
-            java.util.List<String> lines = java.nio.file.Files.readAllLines(new File(runDir(c), "qemu-stderr.txt").toPath());
-            for (int i = lines.size() - 1; i >= 0 && i >= lines.size() - 40; i--) {
-                String l = lines.get(i);
-                if (l.contains("host signal") || l.contains("died") || l.contains("Error") || l.contains("error")) {
-                    return l.length() > 200 ? l.substring(0, 200) : l;
-                }
+        File file = new File(runDir(c), "qemu-stderr.txt");
+        if (!file.isFile()) {
+            return "";
+        }
+        // the end only: a churning stderr can be tens of MB
+        String[] lines = RunLogs.tail(file, 64_000, java.nio.charset.StandardCharsets.ISO_8859_1).split("\n");
+        for (int i = lines.length - 1; i >= 0 && i >= lines.length - 40; i--) {
+            String l = lines[i];
+            if (l.contains("host signal") || l.contains("died") || l.contains("Error") || l.contains("error")) {
+                return l.length() > 200 ? l.substring(0, 200) : l;
             }
-        } catch (IOException ignored) {
-            // no log yet
         }
         return "";
+    }
+
+    /** QEMU @p's logs and the app's own are kept on the disk as they grow (LogSync), until it ends or the plan's time is over. */
+    private static void syncLogs(Context c, int p, LogSync.Plan plan) {
+        Context app = c.getApplicationContext();
+        File run = runDir(c);
+        List<File> files = new ArrayList<>(List.of(new File(run, "qemu-stderr.txt"), new File(run, "serial.txt"),
+                new File(run, "qemu.log"), new File(run, "cmdline.txt")));
+        files.addAll(AppLog.files(c));
+        LogSync.start(files, plan, () -> Render.alive(p), s -> AppLog.note(app, s));
     }
 
     /**
@@ -1768,14 +1780,8 @@ final class Guest {
      * GPU layer, Android's mapping limit, else QEMU's own last error line; "" when it said nothing.
      */
     static String stopReason(Context c) {
-        String err;
-        try {
-            err = new String(java.nio.file.Files.readAllBytes(new File(runDir(c), "qemu-stderr.txt").toPath()),
-                    java.nio.charset.StandardCharsets.ISO_8859_1);
-        } catch (IOException e) {
-            err = "";
-        }
-        String tail = err.length() > 20_000 ? err.substring(err.length() - 20_000) : err;
+        File f = new File(runDir(c), "qemu-stderr.txt");
+        String tail = f.isFile() ? RunLogs.tail(f, 20_000, java.nio.charset.StandardCharsets.ISO_8859_1) : "";
         if (tail.contains("No space left on device") || tail.contains("ENOSPC")) {
             return String.format(java.util.Locale.ROOT, "the phone's storage is full (%.1f GB free). Free some space,"
                     + " then start it again: its disk and saves are kept.", c.getFilesDir().getUsableSpace() / 1e9);
@@ -2028,10 +2034,11 @@ final class Guest {
         endingByApp = -1;
         noticedPid = -1;
         pid = Render.spawn(cmd.toArray(new String[0]), envp.toArray(new String[0]),
-                new File(run, "qemu-stderr.txt").getPath(), c.getFilesDir().getPath());
+                new File(run, "qemu-stderr.txt").getPath(), c.getFilesDir().getPath(), false);
         if (pid < 0) {
             throw new IOException("cannot start QEMU");
         }
+        syncLogs(c, pid, LogSync.USUAL);
         state = resumed ? "resuming" : "booting";
         track(IOS16, false, resumed ? "the save " + loadTag : "a boot", logAt, smp, ram, "", Emu.qemuPath(c));
         connectQmp(c, pid);
@@ -2224,7 +2231,9 @@ final class Guest {
             CrashReport.startedAgain(c, os);
         }
         AppLog.keepRunLogs(c);
-        AppLog.note(c, "start " + osName(os) + " from " + g + ": wanted " + (loadTag == null ? "a boot" : loadTag) + ", saves ["
+        // counted before this start's own line is written, so the first start after a restart record is 1
+        int traceStart = RestartTrace.armedStart(AppLog.tailLines(c, RestartTrace.LOG_TAIL), osName(os));
+        AppLog.note(c, RestartTrace.startLine(osName(os)) + g + ": wanted " + (loadTag == null ? "a boot" : loadTag) + ", saves ["
                 + tags + "] -> " + (resumed ? "-loadvm " + loadTag : "boot"));
         CpuPlan plan = CpuPlan.forThisPhone(c);
         int smp = resumed ? savedCpus(c, loadTag) : plan.smp;
@@ -2257,6 +2266,10 @@ final class Guest {
             }
         }
         lastOverrides26 = ov;
+        // ios26.txt restart-trace=1 (debug builds) runs a start as one after a restart record, for testing
+        if ("1".equals(ov.get("restart-trace"))) {
+            traceStart = Math.max(traceStart, 1);
+        }
         if (!ov.isEmpty() || !extra.isEmpty()) {
             AppLog.note(c, "ios26.txt: " + ov + " " + extra);
         }
@@ -2386,6 +2399,12 @@ final class Guest {
         env.put("REIMS_VGPU_LOG", "info");
         env.put("RUST_BACKTRACE", "1");
         env.put("ASOFT_PAGE_BITS", "14");
+        // A start after the phone restarted during a run of this guest (A#92): the engine's lines that name its GPU steps
+        Map<String, String> trace = RestartTrace.envAdditions(traceStart > 0, ov);
+        env.putAll(trace);
+        if (traceStart > 0) {
+            AppLog.note(c, RestartTrace.describe(traceStart, trace));
+        }
         String missing = nativeMissing();
         if (missing.isEmpty()) {
             env.put("ASOFT_NATIVE_EL0", "1");
@@ -2451,10 +2470,11 @@ final class Guest {
         endingByApp = -1;
         noticedPid = -1;
         pid = Render.spawn(cmd.toArray(new String[0]), envp.toArray(new String[0]),
-                new File(run, "qemu-stderr.txt").getPath(), c.getFilesDir().getPath());
+                new File(run, "qemu-stderr.txt").getPath(), c.getFilesDir().getPath(), traceStart > 0);
         if (pid < 0) {
             throw new IOException("cannot start QEMU");
         }
+        syncLogs(c, pid, traceStart > 0 ? LogSync.CLOSE : LogSync.USUAL);
         AppLog.note(c, osName(os) + " QEMU pid " + pid);
         state = resumed ? "resuming" : "booting";
         track(os, sb != null, resumed ? "the save " + loadTag : "a boot", logAt, smp, bootRamMiB, fb26W + "x" + fb26H,
