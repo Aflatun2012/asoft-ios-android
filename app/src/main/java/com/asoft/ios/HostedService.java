@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -48,6 +49,10 @@ public class HostedService extends Service {
     static volatile String lastEnd = "";
     /** The pid of xnuhost as this service spawned it (its child); 0 when none. */
     private static volatile int childPid;
+    /** What the start found out about Android's child process limit (HostedPhantom), for how a SIGKILL of this run is told. */
+    private static volatile HostedPhantom.State limitState = HostedPhantom.State.ASSUMED_ON;
+    /** MemAvailable is sampled this often while xnuhost runs, in ms: the lowest sample tells a kill for memory from one for the limit. */
+    private static final long SAMPLE_MS = 10_000;
 
     /** Room xnuhost's Data store needs on top of the image set (five runs made it 2.7 GB). */
     static final long MIN_FREE_BYTES = 1_500_000_000L;
@@ -175,7 +180,11 @@ public class HostedService extends Service {
             return String.format(Locale.ROOT, "Not enough room for the Data store: %.1f GB free, %.1f GB needed",
                     free / 1e9, MIN_FREE_BYTES / 1e9);
         }
-        return null;
+        // last, because it may ask adb (a Wireless debugging pairing, when there is one); the panel's Start asks the same before
+        // it gets here and opens the screen with the steps, so this is what an adb-driven start and a stale panel meet
+        limitState = HostedPhantomAccess.state(this, true);
+        note("child process limit: " + limitState);
+        return HostedLimitText.refusal(limitState);
     }
 
     private String runtimeJson() {
@@ -241,6 +250,7 @@ public class HostedService extends Service {
         long t0 = SystemClock.elapsedRealtime();
         File ready = new File(HostedRun.session(root), "ready");
         boolean sawReady = false;
+        long lowestAvailKb = -1, nextSample = t0;
         while (Render.alive(pid)) {
             if (!sawReady && ready.exists()) {
                 sawReady = true;
@@ -248,6 +258,14 @@ public class HostedService extends Service {
                     state = RUNNING;
                 }
                 note("first frame " + (SystemClock.elapsedRealtime() - t0) / 1000 + " s after the start");
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (now >= nextSample) {
+                long kb = Helper.available(this) / 1024;
+                if (kb > 0 && (lowestAvailKb < 0 || kb < lowestAvailKb)) {
+                    lowestAvailKb = kb;
+                }
+                nextSample = now + SAMPLE_MS;
             }
             try {
                 Thread.sleep(500);
@@ -257,7 +275,19 @@ public class HostedService extends Service {
         }
         int status = Render.endStatus(pid);
         boolean asked = STOPPING.equals(state);
-        String how = HostedRun.exitText(status);
+        // a SIGKILL nobody here asked for: Android cut the child processes, or the phone ran short of memory (HostedPhantom.killText)
+        boolean killed = HostedRun.signalOf(status) == 9 && !asked;
+        HostedPhantom.State atStart = limitState;
+        // the limit as it is now: a read through adb at the kill (the number can have been reset since the start; the start's
+        // state is only ACKNOWLEDGED, SKIPPED, LIFTED, MONITOR_OFF or NOT_APPLICABLE here, because an on limit refuses the start)
+        HostedPhantom.State atKill = killed ? HostedPhantom.stateForKill(atStart, HostedPhantomAccess.stateAtKill(this)) : atStart;
+        String how = HostedRun.exitText(status, killed ? HostedPhantom.killText(Build.VERSION.SDK_INT, atStart, atKill, lowestAvailKb) : null);
+        if (killed && HostedPhantom.revokesAck(atStart, lowestAvailKb)) {
+            // "I lifted it another way" was taken on the user's word and this run was killed with memory to spare: the next Start
+            // asks again (a kill with memory short says nothing against it)
+            HostedPhantomAccess.setAck(this, false);
+            note("the answer \"lifted another way\" is taken back after the kill");
+        }
         lastEnd = how;
         note("xnuhost " + pid + " ended after " + (SystemClock.elapsedRealtime() - t0) / 1000 + " s: " + how
                 + (asked ? " (the stop was asked for)" : ""));
