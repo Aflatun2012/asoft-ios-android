@@ -5,7 +5,12 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
+import org.junit.Assume;
 import org.junit.Test;
 
 public class TestedPhonesTest {
@@ -110,5 +115,137 @@ public class TestedPhonesTest {
         List<TestedPhones.Entry> l = TestedPhones.parse("{\"devices\":["
                 + "{\"gpu\":\"Mali\",\"state\":\"fails\"},{\"soc\":\"MT1\",\"gpu\":\"Mali-G1\",\"state\":\"works\"}]}");
         assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "MT1", "Mali-G1", "ios26"));
+    }
+
+    /** One "works" row of SM8635, about @os (a JSON array), with @gpu as its GPU name ("" = none). */
+    private static List<TestedPhones.Entry> row(String gpu, String os) {
+        return TestedPhones.parse("{\"devices\":[{\"soc\":\"SM8635\",\"gpu\":\"" + gpu + "\",\"os\":" + os
+                + ",\"state\":\"works\"}]}");
+    }
+
+    @Test
+    public void gpuKeyDropsOnlyALeadingTurnip() {
+        assertEquals("adreno735", TestedPhones.gpuKey("Turnip Adreno (TM) 735"));
+        assertEquals("adreno735", TestedPhones.gpuKey("  TURNIP   adreno 735 "));
+        assertEquals("adreno735", TestedPhones.gpuKey("Adreno (TM) 735"));
+        assertEquals("adrenoturnip735", TestedPhones.gpuKey("Adreno Turnip 735"));
+        // a name that is nothing but the prefix stays what it is: it must not become the empty "unknown GPU"
+        assertEquals("turnip", TestedPhones.gpuKey("Turnip"));
+        assertEquals("", TestedPhones.gpuKey(null));
+        assertEquals("", TestedPhones.gpuKey(""));
+        // norm itself keeps the prefix
+        assertEquals("turnipadreno735", TestedPhones.norm("Turnip Adreno (TM) 735"));
+    }
+
+    @Test
+    public void theNameFromTheTurnipLogMatchesItsRow() {
+        List<TestedPhones.Entry> l = row("Turnip Adreno (TM) 735", "[\"ios26\",\"watch\"]");
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "SM8635", "Turnip Adreno (TM) 735", "ios26"));
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "SM8635", "Turnip Adreno (TM) 735", "watch"));
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "sm8635", "turnip adreno 735", "ios26"));
+        // the row is not about iOS 16
+        assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "SM8635", "Turnip Adreno (TM) 735", "ios16"));
+    }
+
+    @Test
+    public void thePrefixOfARowAndOfThePhoneAreIndependent() {
+        String turnip = "Turnip Adreno (TM) 735", plain = "Adreno (TM) 735";
+        for (String guest : Arrays.asList("ios26", "watch")) {
+            for (String rowGpu : Arrays.asList(turnip, plain)) {
+                List<TestedPhones.Entry> l = row(rowGpu, "[]");
+                for (String phoneGpu : Arrays.asList(turnip, plain)) {
+                    assertEquals(rowGpu + " / " + phoneGpu + " / " + guest, TestedPhones.Verdict.WORKS,
+                            TestedPhones.lookup(l, "SM8635", phoneGpu, guest));
+                }
+            }
+        }
+        // the seed's row is written without the prefix: a phone on the app's driver is still that row
+        List<TestedPhones.Entry> seed = TestedPhones.parse(SEED);
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(seed, "SM8750", "Turnip Adreno (TM) 830", "ios26"));
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(seed, "SM8750", "Turnip Adreno (TM) 830", "watch"));
+    }
+
+    @Test
+    public void anotherGpuNumberOrSocDoesNotMatchWhateverThePrefix() {
+        for (String rowGpu : Arrays.asList("Turnip Adreno (TM) 735", "Adreno (TM) 735")) {
+            List<TestedPhones.Entry> l = row(rowGpu, "[]");
+            for (String guest : Arrays.asList("ios26", "watch")) {
+                for (String other : Arrays.asList("Adreno (TM) 740", "Turnip Adreno (TM) 740", "Turnip Adreno (TM) 7350",
+                        "Turnip Adreno (TM) 73", "Turnip", "Turnip Mali-G78")) {
+                    assertEquals(rowGpu + " / " + other + " / " + guest, TestedPhones.Verdict.NONE,
+                            TestedPhones.lookup(l, "SM8635", other, guest));
+                }
+                // the same GPU on another SoC is another phone
+                assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "SM8650", "Turnip Adreno (TM) 735", guest));
+                assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "SM8650", "Adreno (TM) 735", guest));
+                // and a phone whose SoC is unknown is none
+                assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "", "Turnip Adreno (TM) 735", guest));
+            }
+        }
+    }
+
+    @Test
+    public void aRowWithASocAndNoGpuMatchesAnyGpuNamePrefixedOrNot() {
+        List<TestedPhones.Entry> l = row("", "[\"ios26\"]");
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "SM8635", "Turnip Adreno (TM) 735", "ios26"));
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "SM8635", "Adreno (TM) 735", "ios26"));
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "SM8635", "", "ios26"));
+        assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "SM8650", "Turnip Adreno (TM) 735", "ios26"));
+    }
+
+    @Test
+    public void familyRowsStillSeeAPrefixedPhoneName() {
+        List<TestedPhones.Entry> l = TestedPhones.parse(SEED);
+        // an Adreno on the app's driver is in none of the Mali / PowerVR / Xclipse rows
+        assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "SM8635", "Turnip Adreno (TM) 735", "ios26"));
+        assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "SM8635", "Turnip Adreno (TM) 735", "watch"));
+        // a Mali still is, with or without a "Turnip " in front
+        assertEquals(TestedPhones.Verdict.FAILS, TestedPhones.lookup(l, "MT6985", "Mali-G78", "ios26"));
+        assertEquals(TestedPhones.Verdict.FAILS, TestedPhones.lookup(l, "MT6985", "Turnip Mali-G78", "ios26"));
+        assertEquals(TestedPhones.Verdict.FAILS, TestedPhones.lookup(l, "GS201", "Imagination PowerVR BXM-8-256", "watch"));
+        assertEquals(TestedPhones.Verdict.FAILS, TestedPhones.lookup(l, "S5E9945", "Samsung Xclipse 940", "watch"));
+    }
+
+    @Test
+    public void ios16KeyIsTheSocWhateverTheGpuString() {
+        List<TestedPhones.Entry> l = row("Turnip Adreno (TM) 735", "[\"ios16\"]");
+        for (String gpu : Arrays.asList("", "Turnip Adreno (TM) 735", "Adreno (TM) 735", "Adreno (TM) 740",
+                "Turnip Adreno (TM) 740", "Mali-G78")) {
+            assertEquals(gpu, TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "SM8635", gpu, "ios16"));
+            assertEquals(gpu, TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "SM8650", gpu, "ios16"));
+        }
+    }
+
+    /** The row's GPU name with a leading "Turnip " added, or removed when it has one. */
+    private static String otherSpelling(String gpu) {
+        return gpu.regionMatches(true, 0, "Turnip ", 0, 7) ? gpu.substring(7).trim() : "Turnip " + gpu;
+    }
+
+    @Test
+    public void everyWorksRowOfTheRealFileIsFoundWithAndWithoutThePrefix() throws Exception {
+        // the JVM tests run in app/, the file is at the repository root; a checkout without it skips the test
+        File f = new File("../devices.json");
+        Assume.assumeTrue(f.isFile());
+        List<TestedPhones.Entry> l = TestedPhones.parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        assertNotNull(l);
+        int checked = 0, turnipRows = 0;
+        for (TestedPhones.Entry e : l) {
+            if (e.gpu.regionMatches(true, 0, "Turnip ", 0, 7)) {
+                turnipRows++;
+            }
+            if (!e.works || e.soc.isEmpty() || e.gpu.isEmpty()) {
+                continue;
+            }
+            List<String> guests = e.os.isEmpty() ? Arrays.asList("ios26", "ios16", "watch") : e.os;
+            for (String guest : guests) {
+                String what = e.soc + " / " + e.gpu + " / " + guest;
+                assertEquals(what, TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, e.soc, e.gpu, guest));
+                assertEquals(what + " (other spelling)", TestedPhones.Verdict.WORKS,
+                        TestedPhones.lookup(l, e.soc, otherSpelling(e.gpu), guest));
+                checked++;
+            }
+        }
+        assertTrue("no row with a \"Turnip \" GPU in devices.json", turnipRows > 0);
+        assertTrue(checked > 0);
     }
 }

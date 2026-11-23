@@ -54,6 +54,39 @@ public class WorksOfferTest {
         assertFalse(offer(NOW - DAY, LIST, "SM8750", "adreno 830", "ios26", good(), "", ""));
     }
 
+    /** A list with one "works" row of SM8635 and iOS 26, its GPU written as @gpu. */
+    private static List<TestedPhones.Entry> listOf(String gpu) {
+        return TestedPhones.parse("{\"devices\":[{\"soc\":\"SM8635\",\"gpu\":\"" + gpu
+                + "\",\"os\":[\"ios26\"],\"state\":\"works\"}]}");
+    }
+
+    @Test
+    public void aListedPhoneOnTheAppsDriverIsNotOfferedWhateverThePrefixSpelling() {
+        String turnip = "Turnip Adreno (TM) 735", plain = "Adreno (TM) 735";
+        // the row and the phone both say "Turnip", as the Turnip log's "gpu:" line does
+        assertFalse(offer(NOW - DAY, listOf(turnip), "SM8635", turnip, "ios26", good(), "", ""));
+        // a row without it, a phone with it
+        assertFalse(offer(NOW - DAY, listOf(plain), "SM8635", turnip, "ios26", good(), "", ""));
+        // a row with it, a phone without it (the Turnip route switched off)
+        assertFalse(offer(NOW - DAY, listOf(turnip), "SM8635", plain, "ios26", good(), "", ""));
+        assertFalse(offer(NOW - DAY, listOf(plain), "SM8635", plain, "ios26", good(), "", ""));
+    }
+
+    @Test
+    public void anotherGpuNumberOnTheSameSocIsStillOffered() {
+        for (String row : new String[] {"Turnip Adreno (TM) 735", "Adreno (TM) 735"}) {
+            assertTrue(row, offer(NOW - DAY, listOf(row), "SM8635", "Turnip Adreno (TM) 740", "ios26", good(), "", ""));
+            assertTrue(row, offer(NOW - DAY, listOf(row), "SM8635", "Adreno (TM) 740", "ios26", good(), "", ""));
+        }
+        // the listed GPU on another SoC, and the listed phone on a guest its row is not about, are not on the list
+        assertTrue(offer(NOW - DAY, listOf("Turnip Adreno (TM) 735"), "SM8650", "Turnip Adreno (TM) 735", "ios26", good(), "", ""));
+        WorksRun w = good();
+        w.guest = "watch";
+        assertTrue(offer(NOW - DAY, listOf("Turnip Adreno (TM) 735"), "SM8635", "Turnip Adreno (TM) 735", "watch", w, "", ""));
+        // and a phone on the app's driver that the list does not know is offered
+        assertTrue(offer(NOW - DAY, LIST, "SM8635", "Turnip Adreno (TM) 735", "ios26", good(), "", ""));
+    }
+
     @Test
     public void aKeyListedAsFailsIsOfferedWhenTheRunWasGood() {
         assertTrue(offer(NOW - DAY, LIST, "MT6985", "Mali-G720", "ios26", good(), "", ""));

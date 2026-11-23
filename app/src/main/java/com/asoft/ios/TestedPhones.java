@@ -12,6 +12,7 @@ import java.util.Map;
  * A row has a SoC (empty = any), a GPU name or, in a row without a SoC, a GPU family ("Mali": every Mali), the
  * guests it is about (empty = all of them: "ios26", "ios16", "watch") and a state, "works" or "fails". The device key
  * of a phone is its SoC, plus its GPU for iOS 26 and the watch; iOS 16 does not use the GPU, so its key is the SoC.
+ * A GPU name may carry the "Turnip " the app's own driver puts in front of it, in a row or in the phone's name.
  */
 final class TestedPhones {
     private TestedPhones() {}
@@ -43,6 +44,12 @@ final class TestedPhones {
             return "";
         }
         return s.toLowerCase(Locale.ROOT).replace("(tm)", "").replace("(r)", "").replaceAll("\\s+", "");
+    }
+
+    /** A GPU name as a key: norm, without the "Turnip " in front ("Turnip Adreno (TM) 735" is "Adreno (TM) 735"). */
+    static String gpuKey(String s) {
+        String k = norm(s);
+        return k.startsWith("turnip") && k.length() > "turnip".length() ? k.substring("turnip".length()) : k;
     }
 
     /**
@@ -90,7 +97,7 @@ final class TestedPhones {
         if (!e.soc.isEmpty()) {
             // a row with a SoC is about that SoC: its GPU only has to be the same name where the guest uses one
             return !norm(soc).isEmpty() && norm(e.soc).equals(norm(soc))
-                    && (!needGpu || e.gpu.isEmpty() || norm(e.gpu).equals(norm(gpu)));
+                    && (!needGpu || e.gpu.isEmpty() || gpuKey(e.gpu).equals(gpuKey(gpu)));
         }
         // a row without a SoC is a GPU family ("Mali", "PowerVR"): any GPU whose name has it in; iOS 16 has no GPU key
         return needGpu && !norm(gpu).isEmpty() && norm(gpu).contains(norm(e.gpu));
