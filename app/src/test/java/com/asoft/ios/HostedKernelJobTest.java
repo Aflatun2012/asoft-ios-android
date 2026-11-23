@@ -246,8 +246,8 @@ public class HostedKernelJobTest {
     @Test
     public void theRealJobsSumsFileIsReadAndItsHashesAreThePlansPins() throws Exception {
         // sums.txt as the helper VM wrote it for the kernel of out\kernel.kc (2026-11-23, run in the app's own helper VM on a PC)
-        String real = "cf89fbaebe9b0427e61799c9c8a8fa94dae1935c56fdd0e1c8baf2f8fb0f5e6b  kernel.kc\n"
-                + "7c3324e5706cc67fef3a97efa19f7e2d15f4ba579c6df823ceb28f3592d7a939  kernel.kc.hashes\n"
+        String real = "9c2131bbe2ed8c8f560b4adb30639b39766914415881b3e204a86fd8ed9619db  kernel.kc\n"
+                + "25dd1fb92df7100ac04f58267248dee746c4507be28901f20fefb880e11dfd48  kernel.kc.hashes\n"
                 + "029a631cc26728da09f43d745219970c40808acbd441d4eea846f8fb609f6a4f  kernel.kc.binds.summary\n";
         Map<String, String> sums = HostedKernelJob.parseSums(real);
         HostedSetupPlan.KernelKit pins = HostedSetupPlan.load(HostedK2Fixture.PINS).kernelKit;
@@ -262,7 +262,7 @@ public class HostedKernelJobTest {
 
     @Test
     public void aMalformedSumsLineOrAPathNamedTwiceIsRefused() throws IOException {
-        String h = "cf89fbaebe9b0427e61799c9c8a8fa94dae1935c56fdd0e1c8baf2f8fb0f5e6b";
+        String h = "9c2131bbe2ed8c8f560b4adb30639b39766914415881b3e204a86fd8ed9619db";
         assertThrows(IOException.class, () -> HostedKernelJob.parseSums(h + " kernel.kc\n"));
         assertThrows(IOException.class, () -> HostedKernelJob.parseSums(h.substring(1) + "  kernel.kc\n"));
         assertThrows(IOException.class, () -> HostedKernelJob.parseSums(h.toUpperCase() + "  kernel.kc\n"));

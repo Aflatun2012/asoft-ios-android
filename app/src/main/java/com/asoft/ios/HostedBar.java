@@ -22,16 +22,19 @@ import android.widget.Toast;
 /**
  * The side bar of iOS 27's screen, the same one the other screens have (ScreenActivity): a handle that opens it and moves it
  * up and down the right edge (where it sits and whether it is open are the same two preferences, "bar-y" and "bar-open" of
- * "guest", so it stays where the user left it), and under the handle Home, the touch lock, Android's screen pinning and
- * Turn off. Each button says what it does on a long press. There is no Saves: iOS 27 here has no saved states, it
- * keeps its Data store; and no side button: iOS takes the buttons device as a keyboard, so its power key does nothing
- * (the cover's tap wakes iOS's display instead).
+ * "guest", so it stays where the user left it), and under the handle Home, the side button, the touch lock, Android's
+ * screen pinning and Turn off. Each button says what it does on a long press. There is no Saves: iOS 27 here has no
+ * saved states, it keeps its Data store; Turn off stands in its place, with its own icon (the power icon is the side
+ * button's, as on the other screens).
  */
 final class HostedBar {
     /** What the buttons do; the activity knows the screen and the guest. */
     interface Actions {
         /** iOS's Home: wakes a display that is off, else the swipe up from the bottom edge. */
         void home();
+
+        /** iOS's side button, one short press: locks iOS (its display goes off), or wakes a display that is off. */
+        void sideButton();
 
         /** Touches on the picture go to iOS (false) or nowhere (true). */
         void touchLock(boolean locked);
@@ -66,11 +69,12 @@ final class HostedBar {
         items = new LinearLayout(a);
         items.setOrientation(LinearLayout.VERTICAL);
         items.addView(button(R.drawable.ic_bar_home, "Home", actions::home));
+        items.addView(button(R.drawable.ic_bar_power, "Side button: lock or wake iOS", actions::sideButton));
         touchLockButton = button(R.drawable.ic_bar_touch, "Touch lock: touches do not reach iOS", this::toggleTouchLock);
         items.addView(touchLockButton);
         pinButton = button(R.drawable.ic_bar_pin, "Pin the app: Android's edge swipes stay away from iOS", this::togglePin);
         items.addView(pinButton);
-        items.addView(button(R.drawable.ic_bar_power, "Turn iOS 27 off", this::askTurnOff));
+        items.addView(button(R.drawable.ic_bar_off, "Turn iOS 27 off", this::askTurnOff));
         bar.addView(items);
         items.setVisibility(prefs().getBoolean("bar-open", false) ? View.VISIBLE : View.GONE);
         showToggles();

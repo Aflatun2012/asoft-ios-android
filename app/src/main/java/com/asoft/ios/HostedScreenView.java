@@ -134,7 +134,7 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
         return true;
     }
 
-    /** A key (KEY_VOLUMEDOWN / KEY_VOLUMEUP / KEY_HOMEPAGE): press or release, each its own frame. */
+    /** A key (KEY_VOLUMEDOWN / KEY_VOLUMEUP / KEY_HOMEPAGE / KEY_POWER): press or release, each its own frame. */
     void sendKey(int code, boolean press) {
         touch.key(code, press);
     }

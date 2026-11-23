@@ -31,12 +31,14 @@ import java.io.IOException;
  *
  * iOS powers its display off by itself (the lock screen's idle sleep): xnuhost writes session/display-power ("1" / "0")
  * from the guest kernel's power line. While it is 0 a cover lies over the screen; a tap on it presses Home, which wakes
- * iOS's display (the side key does not: iOS takes the buttons device as a keyboard, and its lock button path never sees
- * the Power usage). Until the guest's first frame (session/ready) the cover says it is starting.
+ * iOS's display. The bar's side button presses iOS's side button (KEY_POWER): iOS locks and its display goes off, or
+ * a display that is off wakes to the lock screen. That needs the kernel of the 2026-11-23 kit, whose buttons device
+ * iOS takes as its lock button; a set made before it ignores the key. With that kernel the volume keys no longer wake
+ * a display that is off (as on an iPhone). Until the guest's first frame (session/ready) the cover says it is starting.
  */
 public class HostedScreenActivity extends Activity {
     private static final String TAG = "hosted";
-    private static final long POLL_MS = 300, HOME_HOLD_MS = 100, GONE_MS = 4000;
+    private static final long POLL_MS = 300, KEY_HOLD_MS = 100, GONE_MS = 4000;
     private static final String COVER_OFF_TEXT = "iOS's screen is off\n\ntap to wake";
     private static final String COVER_STARTING_TEXT = "starting iOS 27\n\nthe first picture comes after about a minute";
     private static final int COVER_NONE = 0, COVER_STARTING = 1, COVER_OFF = 2;
@@ -87,6 +89,11 @@ public class HostedScreenActivity extends Activity {
             @Override
             public void home() {
                 homeAction();
+            }
+
+            @Override
+            public void sideButton() {
+                sideAction();
             }
 
             @Override
@@ -189,15 +196,33 @@ public class HostedScreenActivity extends Activity {
         }
     }
 
-    private void wakeGuest() {
-        final HostedScreenView v = screenView;
-        if (v == null) {
+    /** The bar's side button: one short press of iOS's own (it locks, or wakes a display that is off); starting, nothing. */
+    private void sideAction() {
+        if (screenView == null || coverState == COVER_STARTING) {
             return;
         }
-        v.sendKey(HostedInputLink.KEY_HOMEPAGE, true);
-        ui.postDelayed(() -> v.sendKey(HostedInputLink.KEY_HOMEPAGE, false), HOME_HOLD_MS);
+        boolean off = coverState == COVER_OFF;
+        pressKey(HostedInputLink.KEY_POWER);
+        if (off) {
+            cover.setText("waking iOS…");
+        }
+        Log.i(TAG, "screen: bar side button: sent with iOS's display " + (off ? "off" : "on"));
+    }
+
+    private void wakeGuest() {
+        if (screenView == null) {
+            return;
+        }
+        pressKey(HostedInputLink.KEY_HOMEPAGE);
         cover.setText("waking iOS…");
         Log.i(TAG, "screen: cover tapped: Home sent");
+    }
+
+    /** One short press of a guest key: down now, up KEY_HOLD_MS later. */
+    private void pressKey(int code) {
+        final HostedScreenView v = screenView;
+        v.sendKey(code, true);
+        ui.postDelayed(() -> v.sendKey(code, false), KEY_HOLD_MS);
     }
 
     // The bars hidden (transient by swipe) and the content reaching the panel's edges, cutout included.
@@ -233,7 +258,8 @@ public class HostedScreenActivity extends Activity {
         }
     }
 
-    // the side keys go to the guest while its screen is shown; every other key is left alone
+    // the phone's volume keys go to the guest while its screen is shown; every other key is left alone (the phone's own
+    // side key stays Android's: iOS's side button is on the bar)
     private static int guestKey(int keyCode) {
         return keyCode == KeyEvent.KEYCODE_VOLUME_UP ? HostedInputLink.KEY_VOLUMEUP
                 : keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ? HostedInputLink.KEY_VOLUMEDOWN : 0;

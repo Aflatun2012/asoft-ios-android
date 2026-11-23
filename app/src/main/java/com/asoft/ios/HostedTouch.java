@@ -125,7 +125,7 @@ final class HostedTouch {
         endFrame();
     }
 
-    /** A key (KEY_VOLUMEDOWN / KEY_VOLUMEUP / KEY_HOMEPAGE): press or release, each its own frame. */
+    /** A key (KEY_VOLUMEDOWN / KEY_VOLUMEUP / KEY_HOMEPAGE / KEY_POWER): press or release, each its own frame. */
     void key(int code, boolean press) {
         add(HostedInputLink.EV_KEY, code, press ? 1 : 0);
         endFrame();
