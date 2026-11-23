@@ -32,9 +32,10 @@ import java.util.Map;
  * Everything it lists comes from tables: the steps from PhoneSetupHosted.STEPS, the members from the plan
  * (PhoneSetupHosted.plan), so a step or a member added later needs no change here.
  *
- * The kernel is the one thing the phone cannot make or fetch (it links Apple's corecrypto, HostedKernelImport): while its step
- * is next and no kernel is in the image folder the section offers "Choose kernel file…" (and the hash list from the same
- * build, optional), which copies the pick to import/ for the step to take in at the next Resume.
+ * The kernel is made on the phone (HostedKernelJob) when the plan has the kernel kit; a kernel built on a PC (it links Apple's
+ * corecrypto, HostedKernelImport) is the other way, and always wins: while its step is next and no kernel is in the image folder
+ * the section offers "Choose kernel file…" (and the hash list from the same build, optional), which copies the pick to import/ for
+ * the step to take in at the next Resume.
  *
  * "There" (green) is the set being whole (HostedImage.check ok, also when it was copied in by hand, with no step
  * marks) or every step being done. Then Set up is not offered, because it would write over the set, and Remove is.
@@ -128,8 +129,9 @@ final class SetupHostedScreen {
         // -- Details
         text(sec.body, "iOS 27.0.1 for the hosted mode, from Apple's own servers: about 11.4 GB to download. The phone decrypts "
                 + "the OS images itself, makes their hash lists and checks every file against Apple's pins, then fetches OneiOS's helper "
-                + "files (37 MB) and makes iOS's Data seed in a helper VM; the set it makes is about 17 GB. The one file it cannot make is "
-                + "the kernel (it contains Apple's corecrypto, so it is built on a PC): choose it when the setup asks. Experimental: the "
+                + "files (37 MB) and makes iOS's Data seed in a helper VM; the set it makes is about 17 GB. The last piece is the kernel "
+                + "collection: the phone makes it from Apple's own kernelcache with another helper file (40 MB, once it is published); until "
+                + "then, or if you prefer, choose a kernel built on a PC when the setup asks. Experimental: the "
                 + "dev build on a Galaxy S25 Ultra only. Keep the phone on its charger; you can use it meanwhile.", 13.5f, GRAY)
                 .setLineSpacing(Ui.dp(a, 1.5f), 1f);
         free = text(sec.body, "", 12.5f, Ui.FAINT);
@@ -410,11 +412,11 @@ final class SetupHostedScreen {
             info = "Copying the file…";
         } else if (askKernel && brought.isFile()) {
             info = "Your kernel file is chosen (" + SetupState.size(brought.length()) + "). Tap Resume to take it in.";
-        } else if (askKernel && !running && mine && s.error != null && s.error.contains(HostedKernelImport.NEEDED)) {
+        } else if (askKernel && !running && mine && HostedSetupText.kernelAsk(s.error)) {
             // the setup stopped for want of the kernel: that is its own answer, the words say how to bring one
             info = s.error;
         } else if (askKernel) {
-            info = HostedKernelImport.neededText(HostedKernelImport.importDir(PhoneSetupHosted.root(a)));
+            info = HostedSetupText.kernelNext(HostedKernelImport.importDir(PhoneSetupHosted.root(a)), plan);
         } else if (other) {
             info = ("a26".equals(s.target) ? "iOS 26 or watchOS" : "iOS 16") + " is being set up: one install at a time.";
         } else if (running && s.held && s.holdNote != null) {
@@ -431,7 +433,7 @@ final class SetupHostedScreen {
         SetupSection.say(sec.extra, !there && !running && need > 0 && freeBytes < need ? freeLine : "", ORANGE);
         String err = mine && s.error != null ? s.error : android.os.SystemClock.elapsedRealtime() < saidUntil ? said : "";
         // (the kernel's words are the info line's above, not a red error)
-        SetupSection.say(sec.error, askKernel && err.contains(HostedKernelImport.NEEDED) ? "" : err, RED);
+        SetupSection.say(sec.error, askKernel && HostedSetupText.kernelAsk(err) ? "" : err, RED);
         chooseKernel.setVisibility(askKernel ? View.VISIBLE : View.GONE);
         chooseKernel.setEnabled(!copying);
         chooseHashes.setVisibility(askKernel ? View.VISIBLE : View.GONE);

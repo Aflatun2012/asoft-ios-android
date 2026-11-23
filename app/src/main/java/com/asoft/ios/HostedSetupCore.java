@@ -42,13 +42,16 @@ import com.asoft.ios.HostedSetupPlan.Member;
  * a PC JVM for the tests, and a PC harness can use them as they are.
  *
  * The steps after these four are K2's, which finish the set: the kit step (HostedKit), the seed job in the helper VM
- * (HostedSeedJob, the one step that needs Android), and two that are here because they are small and pure: kernel (takes
- * in the kernel collection the user built on a PC, import/ -> image/) and manifest (writes image/manifest.json, HostedManifest,
+ * (HostedSeedJob, the one step that needs Android), and two that are here because they are small and pure: kernel (the
+ * kernel collection: the one the user built on a PC, import/ -> image/, or the one the phone makes from Apple's kernelcache with
+ * the kernel kit, the job itself being the shell's: HostedKernelJob) and manifest (writes image/manifest.json, HostedManifest,
  * and checks the whole set with HostedImage.check). They add to the folders above:
  *
  *   setup/kit/    the kit, unpacked (setup/kit.tar until it is)
  *   setup/seed/   seed.json and hook-info.json of the seed job, for the manifest
- *   import/       the kernel the user brought (kernel.kc, kernel.kc.hashes), until the kernel step takes it
+ *   setup/kernelkit/  the kernel kit, unpacked (setup/kernelkit.tar until it is), until the kernel is made
+ *   import/       the kernel the user brought (kernel.kc, kernel.kc.hashes), until the kernel step takes it; the helper kit's or the
+ *                 kernel kit's tar under the release's file name, which is taken instead of the download
  */
 final class HostedSetupCore {
     private HostedSetupCore() {}
@@ -87,6 +90,16 @@ final class HostedSetupCore {
          * carries in its assets). Checked against the pins like a download. Null: the plan's url.
          */
         volatile KitStream kitStream;
+        /**
+         * The kernel kit's source: null for the plan's url, or a local path (the file the user put in import/ under the release's
+         * name, a test's). There is no stream: the kernel kit is never an asset of an APK (HostedKernelJob).
+         */
+        volatile String kernelKitUrl;
+        /**
+         * Makes the kernel collection from the unpacked kernel kit and Apple's kernelcache (the shell's: the helper VM). Null: this
+         * environment cannot (a PC test without one), and the kernel step falls back to the kernel the user brings.
+         */
+        volatile KernelJob kernelJob;
 
         Env(File root, HostedSetupPlan plan, PhoneSetup.Progress progress, BooleanSupplier cancelled, IpswFetch[] current,
                 Unpack.KeySource keys, Unpack.Hole hole, Consumer<String> clearDone, String url) {
@@ -100,6 +113,14 @@ final class HostedSetupCore {
             this.clearDone = clearDone;
             this.url = url;
         }
+    }
+
+    /**
+     * The kernel job: runs over @kitDir (the unpacked kernel kit) and leaves the collection and its hash list as kernel.kc and
+     * kernel.kc.hashes in @to. The step checks them against the plan's pins itself, whatever made them.
+     */
+    interface KernelJob {
+        void make(Env e, File kitDir, File to) throws IOException;
     }
 
     /** Opens the kit tar from somewhere that is not a url or a path (Env.kitStream). */
@@ -695,10 +716,12 @@ final class HostedSetupCore {
     }
 
     /**
-     * The kernel collection (kernel.kc and its hash list) is in image/: already there and good, or taken from the file the
-     * user brought (import/kernel.kc, with import/kernel.kc.hashes when they have it: HostedKernelImport). The kernel links
-     * Apple's corecrypto and OneiOS's rule is that it is built locally and never released, so this step never fetches or
-     * builds one; without it the step stops with the words that say how to bring it (HostedKernelImport.NEEDED, no record).
+     * The kernel collection (kernel.kc and its hash list) is in image/. In this order: already there and good (an earlier run, or
+     * a set copied in by hand); the file the user brought (import/kernel.kc, with import/kernel.kc.hashes when they have it:
+     * HostedKernelImport), which is a kernel built on a PC and always wins; else the one the phone makes itself, from Apple's
+     * kernelcache and the kernel kit (HostedKernelJob: the kit from import/ or the download, the job in the helper VM, its
+     * result checked against the plan's pins and taken in like a brought one); else the step stops with the words that say what
+     * would bring a kernel (HostedKernelImport.NEEDED, no record).
      */
     static void kernel(Env e) throws IOException {
         File image = image(e.root);
@@ -711,16 +734,23 @@ final class HostedSetupCore {
         if (k.exists() || l.exists()) {
             unusable = kernelProblem(e, image);
             if (unusable == null) {
-                // the one in the image folder is good (an earlier run, or a set copied in by hand): the import copies are not needed
+                // the one in the image folder is good (an earlier run, or a set copied in by hand): the import copies are not needed,
+                // nor anything of the kernel job that an earlier run left (the user's kit tar in import/ stays: it is theirs)
                 ik.delete();
                 il.delete();
                 imp.delete();
+                dropKernelJob(e);
                 e.progress.step(KERNEL, 100, "The kernel is in place");
                 return;
             }
         }
         if (!ik.isFile()) {
-            throw new IOException(HostedKernelImport.neededText(imp)
+            if (e.plan.kernelKit != null && e.kernelJob != null) {
+                kernelFromKit(e, image);
+                imp.delete();
+                return;
+            }
+            throw new IOException(HostedKernelImport.neededText(imp, e.plan)
                     + (unusable == null ? "" : " (The kernel.kc that is in the image folder cannot be used: " + unusable + ")"));
         }
         long size = Math.max(1, ik.length());
@@ -729,7 +759,70 @@ final class HostedSetupCore {
         ik.delete();
         il.delete();
         imp.delete();
+        dropKernelJob(e);
         e.progress.log("kernel.kc: " + t.size + " bytes, SHA-256 " + t.sha256 + (t.listChecked ? "; the hash list you brought matches" : ""));
+        e.progress.step(KERNEL, 100, "The kernel is in place");
+    }
+
+    /** What the kernel job leaves between runs: the unpacked kit, its tar and the checked result waiting to be taken in. Not the user's tar in import/. */
+    private static void dropKernelJob(Env e) {
+        deleteTree(HostedKit.kernelDir(e.root));
+        deleteTree(HostedKit.kernelTar(e.root));
+        deleteTree(HostedKernelJob.made(e.root));
+    }
+
+    /**
+     * The kernel made on this phone: the kernel kit (0-25 % of the step), the job (to 85 %), the checks, then taking it in (to 100 %;
+     * the windows are HostedKernelJob.pct*). The kit folder stays after a failed job (the next run need not fetch it again) and goes with the
+     * success. What the job made is checked against the pins and waits in setup/kernelmade until it is taken in: a stop or a kill while it is
+     * taken in leaves it there, and the next run checks it again and takes it in without the kit or the job. A result that fails the pins goes at once.
+     */
+    private static void kernelFromKit(Env e, File image) throws IOException {
+        File made = HostedKernelJob.made(e.root);
+        File mk = new File(made, HostedKernelImport.KERNEL), ml = new File(made, HostedKernelImport.HASHES);
+        boolean checked = false;
+        if (mk.isFile() && ml.isFile()) {
+            e.progress.step(KERNEL, HostedKernelJob.pctCheck(0), "Checking the kernel made before");
+            try {
+                HostedKernelJob.checkPins(e.plan, mk, ml, p -> e.progress.step(KERNEL, HostedKernelJob.pctCheck(p), "Checking the kernel made before"),
+                        e.cancelled);
+                checked = true;
+                e.progress.log("the kernel made by an earlier run is the pinned one: it is taken in without making it again");
+            } catch (IOException ex) {
+                if ("stopped".equals(ex.getMessage())) {
+                    throw ex;
+                }
+                e.progress.log("what an earlier run left is not the pinned kernel (" + ex.getMessage() + "): it is made again");
+            }
+        }
+        if (!checked) {
+            deleteTree(made);
+            made.mkdirs();
+            try {
+                HostedKit.run(e, HostedKit.kernel(e, 25));
+                stopCheck(e);
+                e.kernelJob.make(e, HostedKit.kernelDir(e.root), made);
+                e.progress.step(KERNEL, HostedKernelJob.pctCheck(0), "Checking the kernel against what this build expects");
+                HostedKernelJob.checkPins(e.plan, mk, ml,
+                        p -> e.progress.step(KERNEL, HostedKernelJob.pctCheck(p), "Checking the kernel against what this build expects"), e.cancelled);
+            } catch (IOException ex) {
+                deleteTree(made);
+                throw ex;
+            }
+        }
+        long size = Math.max(1, mk.length());
+        // (the copy and the list each count up from 0: the line shows the furthest it has been, never a step back)
+        int[] shown = {HostedKernelJob.pctTake(0, size) - 1};
+        HostedKernelImport.Taken t = HostedKernelImport.take(mk, ml, image, e.plan.chunk, e.plan.build, done -> {
+            int pct = HostedKernelJob.pctTake(done, size);
+            if (pct > shown[0]) {
+                shown[0] = pct;
+                e.progress.step(KERNEL, pct, "Taking in the kernel");
+            }
+        }, e.cancelled);
+        e.progress.log("kernel.kc: " + t.size + " bytes, SHA-256 " + t.sha256 + "; made on this phone from Apple's kernelcache"
+                + (t.listChecked ? ", its hash list matches" : ""));
+        dropKernelJob(e);
         e.progress.step(KERNEL, 100, "The kernel is in place");
     }
 

@@ -84,8 +84,13 @@ final class HostedK2Fixture {
         String tarSha;
 
         Kit(File dir, String... except) throws IOException {
+            this(dir, KIT_PATHS, except);
+        }
+
+        /** A kit of @paths (the kernel kit's, a few bytes each) instead of the helper kit's. */
+        Kit(File dir, String[] paths, String[] except) throws IOException {
             Random r = new Random(27);
-            for (String p : KIT_PATHS) {
+            for (String p : paths) {
                 if (java.util.Arrays.asList(except).contains(p)) {
                     continue;
                 }
@@ -121,6 +126,63 @@ final class HostedK2Fixture {
             }
             return into;
         }
+    }
+
+    /** The kernel kit's paths in the real one (setup/hosted27.json kernelKit.files), in its order. */
+    static final String[] KERNEL_KIT_PATHS = {
+            "bin/oneios-tool", "kernel/xnu.macho", "oneios/external/XnuPrelink/fileset_match.py", "oneios/external/XnuPrelink/fileset_shape.py",
+            "oneios/external/XnuPrelink/fixtures/fileset-23F84-symbols.json", "oneios/external/XnuPrelink/fixtures/fileset-24A446-symbols.json",
+            "oneios/external/XnuPrelink/kc_image.py", "oneios/kernel/prelink/lead/reviewed-lead-24A446-v54.json",
+            "oneios/kernel/prelink/pairs-24A446.json", "oneios/kernel/prelink/reviewed-24A446-v54.json", "oneios/kernel/prelink/stubs-24A446.json",
+            "oneios/kernel/prelink/user/reviewed-user-24A446-v54.json",
+            "oneios/kernel/unixnu/profiles/os/ios-27.0.1-24A446/profile.toml"};
+
+    /** What the kernel job gives back for a synthetic kit: a kernel-shaped file, its hash list and the audit's line, with their files. */
+    static final class KernelMade {
+        final File kernel, hashes, summary;
+        final byte[] kernelBytes, hashesBytes, summaryBytes;
+
+        KernelMade(File dir, int size) throws IOException {
+            dir.mkdirs();
+            kernel = kernel(new File(dir, "kernel.kc"), size, "24A446");
+            hashes = new File(dir, "kernel.kc.hashes");
+            HostedHashList.write(kernel, hashes, HostedSetupPlan.CHUNK, d -> { }, () -> false);
+            summary = new File(dir, "kernel.kc.binds.summary");
+            Files.write(summary.toPath(), "\"unpaired\":9,\"paired\":2711,\"stub\":93,\"absent\":1".getBytes(StandardCharsets.US_ASCII));
+            kernelBytes = Files.readAllBytes(kernel.toPath());
+            hashesBytes = Files.readAllBytes(hashes.toPath());
+            summaryBytes = Files.readAllBytes(summary.toPath());
+        }
+    }
+
+    /** @tree's kernelKit block replaced by @kit's pins and @made's result pins (the kernelcache's member is the real plan's). */
+    static void useKernelKit(Map<String, Object> tree, Kit kit, String url, KernelMade made) {
+        Map<String, Object> k = new LinkedHashMap<>();
+        k.put("url", url);
+        k.put("size", (double) kit.tarSize);
+        k.put("sha256", kit.tarSha);
+        List<Object> files = new ArrayList<>();
+        for (Map.Entry<String, byte[]> e : kit.files.entrySet()) {
+            Map<String, Object> f = new LinkedHashMap<>();
+            f.put("path", e.getKey());
+            f.put("size", (double) e.getValue().length);
+            f.put("sha256", sha256(e.getValue()));
+            files.add(f);
+        }
+        k.put("files", files);
+        Map<String, Object> kc = new LinkedHashMap<>();
+        kc.put("member", "kernelcache.release.v54");
+        kc.put("decodedSha256", "349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3");
+        k.put("kernelcache", kc);
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (Object[] r : new Object[][] {{"kernel", made.kernelBytes}, {"hashes", made.hashesBytes}, {"summary", made.summaryBytes}}) {
+            Map<String, Object> f = new LinkedHashMap<>();
+            f.put("size", (double) ((byte[]) r[1]).length);
+            f.put("sha256", sha256((byte[]) r[1]));
+            result.put((String) r[0], f);
+        }
+        k.put("result", result);
+        tree.put("kernelKit", k);
     }
 
     /** The real pins as a mutable tree. */

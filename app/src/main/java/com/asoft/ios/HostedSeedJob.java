@@ -133,10 +133,24 @@ final class HostedSeedJob {
             return "the helper VM's seed job failed: " + fallback;
         }
         String why = failLine.startsWith("hosted27-fail ") ? failLine.substring("hosted27-fail ".length()) : failLine;
+        if (kitDamaged(why)) {
+            return KIT_DAMAGED + " (" + why + ")";
+        }
         if (rc == EXIT_INPUT) {
             return "iOS 27's files are not what this build expects (" + why + ")";
         }
         return "the helper VM's seed job failed (" + why + ")";
+    }
+
+    /**
+     * What the job says when a kit file is not what kit.sums lists: the kit was pinned and checked on the phone before the job was
+     * given it, so this is a file damaged on the way into the helper VM, not Apple's files being other than expected (exit 3 would read so).
+     */
+    static final String KIT_DAMAGED = "a helper file was damaged on its way into the helper VM; tap Resume to try again";
+
+    /** Whether the script's failure text @why is the kit.sums check. */
+    static boolean kitDamaged(String why) {
+        return why != null && why.contains("kit.sums");
     }
 
     private static final Pattern SUM_LINE = Pattern.compile("^([0-9a-f]{64}) [ *](.+)$");
