@@ -31,7 +31,9 @@ import java.util.Properties;
  *     the helper VM job's folder. A clean end clears its part; one still there at the next start was left by a
  *     process that died while it went on;
  *   an uncaught-exception handler that writes the Java stack trace into a record before the process dies, and
- *     then hands the exception on to Android's own handler, which ends the app as before;
+ *     then hands the exception on to Android's own handler, which ends the app as before. A crash of code that is
+ *     not the app's (a phone maker's thread in our process, A#365) is told apart by its stack (ForeignCrash): the
+ *     record names that code, and under ForeignCrash's rules only that thread ends and the app goes on;
  *   on Android 11 and later, ActivityManager.getHistoricalProcessExitReasons: why the process ended.
  * A force stop, a swipe from Recents, an app update, a permission the user took back or the phone's own restart is
  * not a crash: no record, no notice (CrashText.exitWeight, check()). An idle app that Android closes in the background is how Android works: then
@@ -194,10 +196,23 @@ final class AppExit {
     static void onStart(Application a) {
         Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            ForeignCrash.Verdict v = null;
+            ForeignCrash.Outcome o = ForeignCrash.Outcome.OURS;
             try {
-                crashed(a, t, e);
+                v = ForeignCrash.classify(e);
+                o = ForeignCrash.decide(v, isMainThread(t), GUARD, System.currentTimeMillis());
+            } catch (Throwable ignored) {
+                o = ForeignCrash.Outcome.OURS;      // anything unclear is the app's crash, as before
+            }
+            try {
+                crashed(a, t, e, v, o);
             } catch (Throwable ignored) {
                 // Android's handler below must run whatever happens here
+            }
+            if (o.contained()) {
+                // code that is not the app's (a phone maker's thread in our process): this thread ends here, with
+                // its exception, and the process goes on. Android's handler would end the process.
+                return;
             }
             if (before != null) {
                 before.uncaughtException(t, e);
@@ -231,12 +246,40 @@ final class AppExit {
 
     private static volatile boolean crashing;
 
-    /** The uncaught exception @e on @t: its record, before the process goes. Quick: no QEMU logs read here. */
-    private static void crashed(Context c, Thread t, Throwable e) {
-        if (crashing) {
-            return;
+    /** The thread-ending decision's counter (ForeignCrash): one per process. */
+    private static final ForeignCrash.Guard GUARD = new ForeignCrash.Guard();
+
+    /** Whether @t is the app's main thread; where that cannot be told, it is (the app's old behaviour). */
+    private static boolean isMainThread(Thread t) {
+        try {
+            android.os.Looper main = android.os.Looper.getMainLooper();
+            return main == null || main.getThread() == t;
+        } catch (RuntimeException e) {
+            return true;
         }
-        crashing = true;
+    }
+
+    /**
+     * The uncaught exception @e on @t: its record, before the process goes (or, when @o says the thread alone ends,
+     * while the process goes on). @v: what its stack says (null: not looked at); @o: how it ends. Quick: no QEMU logs
+     * read here.
+     */
+    private static void crashed(Context c, Thread t, Throwable e, ForeignCrash.Verdict v, ForeignCrash.Outcome o) {
+        boolean contained = o.contained();
+        if (contained) {
+            // a crash that repeats gets a line, not a record: the records are kept to a few and must not be pushed out
+            if (!GUARD.first(v.signature)) {
+                AppLog.note(c, "foreign thread crash again (" + String.join(", ", v.packages) + ", thread " + t.getName() + "): " + e
+                        + ": only the thread ended, " + GUARD.total() + " in this process");
+                android.util.Log.w("ASoftware", "uncaught exception on a thread of code that is not the app's; only the thread ends", e);
+                return;
+            }
+        } else {
+            if (crashing) {
+                return;
+            }
+            crashing = true;
+        }
         String activity;
         long logAt;
         synchronized (AppExit.class) {
@@ -244,7 +287,9 @@ final class AppExit {
             logAt = logAt(now);
         }
         String msg = e.getMessage();
-        String what = "The app crashed" + (activity == null ? "" : " while " + activity) + ": " + e.getClass().getSimpleName()
+        boolean foreign = v != null && v.foreign();
+        String what = foreign ? ForeignCrash.what(v, activity, e)
+                : "The app crashed" + (activity == null ? "" : " while " + activity) + ": " + e.getClass().getSimpleName()
                 + (msg == null ? "" : ": " + msg);
         LinkedHashMap<String, String> h = new LinkedHashMap<>();
         h.put("os", "0");
@@ -252,7 +297,13 @@ final class AppExit {
         h.put("what", what.length() > 300 ? what.substring(0, 299) + "…" : what);
         h.put("cause", String.valueOf(e));
         h.put("crash", "yes");
-        h.put("reason", CrashText.exitName(CrashText.EXIT_CRASH) + ", seen by the app's uncaught-exception handler");
+        if (foreign) {
+            h.put("foreign code", String.join(", ", v.packages) + " (no frame of the app's own code is in the stack)");
+            h.put("outcome", ForeignCrash.outcome(o, t.getName()));
+            h.put("reason", ForeignCrash.reason(o));
+        } else {
+            h.put("reason", CrashText.exitName(CrashText.EXIT_CRASH) + ", seen by the app's uncaught-exception handler");
+        }
         h.put("thread", t.getName());
         h.put("while", activity == null ? "nothing the app was running" : activity);
         h.put("app", CrashReport.appVersion(c));
@@ -261,11 +312,22 @@ final class AppExit {
         LinkedHashMap<String, List<String>> s = new LinkedHashMap<>();
         s.put("java stack trace", SetupRecord.stack(e));
         s.put(CrashText.RUN_APPLOG, CrashReport.appLog(c, logAt, -1, 150));
+        if (contained) {
+            // the app goes on: no notice (nothing was lost), no "handled" pid (the process may still end some other way,
+            // and that end is its own record), its own adb copy (last-app-exit.txt stays the app's last end)
+            String id = CrashReport.write(c, CrashReport.APP, "foreign-" + android.os.Process.myPid(), System.currentTimeMillis(), h, s,
+                    "last-foreign-crash.txt", false);
+            AppLog.note(c, "foreign thread crash: " + String.join(", ", v.packages) + ", thread " + t.getName() + ": " + e
+                    + ": only the thread ended" + (id == null ? "" : " (record " + id + ")"));
+            android.util.Log.w("ASoftware", "uncaught exception on a thread of code that is not the app's; only the thread ends", e);
+            return;
+        }
         String id = CrashReport.write(c, CrashReport.APP, "crash-" + android.os.Process.myPid(), System.currentTimeMillis(), h, s,
                 "last-app-exit.txt", true);
         // its exit reason (CRASH) at the next start is this record: no second one
         prefs(c).edit().putInt("handled.pid", android.os.Process.myPid()).commit();
-        AppLog.note(c, "app crash: " + e + (id == null ? "" : " (record " + id + ")"));
+        AppLog.note(c, (foreign ? "app crash in code that is not the app's (" + String.join(", ", v.packages) + "): " : "app crash: ") + e
+                + (id == null ? "" : " (record " + id + ")"));
     }
 
     // -- the end of the process before
