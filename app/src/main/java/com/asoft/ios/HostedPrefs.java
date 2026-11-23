@@ -44,7 +44,31 @@ final class HostedPrefs {
      * ended in the background, and the panel's line went with it.
      */
     static void setLastEnd(Context c, String text, long atMs) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_END, text).putLong(KEY_LAST_END_AT, atMs).apply();
+        // commit, not apply: the run thread calls this and Android often ends the process right after, which would lose an apply;
+        // the run marker goes in the same edit, so a line and a marker are never both there for one run
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_END, text).putLong(KEY_LAST_END_AT, atMs)
+                .remove(KEY_RUN_AT).remove(KEY_RUN_LIMIT).commit();
+    }
+
+    private static final String KEY_RUN_AT = "run-at", KEY_RUN_LIMIT = "run-limit";
+
+    /**
+     * The run marker: written (commit) right after xnuhost was spawned, with when (epoch ms) and the limit state's name, and
+     * cleared by {@link #setLastEnd}. A marker that is still there when the app finds no run means the run ended without the app
+     * seeing it (HostedService.settleUnseenEnd).
+     */
+    static void setRunStarted(Context c, long atMs, String limitState) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_RUN_AT, atMs).putString(KEY_RUN_LIMIT, limitState).commit();
+    }
+
+    /** When the marked run started (epoch ms); 0 when there is no marker. */
+    static long runStartedAt(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_RUN_AT, 0);
+    }
+
+    /** The limit state's name the marked run started with; "" when there is none. */
+    static String runLimit(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RUN_LIMIT, "");
     }
 
     /** "" when there is none. */

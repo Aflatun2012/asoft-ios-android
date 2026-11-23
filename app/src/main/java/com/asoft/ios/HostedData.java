@@ -175,6 +175,16 @@ final class HostedData {
         return t.getDayOfMonth() + " " + t.getMonth().getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + ", " + time;
     }
 
+    /**
+     * How a run ended that nobody saw end (HostedService.settleUnseenEnd), for the line after "Last run, <when>: " (the time is when
+     * the run started). @limitState is the name of the child process limit's state the run started with.
+     */
+    static String unseenEndText(String limitState) {
+        return "started then; the app was ended and started again during that run, so how it ended was not seen"
+                + " (Android ended the app with it, or the phone restarted)"
+                + (HostedPhantom.State.SKIPPED.name().equals(limitState) ? "; the child process limit was not checked for that run" : "");
+    }
+
     /** The panel's "Last run" line; without a time (atMs <= 0) just the text. */
     static String lastRunLine(String text, long atMs, long nowMs, ZoneId zone) {
         return atMs <= 0 ? "Last run: " + text : "Last run, " + when(atMs, nowMs, zone) + ": " + text;

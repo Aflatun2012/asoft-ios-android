@@ -13,7 +13,7 @@ import java.io.IOException;
  * The phone's side of Android's child process limit (HostedPhantom decides, HostedLimitText words it, HostedLift holds the lift's
  * and the undo's state handling): what an app can read alone (Settings.Global settings_enable_monitor_phantom_procs), what only
  * adb's shell can (the device config's limit, read and written through the app's own Wireless debugging pairing, WirelessAdb),
- * the user's answer "I lifted it another way", and the values the app replaced when it lifted the limit, kept for the Undo. The adb
+ * the user restriction that blocks Developer options, and the values the app replaced when it lifted the limit, kept for the Undo. The adb
  * calls block: never on the main thread. HostedAdbReach decides whether adb is worth asking at all (no port search when Wi-Fi or
  * Wireless debugging is off, one short search per try, a failed try remembered for two minutes), so a phone that is paired but out
  * of reach costs a Start moments, not the 24 s of two searches by each of the panel, the screen and the service.
@@ -22,7 +22,7 @@ final class HostedPhantomAccess {
     private HostedPhantomAccess() {}
 
     private static final String PREFS = "hosted27";
-    private static final String ACK = "phantom-ack", APPLIED = "phantom-applied", BEFORE_MONITOR = "phantom-before-monitor",
+    private static final String APPLIED = "phantom-applied", BEFORE_MONITOR = "phantom-before-monitor",
             BEFORE_MAX = "phantom-before-max";
     /** How long a read through adb stands in for the next ones (the panel polls; adb is asked when a run starts or the user asks). */
     private static final long FRESH_MS = 10 * 60_000L;
@@ -108,26 +108,85 @@ final class HostedPhantomAccess {
         } catch (RuntimeException e) {
             r.monitor = null;
         }
-        r.acked = prefs(c).getBoolean(ACK, false);
-        r.skipped = (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0
-                && HostedGate.skipsOf(new File(HostedRun.root(c), HostedGate.DEV_FILE)).contains("phantom");
+        r.property = propertyNow();
+        try {
+            android.os.UserManager um = c.getSystemService(android.os.UserManager.class);
+            r.devBlocked = um != null && um.hasUserRestriction(android.os.UserManager.DISALLOW_DEBUGGING_FEATURES);
+        } catch (RuntimeException e) {
+            r.devBlocked = false;
+        }
+        boolean debug = (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        File dev = new File(HostedRun.root(c), HostedGate.DEV_FILE);
+        r.skipped = debug && HostedGate.skipsOf(dev).contains("phantom");
+        if (debug && HostedGate.devNames(dev, HostedGate.DEV_LIMIT_UNSEEN)) {
+            // a dev build looking at the screens of a phone whose limit is not seen lifted: nothing that was read counts
+            r.monitor = null;
+            r.property = null;
+            r.devBlocked = false;
+            return r;
+        }
         HostedPhantom.AdbRead a = cached;
         if (a != null && cachedAt != 0 && SystemClock.elapsedRealtime() - cachedAt < FRESH_MS) {
             // the number is what only adb can give; the switch is read here every time (free), so a switch the user flips
             // after the adb read is seen at once, and adb's value only fills in a switch this app could not read
             r.maxRead = true;
             r.max = a.max;
-            if (r.monitor == null) {
+            if (r.monitor == null && a.monitor != null) {
                 r.monitor = a.monitor;
+                r.monitorViaAdb = true;
+            }
+            if (r.property == null && a.property != null) {
+                r.property = a.property;
+                r.propertyViaAdb = true;
             }
         }
-        if (HostedPhantom.ackContradicted(r)) {
-            // a real read shows the limit in force: "I lifted it another way" was wrong, and is taken back
-            setAck(c, false);
-            r.acked = false;
-            AppLog.note(c, "hosted: child process limit: a read through adb shows it in force; the answer \"lifted another way\" is taken back");
-        }
         return r;
+    }
+
+    /** The last read of the property through getprop (elapsedRealtime, 0: none) and what it said, so a polling screen does not start a process each time. */
+    private static long propAt;
+    private static String propValue;
+    private static final long PROP_MS = 5_000;
+
+    /**
+     * The Developer switch's property as this app can read it: "true", "false", or null (not set, or not readable by an app: the
+     * two read the same). By android.os.SystemProperties, else by `getprop` at most every five seconds.
+     */
+    private static String propertyNow() {
+        String v;
+        try {
+            Object o = Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, HostedPhantom.PROPERTY);
+            v = o == null ? null : o.toString();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            v = viaGetprop();
+        }
+        return normalise(v);
+    }
+
+    private static synchronized String viaGetprop() {
+        long now = SystemClock.elapsedRealtime();
+        if (propAt != 0 && now - propAt < PROP_MS) {
+            return propValue;
+        }
+        String v = null;
+        try {
+            Process p = new ProcessBuilder("getprop", HostedPhantom.PROPERTY).redirectErrorStream(true).start();
+            v = new String(Io.readAll(p.getInputStream()), java.nio.charset.StandardCharsets.UTF_8).trim();
+            p.waitFor();
+        } catch (IOException e) {
+            v = null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        propAt = now;
+        propValue = v;
+        return v;
+    }
+
+    /** "true" or "false" (any case, spaces round it); anything else, empty included, is null. */
+    private static String normalise(String v) {
+        String t = v == null ? "" : v.trim().toLowerCase(java.util.Locale.ROOT);
+        return t.equals("true") || t.equals("false") ? t : null;
     }
 
     /**
@@ -222,12 +281,6 @@ final class HostedPhantomAccess {
         return HostedPhantom.decide(local(c));
     }
 
-    // -- the user's answer
-
-    static void setAck(Context c, boolean on) {
-        prefs(c).edit().putBoolean(ACK, on).apply();
-    }
-
     // -- the lift and its undo
 
     /** The app changed the two settings and has not put them back. */
@@ -254,9 +307,6 @@ final class HostedPhantomAccess {
         boolean lifted = HostedPhantom.liftedBy(after, Build.VERSION.SDK_INT);
         AppLog.note(c, "hosted: child process limit: after the lift switch " + after.monitor + ", limit "
                 + (after.max < 0 ? "not set" : after.max) + (lifted ? ": lifted" : ": still on"));
-        if (lifted) {
-            setAck(c, false);
-        }
         return lifted;
     }
 

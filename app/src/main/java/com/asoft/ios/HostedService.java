@@ -95,11 +95,38 @@ public class HostedService extends Service {
 
     /** How the last run ended: from this process when it saw one, else from what was kept (a fresh process after an app restart). */
     static String lastEnd(Context c) {
+        settleUnseenEnd(c);
         return lastEnd.isEmpty() ? HostedPrefs.lastEnd(c) : lastEnd;
     }
 
     static long lastEndAt(Context c) {
+        settleUnseenEnd(c);
         return lastEnd.isEmpty() ? HostedPrefs.lastEndAt(c) : lastEndAt;
+    }
+
+    /**
+     * A run that ended without this process seeing it (Android ended the app with it, or the phone restarted) left its run marker
+     * (HostedPrefs.setRunStarted) and no last-end line. When a marker is there, this process has no run and no xnuhost is alive,
+     * the line is written now from the marker. The marker is checked first (one prefs read), so the panel's poll pays nothing
+     * when there is none.
+     */
+    static void settleUnseenEnd(Context c) {
+        long at = HostedPrefs.runStartedAt(c);
+        if (at == 0) {
+            return;
+        }
+        synchronized (LOCK) {
+            if (runThread || !IDLE.equals(state)) {
+                return;
+            }
+        }
+        if (guestAlive(c)) {
+            return;
+        }
+        String text = HostedData.unseenEndText(HostedPrefs.runLimit(c));
+        lastEnd = text;
+        lastEndAt = at;
+        HostedPrefs.setLastEnd(c, text, at);
     }
 
     private void setLastEnd(String how) {
@@ -237,8 +264,9 @@ public class HostedService extends Service {
         }
         // last, because it may ask adb (a Wireless debugging pairing, when there is one); the panel's Start asks the same before
         // it gets here and opens the screen with the steps, so this is what an adb-driven start and a stale panel meet
-        limitState = HostedPhantomAccess.state(this, true);
-        note("child process limit: " + limitState);
+        HostedPhantom.Reading reading = HostedPhantomAccess.read(this, true);
+        limitState = HostedPhantom.decide(reading);
+        note("child process limit: " + limitState + " (" + HostedLimitText.readSummary(reading) + ")");
         return HostedLimitText.refusal(limitState);
     }
 
@@ -318,6 +346,8 @@ public class HostedService extends Service {
             return;
         }
         childPid = pid;
+        // the run marker (committed): if Android ends the app with this run, the next process settles the "Last run" line from it
+        HostedPrefs.setRunStarted(this, System.currentTimeMillis(), limitState.name());
         long t0 = SystemClock.elapsedRealtime();
         File ready = new File(HostedRun.session(root), "ready");
         boolean sawReady = false;
@@ -376,17 +406,11 @@ public class HostedService extends Service {
         boolean killed = HostedRun.signalOf(status) == 9 && !asked;
         HostedPhantom.State atStart = limitState;
         // the limit as it is now: a read through adb at the kill (the number can have been reset since the start; the start's
-        // state is only ACKNOWLEDGED, SKIPPED, LIFTED, MONITOR_OFF or NOT_APPLICABLE here, because an on limit refuses the start)
+        // state is only SKIPPED, LIFTED, MONITOR_OFF or NOT_APPLICABLE here, because a limit not seen lifted refuses the start)
         HostedPhantom.State atKill = killed ? HostedPhantom.stateForKill(atStart, HostedPhantomAccess.stateAtKill(this)) : atStart;
         String exit = HostedRun.exitText(status, killed ? HostedPhantom.killText(Build.VERSION.SDK_INT, atStart, atKill, lowestAvailKb) : null);
         // the watch's own stop is told as that, whatever the exit status says (the TERM ends it cleanly or the KILL does not)
         String how = outOfRoom >= 0 ? HostedData.stopText(outOfRoom) : exit;
-        if (killed && HostedPhantom.revokesAck(atStart, lowestAvailKb)) {
-            // "I lifted it another way" was taken on the user's word and this run was killed with memory to spare: the next Start
-            // asks again (a kill with memory short says nothing against it)
-            HostedPhantomAccess.setAck(this, false);
-            note("the answer \"lifted another way\" is taken back after the kill");
-        }
         setLastEnd(how);
         note("xnuhost " + pid + " ended after " + (SystemClock.elapsedRealtime() - t0) / 1000 + " s: " + how
                 + (outOfRoom >= 0 ? " (" + exit + ")" : "") + (asked ? " (the stop was asked for)" : ""));

@@ -1,25 +1,39 @@
 package com.asoft.ios;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 /**
  * Android's phantom process killer against the hosted XNU mode, as pure decisions. iOS 27 runs as 217-279 Linux processes of
  * this app (xnuhost and one per iOS task, all children of the app's process, so "phantom processes" to Android). Android 12 and
  * later keep at most 32 of those per phone and end the rest, which ends the guest; a stock phone has that limit on. Two things
- * lift it: the monitor switched off (Settings.Global settings_enable_monitor_phantom_procs = false, which Developer options >
- * "Disable child process restrictions" writes on Android 14 and later; honoured from Android 12L, API 32), or the limit raised
- * (DeviceConfig activity_manager max_phantom_processes, which only adb's shell may read or write: an app cannot read it).
+ * lift it: the monitor switched off (Settings.Global settings_enable_monitor_phantom_procs = false, or the property that Developer
+ * options > "Disable child process restrictions" writes on Android 14 and later; honoured from Android 12L, API 32), or the
+ * limit raised (DeviceConfig activity_manager max_phantom_processes, which only adb's shell may read or write: an app cannot read it).
  *
- * So what an app can know alone is the switch (CrashReport reads it too) and, with its own Wireless debugging pairing
- * (WirelessAdb), both. Without the pairing a switch that is not off leaves the raised-limit case unknown: {@link State#ASSUMED_ON}
- * (the stock default), which the user can answer with "I lifted it another way" ({@link State#ACKNOWLEDGED}); a kill while that
- * stands takes the answer back (HostedService). The Android side (reading, the adb calls, the remembered answer) is
- * HostedPhantomAccess; the words are HostedLimitText. No Android in here: HostedPhantomTest.
+ * So what an app can know alone is the monitor flag (the setting, or the switch's property) and, with its own Wireless debugging
+ * pairing (WirelessAdb), the number as well. A start needs the limit SEEN lifted: the app's own read of the setting or of the
+ * switch's property, or the number read through its pairing. The user's word is not taken: a phone where nothing shows it lifted
+ * ({@link State#ASSUMED_ON}, {@link State#IN_FORCE}) or where it cannot be lifted at all ({@link State#CANNOT_LIFT}) gets no
+ * start. The Android side (reading, the adb calls) is HostedPhantomAccess; the words are HostedLimitText. No Android in here:
+ * HostedPhantomTest.
  */
 final class HostedPhantom {
     private HostedPhantom() {}
 
-    /** The global setting the Developer options switch writes, and the device config of the number. */
+    /** The monitor flag's global setting, and the device config of the number. */
     static final String FLAG = "settings_enable_monitor_phantom_procs";
     static final String MAX_NAMESPACE = "activity_manager", MAX_KEY = "max_phantom_processes";
+    /**
+     * The system property the Developer options switch writes, and the only thing it writes ("false" = restrictions disabled =
+     * monitor off, "true" = monitor on): the global setting of the same name stays unset (read on a Galaxy S25, Android 17).
+     * Android itself reads the global setting first, then this property, then its default (on). By AOSP's source, 12L to 17:
+     * FeatureFlagUtils.isEnabled has that order and setEnabled writes the property alone; Settings' switch (from Android 14) calls
+     * setEnabled, and puts the property back to "true" when Developer options are turned off. The property's SELinux type is
+     * system_prop, which apps may read (private/domain.te, 14 to 17).
+     */
+    static final String PROPERTY = "persist.sys.fflag.override." + FLAG;
     /** Android's own limit when nothing sets one. */
     static final long ANDROID_DEFAULT = 32;
     /** The largest limit a lift sets (an int's maximum: the number Android's own guides use). */
@@ -33,6 +47,28 @@ final class HostedPhantom {
     /** The first Android with the Developer options switch. */
     static final int SWITCH_SDK = 34;
 
+    /** What each Android offers for lifting the limit ({@link #waysFor}); the words say it by this table and the tests pin it. */
+    enum Ways {
+        /** Android 11 and older (SDK 30 and less): there is no limit. */
+        NO_LIMIT,
+        /** Android 12 (SDK 31): the limit exists and only the number counts (device_config, adb's shell only); no switch. */
+        NUMBER_BY_ADB,
+        /** Android 12L and 13 (SDK 32-33): the monitor flag is honoured as well (settings put global, adb's shell); no switch in Settings. */
+        FLAG_OR_NUMBER_BY_ADB,
+        /** Android 14 and later (SDK 34 and more): Developer options > "Disable child process restrictions" (it writes {@link #PROPERTY}). */
+        DEVELOPER_SWITCH
+    }
+
+    static Ways waysFor(int sdk) {
+        if (sdk < LIMIT_SDK) {
+            return Ways.NO_LIMIT;
+        }
+        if (sdk < FLAG_SDK) {
+            return Ways.NUMBER_BY_ADB;
+        }
+        return sdk < SWITCH_SDK ? Ways.FLAG_OR_NUMBER_BY_ADB : Ways.DEVELOPER_SWITCH;
+    }
+
     enum State {
         /** Android 11 and older: there is no such limit. */
         NOT_APPLICABLE,
@@ -42,12 +78,15 @@ final class HostedPhantom {
         MONITOR_OFF,
         /** The limit was read through adb and is high enough. */
         LIFTED,
-        /** The user said they lifted it another way and nothing read says otherwise. */
-        ACKNOWLEDGED,
         /** Read through adb: the monitor is on and the limit is too low for iOS 27. */
         IN_FORCE,
         /** The monitor is not off and the limit could not be read (no pairing): the stock default is assumed. */
-        ASSUMED_ON
+        ASSUMED_ON,
+        /**
+         * The limit is on or may be, and Developer options and adb are blocked by the phone's administrator: it cannot be lifted
+         * here. Whether such a phone may start after a warning is the owner's decision, still open; until then it gets no start.
+         */
+        CANNOT_LIFT
     }
 
     /** What is known about the phone. */
@@ -55,10 +94,22 @@ final class HostedPhantom {
         int sdk;
         /** The global setting's value; null: not set. */
         String monitor;
+        /**
+         * {@link #PROPERTY} as read: "true" or "false"; null: not set, or not readable by this app (the two cannot be told apart:
+         * both read as empty).
+         */
+        String property;
+        /**
+         * {@link #monitor} or {@link #property} is not this app's own read: the read through adb filled it in where the app's own
+         * gave nothing (for the log: it tells a phone that does not let apps read the value from one where it is not set).
+         */
+        boolean monitorViaAdb, propertyViaAdb;
+        /** Developer options and adb are blocked on this phone by its administrator. */
+        boolean devBlocked;
         /** The limit was read through adb: {@link #max} is the number, or -1 when the config has none (the default applies). */
         boolean maxRead;
         long max = -1;
-        boolean acked, skipped;
+        boolean skipped;
         /** The app holds a pairing with Wireless debugging that the phone accepts (words only: it decides nothing). */
         boolean paired;
         /** For a pairing: why adb cannot be reached now, as a phrase (HostedAdbReach); null when it is not known to be out of reach. */
@@ -67,6 +118,25 @@ final class HostedPhantom {
         /** The limit in force as far as it is known. */
         long limit() {
             return maxRead && max >= 0 ? max : ANDROID_DEFAULT;
+        }
+
+        /**
+         * The monitor flag the way Android reads it: the global setting when it is "true" or "false", else the property when it
+         * is, else null (Android's default: on). Lower case.
+         */
+        String monitorInForce() {
+            String m = bool(monitor);
+            return m != null ? m : bool(property);
+        }
+
+        /** The global setting holds a value, so it decides and the switch's property is not looked at. */
+        boolean settingDecides() {
+            return bool(monitor) != null;
+        }
+
+        private static String bool(String v) {
+            String t = v == null ? "" : v.trim().toLowerCase(Locale.ROOT);
+            return t.equals("true") || t.equals("false") ? t : null;
         }
     }
 
@@ -77,18 +147,21 @@ final class HostedPhantom {
         if (r.skipped) {
             return State.SKIPPED;
         }
-        if (r.sdk >= FLAG_SDK && "false".equalsIgnoreCase(r.monitor == null ? "" : r.monitor.trim())) {
+        if (r.sdk >= FLAG_SDK && "false".equals(r.monitorInForce())) {
             return State.MONITOR_OFF;
         }
         if (r.maxRead) {
-            return r.limit() >= NEEDED ? State.LIFTED : State.IN_FORCE;
+            if (r.limit() >= NEEDED) {
+                return State.LIFTED;
+            }
+            return r.devBlocked ? State.CANNOT_LIFT : State.IN_FORCE;
         }
-        return r.acked ? State.ACKNOWLEDGED : State.ASSUMED_ON;
+        return r.devBlocked ? State.CANNOT_LIFT : State.ASSUMED_ON;
     }
 
-    /** A start must not happen: the limit is on, or may be, and nothing says it is lifted. */
+    /** A start must not happen: the limit is on, or may be, and the app does not see it lifted. */
     static boolean blocksStart(State s) {
-        return s == State.IN_FORCE || s == State.ASSUMED_ON;
+        return s == State.IN_FORCE || s == State.ASSUMED_ON || s == State.CANNOT_LIFT;
     }
 
     /** The limit is, or may be, in force: a SIGKILL of xnuhost is blamed on it first. */
@@ -98,41 +171,42 @@ final class HostedPhantom {
 
     // -- through adb's shell
 
-    /** One shell line that prints the switch, a "---" line and the number (each "null" when not set). */
+    /**
+     * One shell line that prints the setting, a "---" line, the number (each "null" when not set), another "---" line and the
+     * Developer switch's property as "p=" and its value.
+     */
     static String readCommand() {
-        return "settings get global " + FLAG + "; echo ---; device_config get " + MAX_NAMESPACE + " " + MAX_KEY;
+        return "settings get global " + FLAG + "; echo ---; device_config get " + MAX_NAMESPACE + " " + MAX_KEY
+                + "; echo ---; echo p=$(getprop " + PROPERTY + ")";
     }
 
     /** What {@link #readCommand} printed, read; {@link #parseRead} gives null for an output that is not that. */
     static final class AdbRead {
-        /** The switch's value; null: not set. */
+        /** The setting's value; null: not set. */
         String monitor;
         /** The number; -1: the config has none. */
         long max = -1;
+        /** The Developer switch's property: "true" or "false"; null: not set. */
+        String property;
     }
 
     static AdbRead parseRead(String out) {
         if (out == null) {
             return null;
         }
-        String[] lines = out.replace("\r", "").split("\n", -1);
-        int sep = -1;
-        for (int i = 0; i < lines.length && sep < 0; i++) {
-            if (lines[i].trim().equals("---")) {
-                sep = i;
+        List<StringBuilder> sections = new ArrayList<>();
+        sections.add(new StringBuilder());
+        for (String line : out.replace("\r", "").split("\n", -1)) {
+            if (line.trim().equals("---")) {
+                sections.add(new StringBuilder());
+            } else {
+                sections.get(sections.size() - 1).append(line).append('\n');
             }
         }
-        if (sep < 0) {
+        if (sections.size() != 3) {
             return null;
         }
-        StringBuilder before = new StringBuilder(), after = new StringBuilder();
-        for (int i = 0; i < sep; i++) {
-            before.append(lines[i]).append('\n');
-        }
-        for (int i = sep + 1; i < lines.length; i++) {
-            after.append(lines[i]).append('\n');
-        }
-        String m = before.toString().trim(), n = after.toString().trim();
+        String m = sections.get(0).toString().trim(), n = sections.get(1).toString().trim(), p = sections.get(2).toString().trim();
         // a value that is not set prints the word "null"; an empty section is a read that failed (the shell printed nothing), and
         // is no reading: taken as "not set" it would become the lift's "before" and Undo would delete both settings
         AdbRead r = new AdbRead();
@@ -150,6 +224,14 @@ final class HostedPhantom {
         } else {
             return null;
         }
+        // getprop prints an empty line for a property that is not set, so "p=" is "not set"
+        if (p.equals("p=")) {
+            r.property = null;
+        } else if (p.equals("p=true") || p.equals("p=false")) {
+            r.property = p.substring(2);
+        } else {
+            return null;
+        }
         return r;
     }
 
@@ -160,7 +242,8 @@ final class HostedPhantom {
 
     /**
      * The shell line that puts the two settings back to what {@link #parseRead} found before the lift (@before): a value that
-     * was not set is deleted. Only values {@link #parseRead} accepts are ever put, so nothing from the phone reaches the shell as text.
+     * was not set is deleted. Only values {@link #parseRead} accepts are ever put, so nothing from the phone reaches the shell as
+     * text. The property is the Developer switch's: the app never writes it, so it is not restored.
      */
     static String undoCommand(AdbRead before) {
         String a = before.monitor == null ? "settings delete global " + FLAG
@@ -170,7 +253,10 @@ final class HostedPhantom {
         return a + "; " + b;
     }
 
-    /** Two reads hold the same values (the switch and the number, "not set" being equal to "not set"). */
+    /**
+     * Two reads hold the same values (the setting and the number, "not set" being equal to "not set"). The property is the
+     * Developer switch's and the app never writes it, so it is not compared.
+     */
     static boolean sameValues(AdbRead a, AdbRead b) {
         return a != null && b != null && java.util.Objects.equals(a.monitor, b.monitor) && a.max == b.max;
     }
@@ -184,22 +270,6 @@ final class HostedPhantom {
         return saved != null ? saved : fresh;
     }
 
-    /**
-     * The user's "I lifted it another way" is a guess the app cannot read; a read that shows the limit in force (the number read
-     * through adb, the switch not off) contradicts it and takes it back.
-     */
-    static boolean ackContradicted(Reading r) {
-        return r.acked && decide(r) == State.IN_FORCE;
-    }
-
-    /**
-     * A SIGKILL nobody asked for takes "I lifted it another way" back only when memory was not short: with memory short the kill
-     * is the memory one and says nothing against the answer.
-     */
-    static boolean revokesAck(State state, long lowestAvailKb) {
-        return state == State.ACKNOWLEDGED && lowestAvailKb >= CrashText.NOT_SHORT_KB;
-    }
-
     /** The limit's state to blame a kill on: the one read at kill time through adb when there is one, else the one from the start. */
     static State stateForKill(State atStart, State readAtKill) {
         return readAtKill != null ? readAtKill : atStart;
@@ -210,6 +280,7 @@ final class HostedPhantom {
         Reading r = new Reading();
         r.sdk = sdk;
         r.monitor = after.monitor;
+        r.property = after.property;
         r.maxRead = true;
         r.max = after.max;
         State s = decide(r);
@@ -243,15 +314,15 @@ final class HostedPhantom {
             boolean reset = !limitOn(atStart) && atStart != State.NOT_APPLICABLE;
             String on = reset
                     ? "its limit on an app's child processes (Android 12 and later) was lifted when iOS 27 started and is on again now"
-                    : state == State.IN_FORCE
+                    : state == State.IN_FORCE || state == State.CANNOT_LIFT
                     ? "its limit on an app's child processes (Android 12 and later) is on here and iOS 27 needs about 250"
                     : "its limit on an app's child processes (Android 12 and later) is on unless it was lifted, and the app could not tell";
             return "; Android cut the child processes: " + on + ". " + HostedLimitText.HOW_TO_LIFT_SHORT
                     + (memoryShort ? " The phone was also short of memory, which ends processes the same way." : "");
         }
-        if (state == State.ACKNOWLEDGED || state == State.SKIPPED) {
-            // the limit was taken as lifted on the user's word: it is the first suspect when memory was fine
-            String taken = "Android's limit on an app's child processes, which was taken as lifted but could not be read";
+        if (state == State.SKIPPED) {
+            // a dev file skipped the check: the limit is the first suspect when memory was fine
+            String taken = "Android's limit on an app's child processes, which a dev build was told not to check";
             if (memoryShort) {
                 return "; " + memory + ". It may also be " + taken;
             }

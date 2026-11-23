@@ -86,15 +86,92 @@ public class HostedPhantomTest {
     }
 
     @Test
-    public void theUsersWordCountsOnlyWhereNothingIsRead() {
-        HostedPhantom.Reading r = reading(37, null);
-        r.acked = true;
-        assertEquals(HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.decide(r));
-        assertFalse(HostedPhantom.blocksStart(HostedPhantom.State.ACKNOWLEDGED));
-        // but a read through adb that shows the limit on beats it
+    public void theUsersWordIsNotTaken() {
+        // nothing read and no pairing: the limit is assumed on, whatever the user says (there is no way to say it)
+        assertEquals(HostedPhantom.State.ASSUMED_ON, HostedPhantom.decide(reading(37, null)));
+        for (HostedPhantom.State s : HostedPhantom.State.values()) {
+            assertFalse(s.name(), s.name().contains("ACK"));
+        }
+    }
+
+    @Test
+    public void theMonitorFlagIsTheSettingThenTheSwitchsPropertyThenNothing() {
+        HostedPhantom.Reading r = reading(34, "true");
+        r.property = "false";
+        assertEquals("the setting wins over the property", "true", r.monitorInForce());
+        r.monitor = " FALSE ";
+        r.property = "true";
+        assertEquals("false", r.monitorInForce());
+        // the property alone (the Developer switch writes only that)
+        r = reading(34, null);
+        r.property = "false";
+        assertEquals("false", r.monitorInForce());
+        r.property = "true";
+        assertEquals("true", r.monitorInForce());
+        // an odd setting does not hide the property
+        r = reading(34, "0");
+        r.property = "false";
+        assertEquals("false", r.monitorInForce());
+        // neither: Android's default (on)
+        assertNull(reading(34, null).monitorInForce());
+        assertNull(reading(34, "").monitorInForce());
+    }
+
+    @Test
+    public void theSwitchsPropertyAloneLiftsTheLimitFromAndroid12L() {
+        HostedPhantom.Reading r = reading(34, null);
+        r.property = "false";
+        assertEquals(HostedPhantom.State.MONITOR_OFF, HostedPhantom.decide(r));
+        r.sdk = 37;
+        assertEquals(HostedPhantom.State.MONITOR_OFF, HostedPhantom.decide(r));
+        r.sdk = 32;
+        assertEquals(HostedPhantom.State.MONITOR_OFF, HostedPhantom.decide(r));
+        // Android 12 ignores the flag: the number is all that counts
+        r.sdk = 31;
+        assertEquals(HostedPhantom.State.ASSUMED_ON, HostedPhantom.decide(r));
+        // the property "true" is the monitor on
+        r.sdk = 34;
+        r.property = "true";
+        assertEquals(HostedPhantom.State.ASSUMED_ON, HostedPhantom.decide(r));
+        // the setting "true" with the property "false": the setting wins, the monitor is on
+        r.monitor = "true";
+        r.property = "false";
+        assertEquals(HostedPhantom.State.ASSUMED_ON, HostedPhantom.decide(r));
+    }
+
+    @Test
+    public void aPhoneWhereDeveloperOptionsAreBlockedCannotLiftIt() {
+        HostedPhantom.Reading r = reading(34, null);
+        r.devBlocked = true;
+        assertEquals(HostedPhantom.State.CANNOT_LIFT, HostedPhantom.decide(r));
+        assertTrue(HostedPhantom.blocksStart(HostedPhantom.State.CANNOT_LIFT));
+        assertTrue(HostedPhantom.limitOn(HostedPhantom.State.CANNOT_LIFT));
+        // a number read as too low on such a phone is the same
         r.maxRead = true;
         r.max = 32;
-        assertEquals(HostedPhantom.State.IN_FORCE, HostedPhantom.decide(r));
+        assertEquals(HostedPhantom.State.CANNOT_LIFT, HostedPhantom.decide(r));
+        // but a limit seen lifted is lifted, blocked or not
+        r.max = 2147483647L;
+        assertEquals(HostedPhantom.State.LIFTED, HostedPhantom.decide(r));
+        HostedPhantom.Reading off = reading(34, null);
+        off.property = "false";
+        off.devBlocked = true;
+        assertEquals(HostedPhantom.State.MONITOR_OFF, HostedPhantom.decide(off));
+        // no limit before Android 12, whoever blocks what
+        HostedPhantom.Reading old = reading(30, null);
+        old.devBlocked = true;
+        assertEquals(HostedPhantom.State.NOT_APPLICABLE, HostedPhantom.decide(old));
+    }
+
+    @Test
+    public void whatEachAndroidOffersIsATable() {
+        assertEquals(HostedPhantom.Ways.NO_LIMIT, HostedPhantom.waysFor(30));
+        assertEquals(HostedPhantom.Ways.NUMBER_BY_ADB, HostedPhantom.waysFor(31));
+        assertEquals(HostedPhantom.Ways.FLAG_OR_NUMBER_BY_ADB, HostedPhantom.waysFor(32));
+        assertEquals(HostedPhantom.Ways.FLAG_OR_NUMBER_BY_ADB, HostedPhantom.waysFor(33));
+        assertEquals(HostedPhantom.Ways.DEVELOPER_SWITCH, HostedPhantom.waysFor(34));
+        assertEquals(HostedPhantom.Ways.DEVELOPER_SWITCH, HostedPhantom.waysFor(37));
+        assertEquals("persist.sys.fflag.override.settings_enable_monitor_phantom_procs", HostedPhantom.PROPERTY);
     }
 
     @Test
@@ -109,9 +186,9 @@ public class HostedPhantomTest {
     }
 
     @Test
-    public void onlyAnOnLimitBlocksAStart() {
+    public void onlyALimitNotSeenLiftedBlocksAStart() {
         for (HostedPhantom.State s : HostedPhantom.State.values()) {
-            boolean on = s == HostedPhantom.State.IN_FORCE || s == HostedPhantom.State.ASSUMED_ON;
+            boolean on = s == HostedPhantom.State.IN_FORCE || s == HostedPhantom.State.ASSUMED_ON || s == HostedPhantom.State.CANNOT_LIFT;
             assertEquals(s.toString(), on, HostedPhantom.blocksStart(s));
             assertEquals(s.toString(), on, HostedPhantom.limitOn(s));
         }
@@ -120,48 +197,71 @@ public class HostedPhantomTest {
     // -- through adb's shell
 
     @Test
-    public void theReadCommandAsksForTheSwitchAndTheNumber() {
-        assertEquals("settings get global settings_enable_monitor_phantom_procs; echo ---; device_config get activity_manager max_phantom_processes",
+    public void theReadCommandAsksForTheSettingTheNumberAndTheProperty() {
+        assertEquals("settings get global settings_enable_monitor_phantom_procs; echo ---; device_config get activity_manager max_phantom_processes"
+                        + "; echo ---; echo p=$(getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs)",
                 HostedPhantom.readCommand());
     }
 
     @Test
     public void adbsAnswerIsReadAsTheS25GivesIt() {
-        // the dev S25: the switch is not set ("null"), the number is lifted
-        HostedPhantom.AdbRead r = HostedPhantom.parseRead("null\n---\n2147483647\n");
+        // the dev S25: the setting is not set ("null"), the number is lifted, the property is not set
+        HostedPhantom.AdbRead r = HostedPhantom.parseRead("null\n---\n2147483647\n---\np=\n");
         assertNotNull(r);
         assertNull(r.monitor);
         assertEquals(2147483647L, r.max);
+        assertNull(r.property);
         // a stock phone: nothing set at all
-        r = HostedPhantom.parseRead("null\n---\nnull\n");
+        r = HostedPhantom.parseRead("null\n---\nnull\n---\np=\n");
         assertNull(r.monitor);
         assertEquals(-1, r.max);
-        // the Developer options switch on: "false"; adb shell prints CRLF on some phones
-        r = HostedPhantom.parseRead("false\r\n---\r\nnull\r\n");
+        assertNull(r.property);
+        // the setting "false"; adb shell prints CRLF on some phones
+        r = HostedPhantom.parseRead("false\r\n---\r\nnull\r\n---\r\np=\r\n");
         assertEquals("false", r.monitor);
         assertEquals(-1, r.max);
-        r = HostedPhantom.parseRead("true\n---\n32");
+        r = HostedPhantom.parseRead("true\n---\n32\n---\np=");
         assertEquals("true", r.monitor);
         assertEquals(32, r.max);
         // a value that is not set prints the word null (settings get, device_config get): that is all that reads as "not set"
-        r = HostedPhantom.parseRead("null\n---\nnull");
+        r = HostedPhantom.parseRead("null\n---\nnull\n---\np=\n");
         assertNull(r.monitor);
         assertEquals(-1, r.max);
+    }
+
+    @Test
+    public void theSwitchsPropertyIsReadFromTheThirdSection() {
+        HostedPhantom.AdbRead r = HostedPhantom.parseRead("null\n---\nnull\n---\np=\n");
+        assertNull(r.property);
+        r = HostedPhantom.parseRead("null\n---\nnull\n---\np=true\n");
+        assertEquals("true", r.property);
+        r = HostedPhantom.parseRead("null\n---\nnull\n---\np=false");
+        assertEquals("false", r.property);
+        r = HostedPhantom.parseRead("null\n---\nnull\n---\n  p=false  \n");
+        assertEquals("false", r.property);
+        // a missing third section, or one that is not "p=" with nothing, true or false, is no reading
+        assertNull(HostedPhantom.parseRead("null\n---\nnull\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\nnull\n---\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\nnull\n---\nfalse\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\nnull\n---\np=maybe\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\nnull\n---\np=1; rm -rf /data\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\nnull\n---\ngetprop: not found\n"));
+        // a fourth section is not what the command prints
+        assertNull(HostedPhantom.parseRead("null\n---\nnull\n---\np=\n---\np=\n"));
     }
 
     @Test
     public void anEmptySectionIsAReadThatFailedNotAValueThatIsNotSet() {
         // a settings get or device_config get that printed nothing (the shell failed, no permission): never "no switch, limit 32",
         // which would become the lift's "before" and have Undo delete both settings
-        assertNull(HostedPhantom.parseRead("\n---\n\n"));
-        assertNull(HostedPhantom.parseRead("---\n"));
-        assertNull(HostedPhantom.parseRead("null\n---\n"));
-        assertNull(HostedPhantom.parseRead("null\n---\n\n"));
-        assertNull(HostedPhantom.parseRead("\n---\nnull\n"));
-        assertNull(HostedPhantom.parseRead("   \n---\n   \n"));
+        assertNull(HostedPhantom.parseRead("\n---\n\n---\np=\n"));
+        assertNull(HostedPhantom.parseRead("---\n---\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\n\n---\np=\n"));
+        assertNull(HostedPhantom.parseRead("\n---\nnull\n---\np=\n"));
+        assertNull(HostedPhantom.parseRead("   \n---\n   \n---\np=\n"));
         // one empty section is enough to fail the read
-        assertNull(HostedPhantom.parseRead("true\n---\n"));
-        assertNull(HostedPhantom.parseRead("\n---\n2147483647\n"));
+        assertNull(HostedPhantom.parseRead("true\n---\n\n---\np=\n"));
+        assertNull(HostedPhantom.parseRead("\n---\n2147483647\n---\np=\n"));
     }
 
     @Test
@@ -169,11 +269,11 @@ public class HostedPhantomTest {
         assertNull(HostedPhantom.parseRead(null));
         assertNull(HostedPhantom.parseRead(""));
         assertNull(HostedPhantom.parseRead("null\nnull\n"));
-        assertNull(HostedPhantom.parseRead("Error: could not access the Content Provider\n---\nnull\n"));
-        assertNull(HostedPhantom.parseRead("null\n---\ncmd: Can't find service: device_config\n"));
-        assertNull(HostedPhantom.parseRead("null\n---\n-5\n"));
-        assertNull(HostedPhantom.parseRead("null\n---\n1234567890123\n"));
-        assertNull(HostedPhantom.parseRead("maybe\n---\nnull\n"));
+        assertNull(HostedPhantom.parseRead("Error: could not access the Content Provider\n---\nnull\n---\np=\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\ncmd: Can't find service: device_config\n---\np=\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\n-5\n---\np=\n"));
+        assertNull(HostedPhantom.parseRead("null\n---\n1234567890123\n---\np=\n"));
+        assertNull(HostedPhantom.parseRead("maybe\n---\nnull\n---\np=\n"));
     }
 
     @Test
@@ -206,7 +306,7 @@ public class HostedPhantomTest {
         assertFalse(cmd, cmd.contains("rm -rf"));
         assertTrue(cmd, cmd.startsWith("settings put global settings_enable_monitor_phantom_procs true;"));
         // and parseRead never lets such a string through in the first place
-        assertNull(HostedPhantom.parseRead("1; rm -rf /data\n---\n5\n"));
+        assertNull(HostedPhantom.parseRead("1; rm -rf /data\n---\n5\n---\np=\n"));
     }
 
     @Test
@@ -222,6 +322,21 @@ public class HostedPhantomTest {
         after.monitor = "false";
         assertTrue("the switch off is enough on Android 13 and later", HostedPhantom.liftedBy(after, 33));
         assertFalse("Android 12 ignores the switch", HostedPhantom.liftedBy(after, 31));
+        // the Developer switch's property counts the same on Android 12L and later
+        HostedPhantom.AdbRead viaProperty = new HostedPhantom.AdbRead();
+        viaProperty.property = "false";
+        assertTrue(HostedPhantom.liftedBy(viaProperty, 34));
+        assertFalse(HostedPhantom.liftedBy(viaProperty, 31));
+    }
+
+    @Test
+    public void theUndoAndTheComparisonLeaveTheSwitchsPropertyAlone() {
+        HostedPhantom.AdbRead a = read("true", 64), b = read("true", 64);
+        a.property = "false";
+        assertTrue(HostedPhantom.sameValues(a, b));
+        assertFalse(HostedPhantom.undoCommand(a).contains("getprop"));
+        assertFalse(HostedPhantom.undoCommand(a).contains("persist."));
+        assertFalse(HostedPhantom.applyCommand().contains("persist."));
     }
 
     // -- how a run ended
@@ -264,15 +379,21 @@ public class HostedPhantomTest {
     }
 
     @Test
-    public void aKillOnTheUsersWordIsTheChildLimitFirstWhenMemoryWasFine() {
-        String fine = HostedPhantom.killText(37, HostedPhantom.State.ACKNOWLEDGED, OK_KB);
+    public void aKillWhereTheCheckWasSkippedIsTheChildLimitFirstWhenMemoryWasFine() {
+        String fine = HostedPhantom.killText(37, HostedPhantom.State.SKIPPED, OK_KB);
         assertTrue(fine, fine.startsWith("; the phone did not look short of memory, so it may be Android's limit on an app's child processes"));
-        assertTrue(fine, fine.contains("taken as lifted but could not be read"));
+        assertTrue(fine, fine.contains("which a dev build was told not to check"));
+        assertFalse(fine, fine.contains("taken as lifted"));
         assertTrue(fine, fine.endsWith("Otherwise Android ends an app's processes this way when the phone is short of memory"));
-        String low = HostedPhantom.killText(37, HostedPhantom.State.ACKNOWLEDGED, LOW_KB);
+        String low = HostedPhantom.killText(37, HostedPhantom.State.SKIPPED, LOW_KB);
         assertTrue(low, low.startsWith("; Android ends an app's processes this way when the phone is short of memory. It may also be"));
-        // a dev file that skipped the check is the same kind of word: taken as lifted, not read
-        assertEquals(low, HostedPhantom.killText(37, HostedPhantom.State.SKIPPED, LOW_KB));
+    }
+
+    @Test
+    public void aKillWhereTheLimitCannotBeLiftedIsTheLimitsToo() {
+        String t = HostedPhantom.killText(37, HostedPhantom.State.CANNOT_LIFT, OK_KB);
+        assertTrue(t, t.startsWith("; Android cut the child processes: "));
+        assertTrue(t, t.contains("is on here"));
     }
 
     @Test
@@ -300,20 +421,22 @@ public class HostedPhantomTest {
         assertNull(HostedLimitText.panelWarning(HostedPhantom.State.LIFTED));
         assertNull(HostedLimitText.panelWarning(HostedPhantom.State.MONITOR_OFF));
         assertNull(HostedLimitText.panelWarning(HostedPhantom.State.NOT_APPLICABLE));
-        assertNull(HostedLimitText.panelWarning(HostedPhantom.State.ACKNOWLEDGED));
         assertNull(HostedLimitText.panelWarning(HostedPhantom.State.SKIPPED));
         assertEquals("Android's limit on child processes is on, which would cut iOS 27 off. Start shows how to lift it.",
                 HostedLimitText.panelWarning(HostedPhantom.State.IN_FORCE));
-        assertEquals("The app cannot tell whether Android's limit on child processes is lifted. Start shows how to check or lift it.",
+        assertEquals("Android's limit on child processes has to be lifted before iOS 27 starts, and the app does not see it lifted. Start shows how.",
                 HostedLimitText.panelWarning(HostedPhantom.State.ASSUMED_ON));
+        assertTrue(HostedLimitText.panelWarning(HostedPhantom.State.CANNOT_LIFT).contains("cannot be lifted on this phone"));
     }
 
     @Test
     public void aRefusedStartSaysWhatToDo() {
         assertNull(HostedLimitText.refusal(HostedPhantom.State.LIFTED));
-        assertNull(HostedLimitText.refusal(HostedPhantom.State.ACKNOWLEDGED));
+        assertNull(HostedLimitText.refusal(HostedPhantom.State.SKIPPED));
         assertTrue(HostedLimitText.refusal(HostedPhantom.State.IN_FORCE).contains("would be cut off"));
-        assertTrue(HostedLimitText.refusal(HostedPhantom.State.ASSUMED_ON).contains("cannot read it"));
+        assertEquals("Android's limit on child processes has to be lifted first, and the app does not see it lifted. Start on the home screen shows how.",
+                HostedLimitText.refusal(HostedPhantom.State.ASSUMED_ON));
+        assertTrue(HostedLimitText.refusal(HostedPhantom.State.CANNOT_LIFT).contains("cannot be lifted here"));
         for (HostedPhantom.State s : HostedPhantom.State.values()) {
             // exactly the states that block a start have a refusal text
             assertEquals(s.toString(), HostedPhantom.blocksStart(s), HostedLimitText.refusal(s) != null);
@@ -341,18 +464,99 @@ public class HostedPhantomTest {
     @Test
     public void theHeadlineAndTheFindingSayWhatWasRead() {
         assertEquals("Android's child process limit is on", HostedLimitText.headline(HostedPhantom.State.IN_FORCE));
-        assertEquals("Android's child process limit may be on", HostedLimitText.headline(HostedPhantom.State.ASSUMED_ON));
+        assertEquals("Android's child process limit has to be lifted", HostedLimitText.headline(HostedPhantom.State.ASSUMED_ON));
+        assertEquals("Android's child process limit cannot be lifted here", HostedLimitText.headline(HostedPhantom.State.CANNOT_LIFT));
         assertEquals("Android's child process limit is lifted", HostedLimitText.headline(HostedPhantom.State.LIFTED));
         HostedPhantom.Reading stock = withLimit(37, null, -1);
         assertEquals("Read through Wireless debugging: the limit is 32 child processes (Android's own, nothing sets another),"
-                + " and the switch in Developer options is not set.", HostedLimitText.finding(HostedPhantom.State.IN_FORCE, stock));
-        HostedPhantom.Reading unread = reading(37, "true");
+                + " and \"Disable child process restrictions\" in Developer options is not on, as far as the app can read.",
+                HostedLimitText.finding(HostedPhantom.State.IN_FORCE, stock));
+        HostedPhantom.Reading unread = reading(37, null);
+        unread.property = "true";
         String f = HostedLimitText.finding(HostedPhantom.State.ASSUMED_ON, unread);
-        assertTrue(f, f.contains("switch in Developer options is on"));
+        assertTrue(f, f.contains("\"Disable child process restrictions\" in Developer options is off"));
+        // a setting that is there decides before the switch: the words name it, not the switch
+        HostedPhantom.Reading bySetting = reading(37, "true");
+        bySetting.property = "false";
+        String s = HostedLimitText.finding(HostedPhantom.State.ASSUMED_ON, bySetting);
+        assertTrue(s, s.contains("the setting settings_enable_monitor_phantom_procs is true, which Android reads before the switch in Developer options"));
+        assertFalse(s, s.contains("restrictions\" in Developer options is on"));
+        assertTrue(HostedLimitText.SWITCH_RESET_NOTE, HostedLimitText.SWITCH_RESET_NOTE.contains("until Developer options themselves are switched off"));
         assertTrue(f, f.contains("can only be read through adb"));
-        assertTrue(f, f.contains("this app is not paired with Wireless debugging, so it counts as Android's own"));
+        assertTrue(f, f.endsWith("this app is not paired with Wireless debugging, so the limit does not count as lifted."));
+        // Android 12 to 13 have no switch: the words speak of the setting
+        String old = HostedLimitText.finding(HostedPhantom.State.ASSUMED_ON, reading(33, null));
+        assertTrue(old, old.contains("the setting settings_enable_monitor_phantom_procs is not set"));
+        assertFalse(old, old.contains("Developer options"));
+        assertTrue(HostedLimitText.finding(HostedPhantom.State.ASSUMED_ON, reading(31, "true")).contains("is true (Android 12 ignores it)"));
         assertTrue(HostedLimitText.finding(HostedPhantom.State.LIFTED, withLimit(37, null, 2147483647L)).contains("2147483647"));
-        assertTrue(HostedLimitText.finding(HostedPhantom.State.MONITOR_OFF, reading(37, "false")).contains("is off"));
+        // the switch ON is the flag false: never "the switch is off" for a lifted limit
+        HostedPhantom.Reading viaProperty = reading(37, null);
+        viaProperty.property = "false";
+        String off = HostedLimitText.finding(HostedPhantom.State.MONITOR_OFF, viaProperty);
+        assertTrue(off, off.contains("\"Disable child process restrictions\" in Developer options is on"));
+        assertFalse(off, off.contains("is off"));
+        assertTrue(HostedLimitText.finding(HostedPhantom.State.MONITOR_OFF, reading(33, "false")).contains("settings_enable_monitor_phantom_procs is false"));
+        String blocked = HostedLimitText.finding(HostedPhantom.State.CANNOT_LIFT, reading(37, null));
+        assertTrue(blocked, blocked.contains("blocked on this phone by its administrator"));
+        assertTrue(blocked, blocked.contains("iOS 27 does not start here"));
+    }
+
+    @Test
+    public void noWordLeavesTheStartToTheUsersWord() {
+        for (HostedPhantom.State s : HostedPhantom.State.values()) {
+            for (String t : new String[] {HostedLimitText.panelWarning(s), HostedLimitText.refusal(s), HostedLimitText.headline(s),
+                    HostedLimitText.finding(s, reading(37, null))}) {
+                assertTrue(s + ": " + t, t == null || !t.contains("another way"));
+            }
+        }
+        assertFalse(HostedLimitText.WHY.contains("another way"));
+        assertFalse(HostedLimitText.confirmBody(read(null, -1)).contains("another way"));
+    }
+
+    @Test
+    public void theWhySaysWhyTheStartWaitsForTheLimitToBeSeenLifted() {
+        assertTrue(HostedLimitText.WHY, HostedLimitText.WHY.contains("starts iOS 27 only once it sees the limit lifted"));
+        assertTrue(HostedLimitText.WHY, HostedLimitText.WHY.contains("108 of its 140 processes"));
+    }
+
+    @Test
+    public void theSwitchUnseenNoteTellsWhatToDo() {
+        String n = HostedLimitText.switchUnseenNote();
+        assertTrue(n, n.contains("does not let apps read that switch"));
+        assertTrue(n, n.contains("Pair Wireless debugging"));
+    }
+
+    @Test
+    public void theLogLineSaysWhatWasRead() {
+        HostedPhantom.Reading r = reading(37, null);
+        r.property = "false";
+        assertEquals("setting not set, switch property false, number not read", HostedLimitText.readSummary(r));
+        r = withLimit(34, "true", -1);
+        assertEquals("setting true, switch property not set, number not set", HostedLimitText.readSummary(r));
+        r.max = 2147483647L;
+        r.devBlocked = true;
+        assertEquals("setting true, switch property not set, number 2147483647, developer options blocked", HostedLimitText.readSummary(r));
+        // a value that only the read through adb gave: this phone does not let the app read it itself
+        r = withLimit(37, null, 2147483647L);
+        r.property = "false";
+        r.propertyViaAdb = true;
+        assertEquals("setting not set, switch property false (only through adb), number 2147483647", HostedLimitText.readSummary(r));
+        r.monitor = "false";
+        r.monitorViaAdb = true;
+        assertTrue(HostedLimitText.readSummary(r).startsWith("setting false (only through adb), switch property false (only through adb)"));
+    }
+
+    @Test
+    public void aRunNobodySawEndIsToldAfterTheLastRunTime() {
+        String t = HostedData.unseenEndText("LIFTED");
+        assertEquals("started then; the app was ended and started again during that run, so how it ended was not seen"
+                + " (Android ended the app with it, or the phone restarted)", t);
+        assertTrue(HostedData.unseenEndText("SKIPPED").endsWith("; the child process limit was not checked for that run"));
+        assertEquals(t, HostedData.unseenEndText(""));
+        java.time.ZoneId zone = java.time.ZoneId.of("UTC");
+        long at = java.time.ZonedDateTime.of(2026, 11, 23, 13, 16, 0, 0, zone).toInstant().toEpochMilli();
+        assertEquals("Last run, today 13:16: " + t, HostedData.lastRunLine(t, at, at + 3600_000L, zone));
     }
 
     @Test
@@ -365,7 +569,7 @@ public class HostedPhantomTest {
         // what it does, to whom, and the ways back
         assertTrue(body, body.contains("every app, not only this one's"));
         assertTrue(body, body.contains("tap Undo on this screen"));
-        assertTrue(body, body.contains("switch \"Disable child process restrictions\" off in Developer options"));
+        assertTrue(body, body.contains("same effect as Developer options > \"Disable child process restrictions\""));
         assertTrue(body, body.contains("reset the first one by itself"));
         // the values it replaces are shown as they are
         before.monitor = "true";
@@ -458,44 +662,10 @@ public class HostedPhantomTest {
     }
 
     @Test
-    public void aReadThatShowsTheLimitOnTakesTheUsersWordBack() {
-        HostedPhantom.Reading r = withLimit(37, null, 32);
-        r.acked = true;
-        assertTrue(HostedPhantom.ackContradicted(r));
-        // a read that shows it lifted does not contradict it; nor does a reading with no adb read at all
-        r.max = 2147483647L;
-        assertFalse(HostedPhantom.ackContradicted(r));
-        HostedPhantom.Reading unread = reading(37, null);
-        unread.acked = true;
-        assertFalse(HostedPhantom.ackContradicted(unread));
-        // the switch off beats a low number: not contradicted
-        HostedPhantom.Reading off = withLimit(37, "false", 32);
-        off.acked = true;
-        assertFalse(HostedPhantom.ackContradicted(off));
-        // no answer given: nothing to take back
-        assertFalse(HostedPhantom.ackContradicted(withLimit(37, null, 32)));
-    }
-
-    @Test
-    public void aKillTakesTheAnswerBackOnlyWithMemoryToSpare() {
-        long ok = 2L * 1024 * 1024, low = 600L * 1024;
-        assertTrue(HostedPhantom.revokesAck(HostedPhantom.State.ACKNOWLEDGED, ok));
-        assertTrue(HostedPhantom.revokesAck(HostedPhantom.State.ACKNOWLEDGED, CrashText.NOT_SHORT_KB));
-        assertFalse("memory was short: the kill says nothing against the answer", HostedPhantom.revokesAck(HostedPhantom.State.ACKNOWLEDGED, low));
-        assertFalse("no sample counts as possibly short", HostedPhantom.revokesAck(HostedPhantom.State.ACKNOWLEDGED, -1));
-        // only an answer that was relied on is revoked
-        for (HostedPhantom.State s : HostedPhantom.State.values()) {
-            if (s != HostedPhantom.State.ACKNOWLEDGED) {
-                assertFalse(s.toString(), HostedPhantom.revokesAck(s, ok));
-            }
-        }
-    }
-
-    @Test
     public void theLimitAtTheKillIsTheFreshReadWhenThereIsOne() {
         assertEquals(HostedPhantom.State.IN_FORCE, HostedPhantom.stateForKill(HostedPhantom.State.LIFTED, HostedPhantom.State.IN_FORCE));
-        assertEquals(HostedPhantom.State.LIFTED, HostedPhantom.stateForKill(HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.State.LIFTED));
-        assertEquals(HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.stateForKill(HostedPhantom.State.ACKNOWLEDGED, null));
+        assertEquals(HostedPhantom.State.LIFTED, HostedPhantom.stateForKill(HostedPhantom.State.SKIPPED, HostedPhantom.State.LIFTED));
+        assertEquals(HostedPhantom.State.SKIPPED, HostedPhantom.stateForKill(HostedPhantom.State.SKIPPED, null));
     }
 
     @Test
@@ -513,9 +683,9 @@ public class HostedPhantomTest {
         assertEquals(HostedPhantom.killText(37, HostedPhantom.State.IN_FORCE, ok),
                 HostedPhantom.killText(37, HostedPhantom.State.IN_FORCE, HostedPhantom.State.IN_FORCE, ok));
         // a limit still lifted at the kill is the memory cause
-        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.State.LIFTED, low).contains("lifted on this phone"));
-        // reset after the start where the start's state was an answer taken on the user's word
-        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.ACKNOWLEDGED, HostedPhantom.State.IN_FORCE, ok).contains("was lifted when iOS 27 started"));
+        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.SKIPPED, HostedPhantom.State.LIFTED, low).contains("lifted on this phone"));
+        // reset after the start where the check had been skipped
+        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.SKIPPED, HostedPhantom.State.IN_FORCE, ok).contains("was lifted when iOS 27 started"));
     }
 
     @Test
@@ -534,7 +704,7 @@ public class HostedPhantomTest {
     public void anUndoThatDidNotHoldSaysWhatItFound() {
         String t = HostedLimitText.undoMismatch(read("true", 64), read("false", 2147483647L));
         assertEquals("the settings did not go back: they read switch false, limit 2147483647 now, and should be switch true, limit 64."
-                + " The app keeps the values to go back to: tap Undo again, or put them back in Developer options", t);
+                + " The app keeps the values to go back to: tap Undo again, or put them back from a computer with adb", t);
         assertTrue(HostedLimitText.undoMismatch(read(null, -1), read("false", -1)).contains("should be switch not set, limit not set"));
         assertEquals("It did not work: " + t, HostedLimitText.undoResult(t));
     }

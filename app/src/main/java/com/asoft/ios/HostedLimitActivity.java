@@ -18,8 +18,8 @@ import java.util.List;
  * What the panel's Start shows when Android's limit on an app's child processes is, or may be, in force (HostedPhantom): why
  * iOS 27 meets it, the steps in Settings (Android 14 and later have a switch in Developer options), and the app's own way
  * through its Wireless debugging pairing (WirelessAdb), which asks first and says exactly which two settings it changes and how
- * to put them back. "Check again" reads the state again (with adb when the pairing is there); for a limit the app cannot read, the
- * user can say they lifted it another way. The words are HostedLimitText; the lift and its undo are HostedLift.
+ * to put them back. "Check again" reads the state again (with adb when the pairing is there). A start needs the limit seen lifted:
+ * the user's word is not taken, and where Developer options are blocked by an administrator the screen only says so. The words are HostedLimitText; the lift and its undo are HostedLift.
  * <p>
  * A configuration change recreates this activity while an adb call runs in its thread: what the call is doing (busy) and what it
  * said (message) live in statics, so the new instance neither starts a second call nor misses the result.
@@ -119,19 +119,13 @@ public class HostedLimitActivity extends Activity {
         TextView title = text(HostedLimitText.headline(state), 24, Ui.TEXT, 0);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         text(HostedLimitText.finding(state, reading), 14, Ui.DIM, 8);
-        if (blocks) {
+        if (state == HostedPhantom.State.CANNOT_LIFT) {
+            // Developer options and adb are blocked by the administrator: no steps, no lift button
+            text(HostedLimitText.WHY, 14.5f, Ui.TEXT, 16);
+        } else if (blocks) {
             text(HostedLimitText.WHY, 14.5f, Ui.TEXT, 16);
             drawSettingsWay();
             drawAppWay(paired);
-            if (state == HostedPhantom.State.ASSUMED_ON) {
-                Ui.line(this, box, 22, 0);
-                add(Ui.capsule(this, HostedLimitText.ACK_BUTTON, true, v -> {
-                    HostedPhantomAccess.setAck(this, true);
-                    Toast.makeText(this, "Noted. Start tries it.", Toast.LENGTH_SHORT).show();
-                    refresh(false, false);
-                }), 16);
-                text(HostedLimitText.ACK_NOTE, 12.5f, Ui.FAINT, 6);
-            }
         } else {
             text("iOS 27 can start now: go back and tap Start.", 14.5f, Ui.TEXT, 16);
         }
@@ -170,6 +164,10 @@ public class HostedLimitActivity extends Activity {
         }
         text(b.toString(), 14, Ui.DIM, 6);
         add(Ui.capsule(this, "Open Developer options", false, v -> openDeveloperOptions()), 12);
+        text(HostedLimitText.SWITCH_RESET_NOTE, 12.5f, Ui.FAINT, 8);
+        if (state == HostedPhantom.State.ASSUMED_ON) {
+            text(HostedLimitText.switchUnseenNote(), 12.5f, Ui.FAINT, 8);
+        }
     }
 
     /** The app's own way: through the Wireless debugging pairing. */
