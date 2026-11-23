@@ -69,8 +69,9 @@ busybox ash on the PC) and are new code as well.
 
 ### Java files
 
-No Kotlin file is in the repository, and since 2026-11-23 no Java file here is a rewrite of an upstream file. Written
-from a description, by authors who saw neither OneOS's Kotlin nor the earlier Java:
+No Kotlin file is in the repository. Since 2026-11-23 the seven Java classes that were rewrites of an upstream
+Kotlin file are written anew; `RootedBootScreen.java` is the one Java file still close to an upstream file (below).
+Written from a description, by authors who saw neither OneOS's Kotlin nor the earlier Java:
 
 | Here (`app/src/main/java/com/asoft/ios/`) | What it is | Written from |
 | --- | --- | --- |
@@ -126,9 +127,13 @@ the statement above can be judged:
 Not a rewrite of an upstream file, but not clean-room work either (their authors had read OneOS's app code):
 `RootedCheck.java`, `RootedJob.java`, `RootedRoot.java`, `RootedActivity.java`, `RootedDev.java`, `RootedAsk.java`,
 `RootedBusy.java`, `RootedPrefs.java`, `HomeLine.java`. The order of the root calls they make is the specification's
-(`setup`, `status`, `put`, `start`), not OneOS's.
+(`setup`, `status`, `put`, `start`), not OneOS's. Measured as in point 4 against all 239 Java and Kotlin files of
+OneOS's `app-android/` and `switcher/`: 2 of their 577 lines of 30 or more characters are in both (two import lines).
+Screen texts in them that are also in OneOS's tree: `The last session`, `No iOS session is open.`,
+`root did not answer in time`, `no answer from root`, ` needs its data`, and the beginning of the sentences about
+holding Volume Up and Volume Down for 3 seconds (`HomeLine`, `RootedActivity`, `RootedBootScreen`).
 
-Read for the technique only:
+Still close to an upstream file, the last one on the Java side (measured 2026-11-23):
 
 | Here (`app/src/main/java/com/asoft/ios/`) | Upstream path | Blob |
 | --- | --- | --- |
@@ -136,16 +141,23 @@ Read for the technique only:
 
 `RootedBootScreen` is this app's own boot screen (the ASoftware logo on black, how far iOS's boot has got, the way back), run as
 root by the session script with `app_process` and the app's APK as its class path. Its technique is the one both references
-use and nothing else was copied: a `SurfaceControl` layer made by reflection (`Builder.setBLASTLayer`), buffers from a
+use: a `SurfaceControl` layer made by reflection (`Builder.setBLASTLayer`), buffers from a
 `BLASTBufferQueue`, drawn with `lockCanvas`, placed under the display helper's layer (`z` 2,000,000,000 against
 `Integer.MAX_VALUE - 1`) and the display's size read from `DisplayManagerGlobal` or, once the helper has set the
 projection, from the active physical mode. The two references were written for the same phone and their techniques were
 run there; this class was not.
 
+Earlier versions of this file said that only the technique was taken and nothing else was copied. The measure of point 4
+says more is shared: against `switcher/patches/OneOSBootStatus.java` (194 lines) 29 of this class's 143 lines of 30 or
+more characters are in both (the reflection calls that make the layer and the buffer queue, the two readers of the
+display's size, the font loading, the word wrap, the `call` helper), and 23 of its 51 string literals. Treat
+`RootedBootScreen.java` as a derivative work of that file (Apache-2.0) until it is written anew from a description, as
+the seven classes above were.
+
 `app/src/main/assets/rooted/bootlogo.webp` is the ASoftware logo (600x600, 39,420 bytes, white writing with alpha), fetched
 on 2026-11-16 from https://asoftware.com.tr/assets/v3/img/logo.webp at the owner's request. It is the owner's own.
 
-Not taken from OneOS: its UI (screens, layouts, strings, colours, icons), its onboarding, its boot screen files and icon, the Android
+Not taken from OneOS: its UI (screens, layouts, strings, colours, icons), its onboarding, its boot screen's script and icon (its Java renderer is what `RootedBootScreen` is close to, above), the Android
 guest systems and everything that stages or switches them, the hardware checks screen, the logs screen's code, the
 download of the runtime from GitHub releases, the image import (`.tar.zst` reading), its tests, and since 2026-11-23 its
 session scripts and the Kotlin classes of its root layer (which seven Java classes here used to be rewrites of).
@@ -179,10 +191,11 @@ Google LLC; ColorOS of OPPO. OneOS is not affiliated with any of them.
 ```
 
 Apache-2.0 section 4: until 2026-11-23 seven Java classes here were derivative works of OneOS's Kotlin and needed
-this notice. They are written anew (above), and no file here is OneOS's text or a rewrite of one. What is left of
-OneOS on the Java side is what point 3 lists and what its readers' knowledge left in the callers. Whether that still
-asks for the notice is the project owner's judgement; the licence text stays in `licenses/` and the notice above
-stays in this file either way. No class comment says "adapted from OneOS" any more, because none is.
+this notice. They are written anew (above). One Java file is still close to a file of OneOS's:
+`RootedBootScreen.java` (measured above); while it is, the notice is needed for it. What else is left of OneOS on
+the Java side is what point 3 lists, and the few screen texts named above in the callers. The licence text stays in
+`licenses/` and the notice above stays in this file. For the APK (binary form) the notice has to be shipped with it
+or shown by the app (4(d)); neither is done yet.
 
 ## 2. OneLineage: closed by the rewrite (2026-11-23)
 

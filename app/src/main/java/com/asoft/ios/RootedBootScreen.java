@@ -32,8 +32,8 @@ import java.util.zip.ZipFile;
  * control/state, control/display.log); writes nothing but its own log lines and, in control/, its pid (the script).
  * Every android.* class that is not public API is reached by reflection, so a renamed method is a log line, not a
  * crash of anything else. The technique (a BLAST layer built by reflection, drawn with lockCanvas, z-order under the
- * display helper's) is that of OneOS's boot status renderer and OneiOS's display helper, both read, none copied
- * (ROOTED-MODE-CREDITS.md). Not run on a phone yet when this was written.
+ * display helper's) is that of OneOS's boot status renderer and OneiOS's display helper; how close this file is to
+ * the first is measured in ROOTED-MODE-CREDITS.md. Not run on a phone yet when this was written.
  *
  * With a fourth argument, `alone`, it is the development helper's boot screen by itself (RootedDev): it reads nothing of a
  * session, walks through the stages by the clock (RootedBootStage.sample) and ends at the bound.
