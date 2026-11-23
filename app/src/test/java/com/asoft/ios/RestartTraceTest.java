@@ -161,13 +161,35 @@ public class RestartTraceTest {
     }
 
     @Test
-    public void armedAddsTheThreeVariables() {
+    public void armedAddsTheThreeVariablesAndTheTwoBudgets() {
         Map<String, String> add = RestartTrace.envAdditions(true, Collections.<String, String>emptyMap());
-        assertEquals(3, add.size());
+        assertEquals(5, add.size());
         assertEquals("info,reims_vgpu_core::iosurface::table=debug,reims_vgpu_vulkan::os=debug,reims_vgpu_vulkan::gpu::device=debug",
                 add.get("REIMS_VGPU_LOG"));
         assertEquals("1", add.get("METAL2VULKAN_LOG_MEMORY"));
         assertEquals("1", add.get("REIMS_VGPU_STATS"));
+        assertEquals("50000", add.get("REIMS_VGPU_LOG_LINES"));
+        assertEquals("50000", add.get("METAL2VULKAN_LOG_MEMORY_LINES"));
+    }
+
+    /** A budget is a positive whole number: the engine takes anything else as "no limit". */
+    @Test
+    public void theBudgetIsAPositiveNumberAboveTheS25BootsLines() {
+        assertTrue(RestartTrace.LINES > 3321 * 5);
+        Map<String, String> add = RestartTrace.envAdditions(true, Collections.<String, String>emptyMap());
+        for (String name : new String[] {RestartTrace.LOG_LINES, RestartTrace.MEMORY_LINES}) {
+            assertTrue(add.get(name), add.get(name).matches("[1-9][0-9]*"));
+        }
+    }
+
+    @Test
+    public void aBudgetTheTestFileSetsIsNotAdded() {
+        Map<String, String> ov = new LinkedHashMap<>();
+        ov.put("env.METAL2VULKAN_LOG_MEMORY_LINES", "0");
+        Map<String, String> add = RestartTrace.envAdditions(true, ov);
+        assertEquals(4, add.size());
+        assertFalse(add.containsKey("METAL2VULKAN_LOG_MEMORY_LINES"));
+        assertEquals("50000", add.get("REIMS_VGPU_LOG_LINES"));
     }
 
     @Test
@@ -175,7 +197,7 @@ public class RestartTraceTest {
         Map<String, String> ov = new LinkedHashMap<>();
         ov.put("env.REIMS_VGPU_LOG", "trace");
         Map<String, String> add = RestartTrace.envAdditions(true, ov);
-        assertEquals(2, add.size());
+        assertEquals(4, add.size());
         assertFalse(add.containsKey("REIMS_VGPU_LOG"));
         assertEquals("1", add.get("METAL2VULKAN_LOG_MEMORY"));
         assertEquals("1", add.get("REIMS_VGPU_STATS"));
