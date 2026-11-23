@@ -62,7 +62,27 @@ public class HostedRunTest {
         assertEquals(Arrays.asList("/lib/libxnuhost.so", "--session-abi", "1", "--mode", "overlay", "--image",
                 new File("/f/image").getPath(), "--data", new File("/f/run/data").getPath(), "--session",
                 new File("/f/run/session").getPath(), "--ram", "4096M", "--display", "shm", "--no-input",
-                "--set", "input-socket=1", "--set", "wifi=user"), c);
+                "--set", "input-socket=1", "--set", "wifi=user", "--set", "boot-args-add=oneios-actuator=0"), c);
+    }
+
+    @Test
+    public void theGuestGetsNoActuatorDeviceAndADevBuildCanTurnItBackOn() throws Exception {
+        List<String> c = HostedRun.command("/lib/libxnuhost.so", new File("i"), new File("d"), new File("s"), 4096,
+                Arrays.asList("render=fast", "wifi-dns=1.1.1.1"));
+        int at = c.indexOf(HostedRun.ACTUATOR_OFF);
+        assertTrue(c.toString(), at > 0 && "--set".equals(c.get(at - 1)));
+        assertEquals(1, Collections.frequency(c, HostedRun.ACTUATOR_OFF));
+        // the extra settings come after it, and the dev-args file after those: a later --set of boot-args-add replaces it
+        assertTrue(c.indexOf("render=fast") > at && c.indexOf("wifi-dns=1.1.1.1") > at);
+        File dir = Files.createTempDirectory("devargs").toFile();
+        File dev = new File(dir, HostedPrefs.DEV_ARGS);
+        Files.write(dev.toPath(), "# the Actuator back on\n--set\nboot-args-add=\n".getBytes(StandardCharsets.UTF_8));
+        List<String> all = new java.util.ArrayList<>(c);
+        all.addAll(HostedPrefs.devArgs(dev));
+        assertEquals(Arrays.asList("--set", "boot-args-add="), all.subList(all.size() - 2, all.size()));
+        assertTrue(all.lastIndexOf("boot-args-add=") > all.indexOf(HostedRun.ACTUATOR_OFF));
+        dev.delete();
+        dir.delete();
     }
 
     @Test

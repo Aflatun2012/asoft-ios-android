@@ -68,6 +68,18 @@ final class HostedRun {
 
     // -- the command line
 
+    /**
+     * A guest boot argument, added with xnuhost's boot-args-add: the kernel then publishes no Actuator audio device and no
+     * `/product/haptics closed-loop` node, and iOS vibrates through its old "vibrator" service (the host's haptic file
+     * gets those requests). Without it a ringtone preview in Settings never starts the speaker on the S25 (2026-11-23: the
+     * Actuator's IO is never started, nor the Speaker's after it; with this argument the same previews play), so the sound
+     * is worth more than what this costs: no Core Haptics and no UI or keyboard taps (iOS says its haptics are not
+     * supported; Settings shows "Sounds", not "Sounds & Haptics"). A dev build turns the device back on with two lines
+     * of dev-args.txt, `--set` and `boot-args-add=` (a later --set of the same key replaces this one; to keep other
+     * boot arguments write them all after the `=` and leave this one out).
+     */
+    static final String ACTUATOR_OFF = "boot-args-add=oneios-actuator=0";
+
     /** A --set key: lower case, digits, dashes; its value has no space and no NUL. */
     private static final Pattern SET = Pattern.compile("[a-z][a-z0-9-]*=[^\\s\\u0000]+");
 
@@ -77,9 +89,9 @@ final class HostedRun {
      * brightness and vibration iOS asks for as files in the session folder), the image set, the Data store, the
      * session folder, the guest's RAM, the display in a shared memfd, no evdev reader (the touches come through
      * input.sock), and Wi-Fi as a made-up access point with user-mode NAT behind it (wifi=user: no root, no tap; the
-     * host's nameservers come in @extraSets as wifi-dns=, HostedNet). Never --runtime: that names a folder whose
-     * xnuhost.conf may carry the identity of the phone the PC staged; this mode makes none. @extraSets: more
-     * "key=value" settings.
+     * host's nameservers come in @extraSets as wifi-dns=, HostedNet), and the guest without its Actuator audio device
+     * (ACTUATOR_OFF). Never --runtime: that names a folder whose xnuhost.conf may carry the identity of the phone the
+     * PC staged; this mode makes none. @extraSets: more "key=value" settings.
      */
     static List<String> command(String engine, File image, File data, File session, int ramMiB, List<String> extraSets) {
         if (engine == null || engine.isEmpty()) {
@@ -106,6 +118,8 @@ final class HostedRun {
         a.add("input-socket=1");
         a.add("--set");
         a.add("wifi=user");
+        a.add("--set");
+        a.add(ACTUATOR_OFF);
         if (extraSets != null) {
             for (String s : extraSets) {
                 if (!SET.matcher(s).matches() || s.startsWith("runtime=")) {
