@@ -453,6 +453,20 @@ final class IpswFetch {
                 : new File(item.out.getPath() + "." + item.member.replaceAll("[^A-Za-z0-9._-]", "_") + ".ok");
     }
 
+    /**
+     * The chunk marks in .done are synced every this many chunks, not after each one: the 8 workers wrote their mark
+     * and waited for the flash under one lock, chunk after chunk (the idea came from a fork, Cod3Uchiha 3c630bc). A
+     * chunk's bytes are forced to the file before its mark is written (fetchChunk), and a mark the app wrote survives
+     * an app kill without a sync; only a phone restart or power loss can lose the marks of up to DONE_SYNC_EVERY - 1
+     * chunks, which are then fetched again.
+     */
+    static final int DONE_SYNC_EVERY = 4;
+
+    /** True when .done is to be synced now, with @unsynced marks written since its last sync. */
+    static boolean syncDoneNow(int unsynced) {
+        return unsynced >= DONE_SYNC_EVERY;
+    }
+
     private static Set<Integer> readDone(File f) {
         Set<Integer> s = new HashSet<>();
         if (f.isFile()) {
@@ -644,6 +658,7 @@ final class IpswFetch {
         try (FileChannel ch = FileChannel.open(target.toPath(), StandardOpenOption.WRITE);
              FileOutputStream doneOut = new FileOutputStream(donePath, true)) {
             List<Thread> workers = new ArrayList<>();
+            int[] unsynced = {0};       // marks written since the last sync of .done (guarded by doneOut)
             for (int w = 0; w < Math.min(connections, Math.max(1, todo.size())); w++) {
                 Thread t = new Thread(() -> {
                     Integer idx;
@@ -652,7 +667,10 @@ final class IpswFetch {
                             fetchChunk(it, ch, base, idx);
                             synchronized (doneOut) {
                                 doneOut.write((idx + "\n").getBytes(StandardCharsets.US_ASCII));
-                                doneOut.getFD().sync();
+                                if (syncDoneNow(++unsynced[0])) {
+                                    doneOut.getFD().sync();
+                                    unsynced[0] = 0;
+                                }
                             }
                             listener.progress(it);
                         } catch (IOException ex) {
@@ -674,6 +692,11 @@ final class IpswFetch {
                 } catch (InterruptedException ex) {
                     stop = true;
                     Thread.currentThread().interrupt();
+                }
+            }
+            synchronized (doneOut) {
+                if (unsynced[0] > 0) {
+                    doneOut.getFD().sync();     // the last marks, also after a stop or a failed chunk
                 }
             }
         }
