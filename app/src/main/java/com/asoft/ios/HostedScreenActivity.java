@@ -56,6 +56,7 @@ public class HostedScreenActivity extends Activity {
                 return;
             }
             pollCover();
+            pollBrightness();
             pollGuest();
             ui.postDelayed(this, POLL_MS);
         }
@@ -142,6 +143,24 @@ public class HostedScreenActivity extends Activity {
         cover.setText(want == COVER_OFF ? COVER_OFF_TEXT : COVER_STARTING_TEXT);
         cover.setVisibility(want == COVER_NONE ? View.GONE : View.VISIBLE);
         Log.i(TAG, "screen: cover " + (want == COVER_NONE ? "hidden" : want == COVER_OFF ? "shown: iOS's display is off" : "shown: starting"));
+    }
+
+    /**
+     * iOS's brightness slider on this window (xnuhost's overlay mode publishes it as session/brightness, HostedOverlay): the
+     * phone's own while iOS's display is off or at its lowest level.
+     */
+    private float brightness = -2f;
+
+    private void pollBrightness() {
+        float want = HostedOverlay.windowBrightness(readSmall(new File(session, HostedOverlay.BRIGHTNESS)), coverState == COVER_OFF);
+        if (want == brightness) {
+            return;
+        }
+        brightness = want;
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = want < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : want;
+        getWindow().setAttributes(lp);
+        Log.i(TAG, "screen: window brightness " + (want < 0 ? "the phone's own" : String.format(java.util.Locale.ROOT, "%.3f", want)));
     }
 
     /** The guest ended (the stop from the notification, a crash): this screen has nothing left to show. */

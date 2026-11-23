@@ -85,4 +85,27 @@ final class HostedSetupText {
 
     /** What HostedImage.check says when the image folder is not there (the start of its text). */
     static final String NOTHING = "No image set";
+
+    /**
+     * Whether @error is the setup stopping for want of a kernel: no kernel was brought and none could be made yet, or the kernel kit is
+     * not published. The screens show those words as information (they say what to do), not as a red error.
+     */
+    static boolean kernelAsk(String error) {
+        return error != null && (error.contains(HostedKernelImport.NEEDED) || error.contains(HostedKit.KERNEL_NOT_PUBLISHED));
+    }
+
+    /**
+     * The Set up line while the kernel step is next and nothing has been chosen: with a kernel kit in the plan, that the phone makes the
+     * kernel itself (what from, how big, where to put the file instead of the download) and that a PC-built one can be chosen instead;
+     * without one, what HostedKernelImport.neededText says. @plan may be null (a build that cannot read its plan).
+     */
+    static String kernelNext(java.io.File importDir, HostedSetupPlan plan) {
+        if (plan == null || plan.kernelKit == null) {
+            return HostedKernelImport.neededText(importDir);
+        }
+        String url = plan.kernelKit.kit.url;
+        return "Next the setup makes iOS 27's kernel on this phone, from Apple's kernelcache and a helper file (" + url.substring(url.lastIndexOf('/') + 1)
+                + ", about " + Math.round(plan.kernelKit.kit.size / 1e6) + " MB: downloaded, or taken from " + importDir.getPath()
+                + " when it is there). Tap Resume. To use a kernel.kc built on a PC instead, choose it below.";
+    }
 }

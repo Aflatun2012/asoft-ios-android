@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Free memory while iOS runs (MemoryCleaner): other apps' background processes, Android 13 and older -->
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <!-- iOS 27's haptics on the phone's vibrator (HostedOverlay: xnuhost's overlay mode writes session/haptic) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <queries>
         <!-- the root managers' apps (RootDetect): whether root is on the phone, found without asking for it -->
@@ -91,6 +93,13 @@
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- what Start shows when Android's child process limit is in the way (HostedPhantom): steps, and the app's own way
+             through its Wireless debugging pairing. In the dev build's panel flow only; exported in the debug build only. -->
+        <activity
+            android:name=".HostedLimitActivity"
+            android:exported="${testExported}"
+            android:screenOrientation="portrait" />
 
         <service
             android:name=".HostedService"
