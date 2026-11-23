@@ -15,8 +15,9 @@ import java.util.Locale;
  * So what an app can know alone is the monitor flag (the setting, or the switch's property) and, with its own Wireless debugging
  * pairing (WirelessAdb), the number as well. A start needs the limit SEEN lifted: the app's own read of the setting or of the
  * switch's property, or the number read through its pairing. The user's word is not taken: a phone where nothing shows it lifted
- * ({@link State#ASSUMED_ON}, {@link State#IN_FORCE}) or where it cannot be lifted at all ({@link State#CANNOT_LIFT}) gets no
- * start. The Android side (reading, the adb calls) is HostedPhantomAccess; the words are HostedLimitText. No Android in here:
+ * ({@link State#ASSUMED_ON}, {@link State#IN_FORCE}) gets no start. Where it cannot be lifted at all ({@link State#CANNOT_LIFT})
+ * a start happens only from the warning on the limit's screen, each time ({@link #mayStart}; the owner's decision of 2026-11-23).
+ * The Android side (reading, the adb calls) is HostedPhantomAccess; the words are HostedLimitText. No Android in here:
  * HostedPhantomTest.
  */
 final class HostedPhantom {
@@ -84,7 +85,7 @@ final class HostedPhantom {
         ASSUMED_ON,
         /**
          * The limit is on or may be, and Developer options and adb are blocked by the phone's administrator: it cannot be lifted
-         * here. Whether such a phone may start after a warning is the owner's decision, still open; until then it gets no start.
+         * here. Such a phone starts iOS 27 only from the warning on the limit's screen ({@link #startsAfterWarning}).
          */
         CANNOT_LIFT
     }
@@ -159,14 +160,35 @@ final class HostedPhantom {
         return r.devBlocked ? State.CANNOT_LIFT : State.ASSUMED_ON;
     }
 
-    /** A start must not happen: the limit is on, or may be, and the app does not see it lifted. */
+    /** A start must not happen: the limit is on, or may be, it can be lifted on this phone, and the app does not see it lifted. */
     static boolean blocksStart(State s) {
-        return s == State.IN_FORCE || s == State.ASSUMED_ON || s == State.CANNOT_LIFT;
+        return s == State.IN_FORCE || s == State.ASSUMED_ON;
+    }
+
+    /**
+     * The limit is on, or may be, and cannot be lifted on this phone: a start happens only from the warning on the limit's screen,
+     * and that is asked again at every start (nothing is kept of the answer).
+     */
+    static boolean startsAfterWarning(State s) {
+        return s == State.CANNOT_LIFT;
+    }
+
+    /** The panel's Start opens the limit's screen instead of starting: the steps to lift it, or the warning. */
+    static boolean opensLimitScreen(State s) {
+        return blocksStart(s) || startsAfterWarning(s);
+    }
+
+    /**
+     * A start may go ahead. @warned: it was asked for from the warning on the limit's screen, which opens a phone where the limit
+     * cannot be lifted and nothing else: where it can be lifted the start waits for that, warning or not.
+     */
+    static boolean mayStart(State s, boolean warned) {
+        return !blocksStart(s) && (!startsAfterWarning(s) || warned);
     }
 
     /** The limit is, or may be, in force: a SIGKILL of xnuhost is blamed on it first. */
     static boolean limitOn(State s) {
-        return blocksStart(s);
+        return blocksStart(s) || s == State.CANNOT_LIFT;
     }
 
     // -- through adb's shell
@@ -317,7 +339,9 @@ final class HostedPhantom {
                     : state == State.IN_FORCE || state == State.CANNOT_LIFT
                     ? "its limit on an app's child processes (Android 12 and later) is on here and iOS 27 needs about 250"
                     : "its limit on an app's child processes (Android 12 and later) is on unless it was lifted, and the app could not tell";
-            return "; Android cut the child processes: " + on + ". " + HostedLimitText.HOW_TO_LIFT_SHORT
+            // where it cannot be lifted there is no way out to name: what the warning before the start said, in short
+            String next = state == State.CANNOT_LIFT ? HostedLimitText.CANNOT_LIFT_SHORT : HostedLimitText.HOW_TO_LIFT_SHORT;
+            return "; Android cut the child processes: " + on + ". " + next
                     + (memoryShort ? " The phone was also short of memory, which ends processes the same way." : "");
         }
         if (state == State.SKIPPED) {

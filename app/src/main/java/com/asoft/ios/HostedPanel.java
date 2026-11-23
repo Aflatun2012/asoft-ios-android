@@ -21,7 +21,8 @@ import java.util.Locale;
 /**
  * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): in the dev build, where the phone gate
  * (HostedDevice) says whether this phone can run it, and why not when it cannot. Start first asks about Android's child
- * process limit (HostedPhantom) and opens its screen with the steps (HostedLimitActivity) when that is in the way. It starts
+ * process limit (HostedPhantom) and opens its screen (HostedLimitActivity) when that is in the way: the steps to lift it, or the
+ * warning with its own start on a phone where it cannot be lifted. It starts
  * the mode when the image set is there (HostedImage) and otherwise says what is missing and
  * opens Set up (SetupHostedScreen), which makes the set from Apple's servers; while that setup runs it shows how far it
  * is; while the mode runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files
@@ -378,7 +379,8 @@ final class HostedPanel extends LinearLayout {
                 if (activity.isFinishing()) {
                     return;
                 }
-                if (HostedPhantom.blocksStart(ls)) {
+                if (HostedPhantom.opensLimitScreen(ls)) {
+                    // the steps to lift it, or (where it cannot be lifted) the warning, which has the start of its own
                     activity.startActivity(new Intent(activity, HostedLimitActivity.class));
                     check();
                     return;

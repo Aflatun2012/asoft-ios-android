@@ -38,6 +38,8 @@ public class HostedService extends Service {
     private static final String CHANNEL = "hosted";
     private static final int NOTIFICATION = 3, NOTIFICATION_END = 4;
     static final String ACTION_STOP = "stop";
+    /** A start asked for from the warning on the limit's screen (a phone where the child process limit cannot be lifted). */
+    static final String EXTRA_WARNED = "warned";
 
     /** idle: nothing; starting: asked for or spawned, no first frame yet; running; stopping: the stop was asked for. */
     static final String IDLE = "idle", STARTING = "starting", RUNNING = "running", STOPPING = "stopping";
@@ -55,6 +57,8 @@ public class HostedService extends Service {
     private static volatile int childPid;
     /** What the start found out about Android's child process limit (HostedPhantom), for how a SIGKILL of this run is told. */
     private static volatile HostedPhantom.State limitState = HostedPhantom.State.ASSUMED_ON;
+    /** The start on its way came from the warning on the limit's screen ({@link #EXTRA_WARNED}); set with runThread, under LOCK. */
+    private static volatile boolean warned;
     /** MemAvailable is sampled this often while xnuhost runs, in ms: the lowest sample tells a kill for memory from one for the limit. */
     private static final long SAMPLE_MS = 10_000;
 
@@ -137,6 +141,14 @@ public class HostedService extends Service {
 
     /** Asks for a start. The state is set here, before the service runs, so a screen opened at once finds a guest on its way. */
     static void start(Context c) {
+        start(c, false);
+    }
+
+    /**
+     * As above; @afterWarning: the user asked for it from the warning on the limit's screen, which is what lets a phone start
+     * where Android's child process limit cannot be lifted (HostedPhantom.mayStart). It opens nothing else.
+     */
+    static void start(Context c, boolean afterWarning) {
         boolean fresh = false;
         synchronized (LOCK) {
             if (IDLE.equals(state)) {
@@ -146,7 +158,7 @@ public class HostedService extends Service {
             }
         }
         try {
-            c.startForegroundService(new Intent(c, HostedService.class));
+            c.startForegroundService(new Intent(c, HostedService.class).putExtra(EXTRA_WARNED, afterWarning));
         } catch (RuntimeException e) {
             // the system refused the service (the app is not in the foreground, say): nothing is on its way
             if (fresh) {
@@ -226,6 +238,7 @@ public class HostedService extends Service {
             }
             runThread = true;
             state = STARTING;
+            warned = intent != null && intent.getBooleanExtra(EXTRA_WARNED, false);
         }
         foreground("Starting iOS 27");
         // a new run: what the last one's end left in the shade is old news
@@ -263,11 +276,13 @@ public class HostedService extends Service {
                     free / 1e9, MIN_FREE_BYTES / 1e9);
         }
         // last, because it may ask adb (a Wireless debugging pairing, when there is one); the panel's Start asks the same before
-        // it gets here and opens the screen with the steps, so this is what an adb-driven start and a stale panel meet
+        // it gets here and opens the screen with the steps or the warning, so this is what an adb-driven start and a stale panel meet
         HostedPhantom.Reading reading = HostedPhantomAccess.read(this, true);
         limitState = HostedPhantom.decide(reading);
-        note("child process limit: " + limitState + " (" + HostedLimitText.readSummary(reading) + ")");
-        return HostedLimitText.refusal(limitState);
+        boolean afterWarning = warned && HostedPhantom.startsAfterWarning(limitState);
+        note("child process limit: " + limitState + " (" + HostedLimitText.readSummary(reading) + ")"
+                + (afterWarning ? ", started from the warning" : ""));
+        return HostedLimitText.refusal(limitState, warned);
     }
 
     private String runtimeJson() {
@@ -406,7 +421,8 @@ public class HostedService extends Service {
         boolean killed = HostedRun.signalOf(status) == 9 && !asked;
         HostedPhantom.State atStart = limitState;
         // the limit as it is now: a read through adb at the kill (the number can have been reset since the start; the start's
-        // state is only SKIPPED, LIFTED, MONITOR_OFF or NOT_APPLICABLE here, because a limit not seen lifted refuses the start)
+        // state is only SKIPPED, LIFTED, MONITOR_OFF or NOT_APPLICABLE here, because a limit not seen lifted refuses the start,
+        // or CANNOT_LIFT for a start from the warning)
         HostedPhantom.State atKill = killed ? HostedPhantom.stateForKill(atStart, HostedPhantomAccess.stateAtKill(this)) : atStart;
         String exit = HostedRun.exitText(status, killed ? HostedPhantom.killText(Build.VERSION.SDK_INT, atStart, atKill, lowestAvailKb) : null);
         // the watch's own stop is told as that, whatever the exit status says (the TERM ends it cleanly or the KILL does not)

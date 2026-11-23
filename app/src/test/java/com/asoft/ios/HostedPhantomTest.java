@@ -144,7 +144,11 @@ public class HostedPhantomTest {
         HostedPhantom.Reading r = reading(34, null);
         r.devBlocked = true;
         assertEquals(HostedPhantom.State.CANNOT_LIFT, HostedPhantom.decide(r));
-        assertTrue(HostedPhantom.blocksStart(HostedPhantom.State.CANNOT_LIFT));
+        // no outright refusal: such a phone starts from the warning, and only from it
+        assertFalse(HostedPhantom.blocksStart(HostedPhantom.State.CANNOT_LIFT));
+        assertTrue(HostedPhantom.startsAfterWarning(HostedPhantom.State.CANNOT_LIFT));
+        assertFalse(HostedPhantom.mayStart(HostedPhantom.State.CANNOT_LIFT, false));
+        assertTrue(HostedPhantom.mayStart(HostedPhantom.State.CANNOT_LIFT, true));
         assertTrue(HostedPhantom.limitOn(HostedPhantom.State.CANNOT_LIFT));
         // a number read as too low on such a phone is the same
         r.maxRead = true;
@@ -188,9 +192,20 @@ public class HostedPhantomTest {
     @Test
     public void onlyALimitNotSeenLiftedBlocksAStart() {
         for (HostedPhantom.State s : HostedPhantom.State.values()) {
-            boolean on = s == HostedPhantom.State.IN_FORCE || s == HostedPhantom.State.ASSUMED_ON || s == HostedPhantom.State.CANNOT_LIFT;
-            assertEquals(s.toString(), on, HostedPhantom.blocksStart(s));
-            assertEquals(s.toString(), on, HostedPhantom.limitOn(s));
+            boolean liftable = s == HostedPhantom.State.IN_FORCE || s == HostedPhantom.State.ASSUMED_ON;
+            boolean cannot = s == HostedPhantom.State.CANNOT_LIFT;
+            assertEquals(s.toString(), liftable, HostedPhantom.blocksStart(s));
+            assertEquals(s.toString(), cannot, HostedPhantom.startsAfterWarning(s));
+            assertEquals(s.toString(), liftable || cannot, HostedPhantom.limitOn(s));
+            assertEquals(s.toString(), liftable || cannot, HostedPhantom.opensLimitScreen(s));
+            // a plain start goes ahead only where the limit is out of the way
+            assertEquals(s.toString(), !liftable && !cannot, HostedPhantom.mayStart(s, false));
+            // the warning opens the phone where the limit cannot be lifted, and nothing else: where it can be lifted the start
+            // waits for that, whatever the start says of itself
+            assertEquals(s.toString(), !liftable, HostedPhantom.mayStart(s, true));
+            // the words follow the decision: a refusal exactly where a start may not go ahead
+            assertEquals(s.toString(), HostedPhantom.mayStart(s, false), HostedLimitText.refusal(s, false) == null);
+            assertEquals(s.toString(), HostedPhantom.mayStart(s, true), HostedLimitText.refusal(s, true) == null);
         }
     }
 
@@ -394,6 +409,35 @@ public class HostedPhantomTest {
         String t = HostedPhantom.killText(37, HostedPhantom.State.CANNOT_LIFT, OK_KB);
         assertTrue(t, t.startsWith("; Android cut the child processes: "));
         assertTrue(t, t.contains("is on here"));
+        // no way out is named where there is none: what the warning said, in short
+        assertTrue(t, t.endsWith(HostedLimitText.CANNOT_LIFT_SHORT));
+        assertFalse(t, t.contains("lifts it"));
+        assertFalse(t, t.contains("shows the other ways"));
+        // the liftable states still name the way out
+        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.IN_FORCE, OK_KB).endsWith(HostedLimitText.HOW_TO_LIFT_SHORT));
+        // and a phone short of memory says that as well
+        assertTrue(HostedPhantom.killText(37, HostedPhantom.State.CANNOT_LIFT, LOW_KB)
+                .endsWith(HostedLimitText.CANNOT_LIFT_SHORT + " The phone was also short of memory, which ends processes the same way."));
+    }
+
+    @Test
+    public void theWarningSaysWhatAndroidDoesAndWhatToDo() {
+        String w = HostedLimitText.WARNING;
+        assertTrue(w, w.startsWith("iOS 27 runs as about 250 small processes of this app"));
+        assertTrue(w, w.contains("past a limit of 32. With that limit on, Android can end iOS 27 at once"));
+        assertTrue(w, w.contains("leaves the screen or comes back to it"));
+        assertTrue(w, w.contains("108 of iOS 27's 140 processes"));
+        assertTrue(w, w.contains("about every five minutes"));
+        // it is no promise of a start that waits for a lift: that is the other screen's sentence
+        assertFalse(w, w.contains("only once it sees the limit lifted"));
+        String a = HostedLimitText.warningAdvice();
+        assertEquals(3, a.split("\n").length);
+        assertTrue(a, a.startsWith("• Keep iOS 27 on the screen for the first ten minutes after Start"));
+        assertTrue(a, a.contains("The small window may count as leaving."));
+        assertTrue(a, a.contains("smaller, not gone"));
+        assertTrue(a, a.endsWith("• What iOS had not saved when it happens is lost."));
+        assertEquals("Start iOS 27 anyway", HostedLimitText.START_ANYWAY);
+        assertEquals("If you start it anyway", HostedLimitText.WARNING_HEAD);
     }
 
     @Test
@@ -426,7 +470,10 @@ public class HostedPhantomTest {
                 HostedLimitText.panelWarning(HostedPhantom.State.IN_FORCE));
         assertEquals("Android's limit on child processes has to be lifted before iOS 27 starts, and the app does not see it lifted. Start shows how.",
                 HostedLimitText.panelWarning(HostedPhantom.State.ASSUMED_ON));
-        assertTrue(HostedLimitText.panelWarning(HostedPhantom.State.CANNOT_LIFT).contains("cannot be lifted on this phone"));
+        String cannot = HostedLimitText.panelWarning(HostedPhantom.State.CANNOT_LIFT);
+        assertTrue(cannot, cannot.contains("cannot be lifted on this phone"));
+        assertTrue(cannot, cannot.endsWith("so Android may end iOS 27 when the app leaves the screen. Start shows what to expect."));
+        assertFalse(cannot, cannot.contains("does not start"));
     }
 
     @Test
@@ -436,11 +483,19 @@ public class HostedPhantomTest {
         assertTrue(HostedLimitText.refusal(HostedPhantom.State.IN_FORCE).contains("would be cut off"));
         assertEquals("Android's limit on child processes has to be lifted first, and the app does not see it lifted. Start on the home screen shows how.",
                 HostedLimitText.refusal(HostedPhantom.State.ASSUMED_ON));
-        assertTrue(HostedLimitText.refusal(HostedPhantom.State.CANNOT_LIFT).contains("cannot be lifted here"));
+        // where it cannot be lifted, a start that did not come from the warning is sent to it; one that did goes ahead
+        String cannot = HostedLimitText.refusal(HostedPhantom.State.CANNOT_LIFT);
+        assertTrue(cannot, cannot.contains("cannot be lifted here"));
+        assertTrue(cannot, cannot.endsWith("so iOS 27 starts only from its warning: Start on the home screen shows it."));
+        assertEquals(cannot, HostedLimitText.refusal(HostedPhantom.State.CANNOT_LIFT, false));
+        assertNull(HostedLimitText.refusal(HostedPhantom.State.CANNOT_LIFT, true));
+        // the warning's word opens nothing where the limit can be lifted
+        assertEquals(HostedLimitText.refusal(HostedPhantom.State.IN_FORCE), HostedLimitText.refusal(HostedPhantom.State.IN_FORCE, true));
+        assertEquals(HostedLimitText.refusal(HostedPhantom.State.ASSUMED_ON), HostedLimitText.refusal(HostedPhantom.State.ASSUMED_ON, true));
         for (HostedPhantom.State s : HostedPhantom.State.values()) {
-            // exactly the states that block a start have a refusal text
-            assertEquals(s.toString(), HostedPhantom.blocksStart(s), HostedLimitText.refusal(s) != null);
-            assertEquals(s.toString(), HostedPhantom.blocksStart(s), HostedLimitText.panelWarning(s) != null);
+            // exactly the states where a plain start does not go ahead have a refusal text, and the panel warns for the same ones
+            assertEquals(s.toString(), !HostedPhantom.mayStart(s, false), HostedLimitText.refusal(s) != null);
+            assertEquals(s.toString(), HostedPhantom.opensLimitScreen(s), HostedLimitText.panelWarning(s) != null);
         }
     }
 
@@ -499,7 +554,9 @@ public class HostedPhantomTest {
         assertTrue(HostedLimitText.finding(HostedPhantom.State.MONITOR_OFF, reading(33, "false")).contains("settings_enable_monitor_phantom_procs is false"));
         String blocked = HostedLimitText.finding(HostedPhantom.State.CANNOT_LIFT, reading(37, null));
         assertTrue(blocked, blocked.contains("blocked on this phone by its administrator"));
-        assertTrue(blocked, blocked.contains("iOS 27 does not start here"));
+        assertTrue(blocked, blocked.endsWith("so neither the switch nor Wireless debugging can lift the limit."));
+        // the phone starts from the warning: nothing says it does not start
+        assertFalse(blocked, blocked.contains("does not start"));
     }
 
     @Test
@@ -553,6 +610,9 @@ public class HostedPhantomTest {
         assertEquals("started then; the app was ended and started again during that run, so how it ended was not seen"
                 + " (Android ended the app with it, or the phone restarted)", t);
         assertTrue(HostedData.unseenEndText("SKIPPED").endsWith("; the child process limit was not checked for that run"));
+        // a run started from the warning: the limit is the first thing to think of
+        assertEquals(t + "; the child process limit cannot be lifted on this phone, and under it Android ends iOS 27 when the app leaves the screen",
+                HostedData.unseenEndText("CANNOT_LIFT"));
         assertEquals(t, HostedData.unseenEndText(""));
         java.time.ZoneId zone = java.time.ZoneId.of("UTC");
         long at = java.time.ZonedDateTime.of(2026, 11, 23, 13, 16, 0, 0, zone).toInstant().toEpochMilli();

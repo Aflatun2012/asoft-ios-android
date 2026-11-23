@@ -182,7 +182,9 @@ final class HostedData {
     static String unseenEndText(String limitState) {
         return "started then; the app was ended and started again during that run, so how it ended was not seen"
                 + " (Android ended the app with it, or the phone restarted)"
-                + (HostedPhantom.State.SKIPPED.name().equals(limitState) ? "; the child process limit was not checked for that run" : "");
+                + (HostedPhantom.State.SKIPPED.name().equals(limitState) ? "; the child process limit was not checked for that run"
+                : HostedPhantom.State.CANNOT_LIFT.name().equals(limitState)
+                ? "; the child process limit cannot be lifted on this phone, and under it Android ends iOS 27 when the app leaves the screen" : "");
     }
 
     /** The panel's "Last run" line; without a time (atMs <= 0) just the text. */

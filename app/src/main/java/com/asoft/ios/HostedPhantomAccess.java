@@ -118,11 +118,13 @@ final class HostedPhantomAccess {
         boolean debug = (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         File dev = new File(HostedRun.root(c), HostedGate.DEV_FILE);
         r.skipped = debug && HostedGate.skipsOf(dev).contains("phantom");
-        if (debug && HostedGate.devNames(dev, HostedGate.DEV_LIMIT_UNSEEN)) {
-            // a dev build looking at the screens of a phone whose limit is not seen lifted: nothing that was read counts
+        boolean cannot = debug && HostedGate.devNames(dev, HostedGate.DEV_LIMIT_CANNOT);
+        if (cannot || debug && HostedGate.devNames(dev, HostedGate.DEV_LIMIT_UNSEEN)) {
+            // a dev build looking at the screens of a phone whose limit is not seen lifted, or of one where it cannot be lifted
+            // either (Developer options taken as blocked): nothing that was read counts
             r.monitor = null;
             r.property = null;
-            r.devBlocked = false;
+            r.devBlocked = cannot;
             return r;
         }
         HostedPhantom.AdbRead a = cached;

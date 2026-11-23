@@ -258,6 +258,24 @@ public class HostedGateTest {
     }
 
     @Test
+    public void theDevWordForALimitThatCannotBeLiftedIsItsOwnLineToo() throws java.io.IOException {
+        assertEquals("limit-cannot", HostedGate.DEV_LIMIT_CANNOT);
+        assertFalse(HostedGate.SKIPPABLE.contains(HostedGate.DEV_LIMIT_CANNOT));
+        java.io.File f = java.io.File.createTempFile("dev-gate", ".txt");
+        try {
+            java.nio.file.Files.write(f.toPath(), Arrays.asList("# the warning's screen", " Limit-Cannot "));
+            assertTrue(HostedGate.devNames(f, HostedGate.DEV_LIMIT_CANNOT));
+            // one word does not stand for the other
+            assertFalse(HostedGate.devNames(f, HostedGate.DEV_LIMIT_UNSEEN));
+            assertTrue(HostedGate.skipsOf(f).isEmpty());
+            java.nio.file.Files.write(f.toPath(), Arrays.asList("limit-unseen"));
+            assertFalse(HostedGate.devNames(f, HostedGate.DEV_LIMIT_CANNOT));
+        } finally {
+            f.delete();
+        }
+    }
+
+    @Test
     public void theGateNeverSkipsTheCpu() {
         Set<String> skippable = HostedGate.SKIPPABLE;
         assertFalse(skippable.contains("selftest"));
