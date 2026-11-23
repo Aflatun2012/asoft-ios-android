@@ -38,6 +38,12 @@ import java.util.function.BooleanSupplier;
  *            rootfs, patches + trust cache, first boot, activation + locale; packed into files/watchos
  * Every step leaves a marker (files/setup/a26/phone/GROUP-STEP.done), so a run that stopped goes on at its
  * step; downloaded and intermediate files go as soon as no later step needs them.
+ *
+ * The disks are a chain of layers (SetupLayers): every step that writes a disk writes into a qcow2 overlay of its own
+ * on the finished layer below, made new each time the step starts, and a layer whose step is done is not written
+ * again. A step that does not end cleanly (Pause, Android's kill, the phone freezing and restarting: A#367) leaves a
+ * layer nothing uses, and Resume redoes the step from the finished state. A step's end is forced to the storage (the
+ * helper VM's disks are cache=unsafe) before its mark is written.
  */
 final class PhoneSetup26 {
     private PhoneSetup26() {}
@@ -100,7 +106,62 @@ final class PhoneSetup26 {
         m.getParentFile().mkdirs();
         try (FileOutputStream o = new FileOutputStream(m)) {
             o.write(String.valueOf(System.currentTimeMillis()).getBytes(StandardCharsets.US_ASCII));
+            try {
+                o.getFD().sync();
+            } catch (IOException e) {
+                // as durable as before: the step is done either way
+            }
         }
+        // the mark's entry too: a step that is done must still be done after the phone restarts at once
+        syncFile(m.getParentFile());
+    }
+
+    /**
+     * Forces @f (a file or a folder) to the storage. The helper VM opens the disks it builds with cache=unsafe, which
+     * flushes nothing, not even at its end: without this a "done" step's disk may still be in the page cache when the
+     * phone restarts (A#367). Where it cannot be done the setup is as durable as it was.
+     */
+    private static void syncFile(File f) {
+        try {
+            java.io.FileDescriptor fd = Os.open(f.getPath(), android.system.OsConstants.O_RDONLY, 0);
+            try {
+                Os.fsync(fd);
+            } finally {
+                Os.close(fd);
+            }
+        } catch (android.system.ErrnoException | RuntimeException e) {
+            // as durable as before
+        }
+    }
+
+    /** The finished layer below @step of @group (SetupLayers). */
+    private static String below(Context c, String group, String step) {
+        return SetupLayers.below(chain(group), step, s -> done(c, group, s), f -> in(c, f).isFile());
+    }
+
+    private static String[][] chain(String group) {
+        return WATCH.equals(group) ? SetupLayers.WATCH : SetupLayers.IOS26;
+    }
+
+    /**
+     * Makes @step's layer of @group, new: a qcow2 overlay on the finished layer below. A step writes only into its own
+     * layer, so that a redo after an unclean end (a Pause, an Android kill, the phone's restart) starts from the last
+     * finished state and not from what the end left (A#367). Returns the layer's file name in the work folder.
+     */
+    private static String ownLayer(Context c, String group, String step) throws IOException {
+        String layer = SetupLayers.layer(chain(group), step), base = below(c, group, step);
+        overlay(c, base, layer);
+        AppLog.note(c, "setup26: " + group + ":" + step + " writes into " + layer + ", a layer on " + base);
+        return layer;
+    }
+
+    /** The finished disk of @group (its top layer from @floor's on), for the pack step. */
+    private static String finished(Context c, String group, String floor) throws IOException {
+        String top = SetupLayers.top(chain(group), floor, s -> done(c, group, s), f -> in(c, f).isFile());
+        if (top == null) {
+            throw new IOException("the finished disk is not there (the " + floor + " step and what follows it must be done)");
+        }
+        return top;
     }
 
     private static void clearDone(Context c, String group, String step) {
@@ -136,7 +197,7 @@ final class PhoneSetup26 {
 
     /**
      * What of the work folder is @group's own, IOS26 or WATCH (never the shared part's, nor the other's): for iOS 26 its
-     * downloads (iphone/), decrypted images (os/), the disks its steps build at the top (root26*.qcow2, root.qcow2) with
+     * downloads (iphone/), decrypted images (os/), the disks its steps build at the top (root26*.qcow2, root.qcow2, root-locale.qcow2) with
      * their trust caches and hashes (root*.tc, root26.qcow2.hashes); for the watch its folder (watchos/: downloads,
      * images, kernel, trees, GPU driver copy, disks); for either its helper VM jobs (install/helper/) and their logs
      * (phone/logs/), by its jobs' names, and its step marks. Installer.remove deletes these, so that Set up installs it
@@ -805,6 +866,18 @@ final class PhoneSetup26 {
             }
             TarIo.read(outRaw, r.outBytes, work(c));
         }
+        // the disks this job wrote (cache=unsafe: nothing of them is on the storage yet) and what it handed back, then the step's mark
+        for (Helper.Disk d : disks) {
+            if (!d.readOnly) {
+                syncFile(d.file);
+            }
+        }
+        for (String o : j.out) {
+            File f = in(c, o);
+            if (f.isFile()) {
+                syncFile(f);
+            }
+        }
         AppLog.note(c, "setup26: job " + j.name + " rc 0 in " + r.seconds + " s" + (r.nat ? " (native)" : " (TCG)"));
         // the job's console (what its scripts printed: time zone, region, crash lists) stays for later questions
         File logs = new File(work(c), "phone/logs");
@@ -952,15 +1025,17 @@ final class PhoneSetup26 {
 
     private static void iosPersona(Context c, JSONObject m, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
         currentStep = "persona";
+        // (its script names the disk root26g.qcow2: the layer goes under that name)
+        String layer = ownLayer(c, IOS26, "persona");
         Job j = new Job("ios26-persona", IOS26);
-        j.disk("root26g.qcow2", "rw");
+        j.disk(layer, "rw", "root26g.qcow2");
         runJob(c, m, j, cpus, p, cancelled);
     }
 
     private static void iosActivation(Context c, JSONObject m, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled)
             throws IOException {
         currentStep = "activation";
-        overlay(c, "root26g.qcow2", "root26-activation.qcow2");
+        overlay(c, below(c, IOS26, "activation"), "root26-activation.qcow2");
         Job j = new Job("ios26-activation", IOS26);
         j.disk("root26-activation.qcow2", "rw");
         j.file("root26.tc");
@@ -1020,8 +1095,10 @@ final class PhoneSetup26 {
 
     private static void iosLocale(Context c, JSONObject m, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
         currentStep = "locale";
+        // (its script names the disk root.qcow2: the layer goes under that name)
+        String layer = ownLayer(c, IOS26, "locale");
         Job j = new Job("ios26-locale", IOS26);
-        j.disk("root.qcow2", "rw");
+        j.disk(layer, "rw", "root.qcow2");
         j.vars.put("LOCALE", localeArgs());
         runJob(c, m, j, cpus, p, cancelled);
     }
@@ -1218,7 +1295,10 @@ final class PhoneSetup26 {
     private static void iosFirstBoot(Context c, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
         // 4.5: usermanagerd writes the persona manifest and the user session (persona.kb, usersession.kb); the
         // disk has no libMobileGestalt patch yet (the apps step's), so the plain tree and kernel, as the PC's -NoAod
-        startCool(c, boot26(c, "root26g.qcow2", "cloud/kernelcache.research.vphone600.decompressed", "dtree-phone", "root26.tc"), p, "ios26:firstboot", cancelled);
+        // the boot writes into a layer of its own: a boot that does not end cleanly (the phone froze and restarted, A#367)
+        // leaves a layer that nothing uses, and its redo starts from the partitioned disk again
+        String disk = ownLayer(c, IOS26, "firstboot");
+        startCool(c, boot26(c, disk, "cloud/kernelcache.research.vphone600.decompressed", "dtree-phone", "root26.tc"), p, "ios26:firstboot", cancelled);
         GuestConsole con = new GuestConsole(Guest.consoleSocket(c));
         long t0 = System.currentTimeMillis();
         try {
@@ -1241,7 +1321,7 @@ final class PhoneSetup26 {
             AppLog.note(c, "setup26: persona files after " + (System.currentTimeMillis() - t0) / 1000 + " s");
             sleep(30_000);
             p.step("ios26:firstboot", 97, "Saving iOS's first boot");
-            saveBoot(c, con, in(c, "root26g.qcow2"), "ios26:firstboot");
+            saveBoot(c, con, in(c, disk), "ios26:firstboot");
         } catch (IOException | RuntimeException e) {
             if (Guest.running()) {
                 endBoot(c, null);
@@ -1538,7 +1618,7 @@ final class PhoneSetup26 {
         }
         File d = new File(c.getFilesDir(), "ios26");
         retire(c, "ios26-user.qcow2", "ios26-2x-user.qcow2");
-        pack(c, "ios26:pack", "root.qcow2", new File(d, Guest.AOD26_BASE), p);
+        pack(c, "ios26:pack", finished(c, IOS26, "wallpaper"), new File(d, Guest.AOD26_BASE), p);
         p.step("ios26:pack", 95, "Setting iOS 26 up in the app");
         place(in(c, "root.tc"), new File(d, Guest.AOD26_TC));
         place(in(c, "fw/bootkc"), new File(d, "bootkc"));
@@ -1549,8 +1629,8 @@ final class PhoneSetup26 {
         place(in(c, "dtree-phone-aod"), new File(d, Guest.DTREE26_AOD));
         new File(c.getFilesDir(), Guest.DTREE26 + "-2x").delete();       // made again from the new tree
         writeInfo(d, "ios26");
-        for (String n : new String[] {"root.qcow2", "root26-gpu.qcow2", "root26-apps.qcow2", "root26-activation.qcow2", "root26g.qcow2",
-                "root26.qcow2", "root26.qcow2.hashes"}) {
+        for (String n : new String[] {"root-locale.qcow2", "root.qcow2", "root26-gpu.qcow2", "root26-apps.qcow2", "root26-activation.qcow2",
+                "root26-persona.qcow2", "root26-firstboot.qcow2", "root26g.qcow2", "root26.qcow2", "root26.qcow2.hashes"}) {
             in(c, n).delete();
         }
         Installer.deleteTree(in(c, "iphone"));
@@ -1659,8 +1739,10 @@ final class PhoneSetup26 {
     private static void watchActivation(Context c, JSONObject m, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled)
             throws IOException {
         currentStep = "activation";
+        // (its script names the disk watchos/watch.qcow2: the layer goes under that name)
+        String layer = ownLayer(c, WATCH, "activation");
         Job j = new Job("watch-activation", WATCH);
-        j.disk("watchos/watch.qcow2", "rw");
+        j.disk(layer, "rw", "watchos/watch.qcow2");
         j.vars.put("LOCALE", localeArgs());
         runJob(c, m, j, cpus, p, cancelled);
     }
@@ -1671,7 +1753,7 @@ final class PhoneSetup26 {
         }
         File d = new File(c.getFilesDir(), "watchos");
         retire(c, "watch-user.qcow2");
-        pack(c, "watchos:pack", "watchos/watch.qcow2", new File(d, WatchProfile.BASE), p);
+        pack(c, "watchos:pack", finished(c, WATCH, "firstboot"), new File(d, WatchProfile.BASE), p);
         p.step("watchos:pack", 95, "Setting watchOS up in the app");
         place(in(c, "watchos/rootw.tc"), new File(d, WatchProfile.TC));
         place(in(c, "watchos/bootkc-w"), new File(d, WatchProfile.KERNEL));
@@ -1681,7 +1763,7 @@ final class PhoneSetup26 {
         place(in(c, "fw/txm"), new File(d, "txm"));
         place(in(c, "rd-shell.hfs"), new File(d, "rd-shell.hfs"));
         writeInfo(d, "watchos");
-        for (String n : new String[] {"watchos/watch.qcow2", "watchos/rootw-p.qcow2", "watchos/rootw.qcow2"}) {
+        for (String n : new String[] {"watchos/watch-act.qcow2", "watchos/watch.qcow2", "watchos/rootw-p.qcow2", "watchos/rootw.qcow2"}) {
             in(c, n).delete();
         }
         Installer.deleteTree(in(c, "watchos/os"));
