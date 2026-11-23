@@ -58,10 +58,10 @@ public class HostedKernelKitPlanTest {
         assertEquals("https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446/hosted27-kernel-kit-24A446.tar",
                 k.kit.url);
         assertEquals(39587840L, k.kit.size);
-        assertEquals("38094e7aba8ee464d167c4b60df1b5dfaece2381dfab4dc66d00460c4e933d08", k.kit.sha256);
+        assertEquals("0c03502ecdae0373ae80b32b7705d5f6ebc5b1485f399d29db824cd6d416ef64", k.kit.sha256);
         assertEquals(13, k.kit.files.size());
-        assertEquals(24465680L, k.kit.file("kernel/xnu.macho").size);
-        assertEquals("e122421697ab3af6b7afc423553dfc16fc614ff20e1726f9610bfb62fdd9d54e", k.kit.file("kernel/xnu.macho").sha256);
+        assertEquals(24465696L, k.kit.file("kernel/xnu.macho").size);
+        assertEquals("8152c17e022e1c63dbfe9609bbce536174cf4e38fed756a3fe1d9c4e77bac67e", k.kit.file("kernel/xnu.macho").sha256);
         assertEquals(13775768L, k.kit.file("bin/oneios-tool").size);
         // Apple's kernelcache as the IPSW has it (an IM4P) and what it decodes to
         assertEquals("kernelcache.release.v54", k.member);
@@ -69,9 +69,9 @@ public class HostedKernelKitPlanTest {
         assertEquals("349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3", k.decodedSha256);
         // the files the helper VM made on the PC (out\kernel.kc and its list), and the audit's line (kwork/kernel.kc.binds.summary)
         assertEquals(93683712L, k.kernel.size);
-        assertEquals("7d586d0695d213339a617101a0cb85eb50760c3cc594d01523b788368f642e05", k.kernel.sha256);
+        assertEquals("cf89fbaebe9b0427e61799c9c8a8fa94dae1935c56fdd0e1c8baf2f8fb0f5e6b", k.kernel.sha256);
         assertEquals(2912L, k.hashes.size);
-        assertEquals("0e77fac05c8d83ae031d7e150ac552665bb5d5e2c54605f0729eec651c5c8063", k.hashes.sha256);
+        assertEquals("7c3324e5706cc67fef3a97efa19f7e2d15f4ba579c6df823ceb28f3592d7a939", k.hashes.sha256);
         assertEquals(HostedHashList.listSize(k.kernel.size, HostedSetupPlan.CHUNK), k.hashes.size);
         assertEquals(47L, k.summary.size);
         assertEquals("029a631cc26728da09f43d745219970c40808acbd441d4eea846f8fb609f6a4f", k.summary.sha256);
@@ -135,7 +135,7 @@ public class HostedKernelKitPlanTest {
     public void theKitsOwnCheckAppliesToTheKernelKitToo() throws IOException {
         refusedAfter(d -> kernelKit(d).put("url", "ftp://x/kernel.tar"), "\"kernelKit\"'s url");
         refusedAfter(d -> kernelKit(d).put("size", 0.0), "\"kernelKit\" has no size");
-        refusedAfter(d -> kernelKit(d).put("sha256", "38094e7a"), "\"sha256\" is not 64 hex digits");
+        refusedAfter(d -> kernelKit(d).put("sha256", "0c03502e"), "\"sha256\" is not 64 hex digits");
         refusedAfter(d -> kitFile(d, "kernel/xnu.macho").put("sha256", "00"), "kernel kit file kernel/xnu.macho: \"sha256\" is not 64 hex digits");
         refusedAfter(d -> kitFile(d, "kernel/xnu.macho").put("path", "../xnu.macho"), "is not a safe relative path");
         refusedAfter(d -> kitFile(d, "kernel/xnu.macho").put("path", "bin/oneios-tool"), "kernel kit file bin/oneios-tool is listed twice");
@@ -175,7 +175,7 @@ public class HostedKernelKitPlanTest {
                 "hash list is pinned at 2912 bytes");
         refusedAfter(d -> HostedK2Fixture.block(HostedK2Fixture.block(kernelKit(d), "result"), "hashes").put("size", 2913.0),
                 "hash list is pinned at 2913 bytes");
-        refusedAfter(d -> HostedK2Fixture.block(HostedK2Fixture.block(kernelKit(d), "result"), "kernel").put("sha256", "7d586d06"),
+        refusedAfter(d -> HostedK2Fixture.block(HostedK2Fixture.block(kernelKit(d), "result"), "kernel").put("sha256", "cf89fbae"),
                 "\"sha256\" is not 64 hex digits");
         refusedAfter(d -> HostedK2Fixture.block(HostedK2Fixture.block(kernelKit(d), "result"), "summary").put("size", 5000.0),
                 "audit summary is 5000 bytes");
