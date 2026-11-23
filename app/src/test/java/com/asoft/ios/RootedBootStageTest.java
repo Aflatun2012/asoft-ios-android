@@ -74,6 +74,21 @@ public class RootedBootStageTest {
         assertEquals("iOS is up: waiting for its first frame", RootedBootStage.text(10));
     }
 
+    /** The lines are the display helper's own (OneiOS runtime/display: OneiOSDisplay.java's log, src/jni.c). */
+    @Test
+    public void theHelpersFirstFrameByEitherWayOrReadyWithItsLayerUpEndsTheBootScreen() {
+        String up = "oneios-display: layer up\noneios-display: display projection set to the active mode 1440x3120\n";
+        assertFalse(RootedBootStage.helperDraws("", false));
+        assertFalse(RootedBootStage.helperDraws("", true));
+        assertFalse(RootedBootStage.helperDraws(up, false));
+        assertTrue(RootedBootStage.helperDraws(up, true));
+        assertTrue(RootedBootStage.helperDraws(up + "oneios-display: first frame posted (1440x3120 buffer, stride 1440, format 1)\n", false));
+        // xnuhost writes into the helper's own buffers (today's runtime): another line, and "posted" never comes
+        assertTrue(RootedBootStage.helperDraws(up + "oneios-display: own buffers: 3, xnuhost writes the frames into them\n"
+                + "oneios-display: first frame shown from its own buffer 0\n", false));
+        assertFalse(RootedBootStage.helperDraws(up + "oneios-display: own buffers: 3, xnuhost writes the frames into them\n", false));
+    }
+
     @Test
     public void garbageAndStampsAreHarmless() {
         assertEquals(0, scan(0, "", "no stamp guest Darwin Kernel Version", "[x] guest Darwin").stage);

@@ -95,6 +95,19 @@ final class RootedBootStage {
         return s;
     }
 
+    /**
+     * Whether the display helper's log (@displayLog, its tail) says iOS's picture is on the helper's layer, which is above the
+     * boot screen's: the helper put out its first frame, by either of its two ways (a frame copied from xnuhost's memfd says
+     * "first frame posted"; a frame xnuhost wrote into the helper's own buffers, OneiOS's helper since its commit 586150b,
+     * says "first frame shown from its own buffer"), or xnuhost said ready (@ready: session/ready is there) with the
+     * helper's layer up.
+     */
+    static boolean helperDraws(String displayLog, boolean ready) {
+        return displayLog.contains("oneios-display: first frame posted")
+                || displayLog.contains("oneios-display: first frame shown from its own buffer")
+                || ready && displayLog.contains("oneios-display: layer up");
+    }
+
     private static void up(Scan s, int n) {
         if (n > s.stage) {
             s.stage = n;

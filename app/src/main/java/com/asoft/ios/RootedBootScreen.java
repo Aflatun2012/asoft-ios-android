@@ -163,8 +163,7 @@ public final class RootedBootScreen {
                     shown = "";
                 }
                 // iOS has the screen: the display helper's layer is above this one
-                boolean up = display0.contains("oneios-display: first frame posted")
-                        || new File(stage, "session/ready").exists() && display0.contains("oneios-display: layer up");
+                boolean up = RootedBootStage.helperDraws(display0, new File(stage, "session/ready").exists());
                 if (up && handedOver == 0) {
                     handedOver = SystemClock.elapsedRealtime();
                     log("iOS draws: leaving");
