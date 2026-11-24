@@ -45,6 +45,14 @@ public class StartChoiceTest {
     }
 
     @Test
+    public void subtitleFollowsTheKeptMode() {
+        assertEquals(StartChoice.SUBTITLE_ROOTED, StartChoice.subtitle(StartChoice.Mode.ROOTED));
+        assertEquals(HostedSetupText.PANEL_SUBTITLE, StartChoice.subtitle(StartChoice.Mode.ROOTLESS));
+        assertEquals(StartChoice.SUBTITLE_EITHER, StartChoice.subtitle(StartChoice.Mode.UNSET));
+        assertEquals(StartChoice.SUBTITLE_EITHER, StartChoice.subtitle(null));
+    }
+
+    @Test
     public void onlyAllowedLeadsToTheRootedScreen() {
         for (RootedGrant.Answer a : RootedGrant.Answer.values()) {
             StartChoice.Next want = a == RootedGrant.Answer.ALLOWED

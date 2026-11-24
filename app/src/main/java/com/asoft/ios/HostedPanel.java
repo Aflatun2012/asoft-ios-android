@@ -39,6 +39,8 @@ final class HostedPanel extends LinearLayout {
     private final DeviceView device;
     private final View dot;
     private final TextView status, detail, primary, stop, menu;
+    /** The line under the title: it follows the kept start mode (StartChoice.subtitle). */
+    private TextView subtitle;
     private boolean checking, polling;
     /** What the last poll found: what the primary button does. */
     private String problem = "";
@@ -118,8 +120,9 @@ final class HostedPanel extends LinearLayout {
         // invisible, not gone: the head row keeps its height when there is nothing to erase
         menu.setVisibility(INVISIBLE);
         head.addView(menu, new LayoutParams(dp(40), dp(40)));
-        TextView sub = Ui.text(a, col, HostedSetupText.PANEL_SUBTITLE, 12.5f, Ui.FAINT);
+        TextView sub = Ui.text(a, col, StartChoice.subtitle(keptMode()), 12.5f, Ui.FAINT);
         sub.setLineSpacing(dp(1.5f), 1f);
+        subtitle = sub;
 
         LinearLayout st = new LinearLayout(a);
         st.setOrientation(HORIZONTAL);
@@ -225,6 +228,7 @@ final class HostedPanel extends LinearLayout {
             showLimitChecking();
             return;
         }
+        subtitle.setText(StartChoice.subtitle(keptMode()));
         boolean up = !HostedService.IDLE.equals(state);
         boolean starting = HostedService.STARTING.equals(state), stopping = HostedService.STOPPING.equals(state);
         String err = HostedService.startError;
@@ -386,6 +390,7 @@ final class HostedPanel extends LinearLayout {
 
     private void keep(StartChoice.Mode m) {
         new RootedPrefs(activity).setStartMode(m.word);
+        subtitle.setText(StartChoice.subtitle(m));
     }
 
     /** The rootless start: the child process limit first, then the memory sheet and the service. */

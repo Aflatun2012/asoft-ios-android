@@ -71,6 +71,17 @@ final class StartChoice {
         return kept == Mode.ROOTED ? SWITCH_TO_ROOTLESS : SWITCH_TO_ROOTED;
     }
 
+    static final String SUBTITLE_EITHER = "Runs on the phone's own CPU and GPU, with or without root. Experimental, dev build.";
+    static final String SUBTITLE_ROOTED = "Rooted mode: Android stops while iOS runs and comes back after it. Experimental, dev build.";
+
+    /** The line under iOS 27's title on its panel, for the kept mode (never chosen: both are still open). */
+    static String subtitle(Mode kept) {
+        if (kept == Mode.ROOTED) {
+            return SUBTITLE_ROOTED;
+        }
+        return kept == Mode.ROOTLESS ? HostedSetupText.PANEL_SUBTITLE : SUBTITLE_EITHER;
+    }
+
     static final String TITLE = "Start iOS 27";
 
     static final String QUESTION =

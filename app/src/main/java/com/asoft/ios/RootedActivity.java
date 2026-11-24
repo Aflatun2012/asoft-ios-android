@@ -39,8 +39,10 @@ public class RootedActivity extends Activity {
     private boolean startWanted;
     /** The fresh check for startWanted is posted or running. */
     private boolean startChecking;
-    /** The fresh check was seen running: the IDLE before that is the state from earlier. */
+    /** The fresh check (or the Set up a start runs first) was seen running: the IDLE before that is the state from earlier. */
     private boolean startSawChecking;
+    /** A start asked for here already ran Set up once by itself (an update left the stage behind); never twice. */
+    private boolean startSetUpDone;
     private int versionCode;
     private boolean warningsAgain;
     private String shownKey = "";
@@ -252,7 +254,8 @@ public class RootedActivity extends Activity {
     /**
      * The start the user asked for on home (startWanted): once the state page can show (warnings read, nothing busy), one
      * fresh check (a status cached from earlier in the run may be old); when it has answered, the same Start question the
-     * button asks, if the page offers that button. Otherwise the page stays and says what is missing.
+     * button asks, if the page offers that button. When only Set up is missing (after an update of the app), Set up runs
+     * once by itself and the question follows it. Otherwise the page stays and says what is missing.
      */
     private void startStep(RootedJob.State s) {
         if (!startWanted || RootedDevice.whyNot(RootedDevice.here()) != null || s.openLog != null || warningsAgain
@@ -279,7 +282,7 @@ public class RootedActivity extends Activity {
             });
             return;
         }
-        if (s.phase == RootedJob.Phase.CHECKING) {
+        if (s.phase == RootedJob.Phase.CHECKING || s.phase == RootedJob.Phase.SETTING_UP) {
             startSawChecking = true;
             return;
         }
@@ -288,19 +291,40 @@ public class RootedActivity extends Activity {
         }
         startChecking = false;
         startSawChecking = false;
-        startWanted = false;
         final RootedStatus st = s.status;
         final RootedCheck ck = s.check;
         if (s.failed || st == null || ck == null) {
+            startWanted = false;
             return;
         }
         if (!st.sessionOpen && (ck.ready() || !ck.preflightAsked && ck.mayStart() && ck.setUp())) {
+            startWanted = false;
             box.post(() -> {
                 if (!isFinishing() && !isDestroyed()) {
                     askStart();
                 }
             });
+            return;
         }
+        // An update of the app leaves the stage behind (this build's scripts, the apk's new path, the runtime it carries):
+        // Set up first, as the page's button would, once; its preflight answers, and then the same question is asked.
+        if (!startSetUpDone && !st.sessionOpen && !ck.setUp() && ck.mayStart()) {
+            startSetUpDone = true;
+            startChecking = true;
+            box.post(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (RootedJob.state().busy()) {
+                    startChecking = false;
+                    startWanted = false;
+                    return;
+                }
+                RootedJob.setUp(this);
+            });
+            return;
+        }
+        startWanted = false;
     }
 
     /** What decides the page; the byte counts do not (they only move the bar). */
