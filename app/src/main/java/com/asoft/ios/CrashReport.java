@@ -72,13 +72,13 @@ final class CrashReport {
     static final String REPO = "alpersamur3/asoft-ios-android";
     /**
      * The issue link's length. Signed out, GitHub sends the link to its sign-in page as return_to, encoded once
-     * more, and drops it when that gets too long (measured 2026-11-10: kept up to a 7,695-character redirect,
-     * dropped at ~7,970), so the user would sign in and land on GitHub's home page. Encoded once more a link
-     * grows at most 5/3 (%XX becomes %25XX): 4,500 stays under that. The works report keeps to it; a crash report
-     * measures the link as the sign-in page carries it (ReportPack.MAX_SIGN_IN) and packs what its text has no room for
+     * more, and that page fails ("Whoops, something went wrong!") when it gets too long: ReportPack.MAX_SIGN_IN (6,000)
+     * is what it safely carries (measured 2026-11-24; the 2026-11-10 figure of 7,695 was the redirect's alone). Encoded
+     * once more a link grows at most 5/3 (%XX becomes %25XX): 3,600 stays under that. The works report keeps to it; a
+     * crash report measures the link as the sign-in page carries it and packs what its text has no room for
      * (CrashText.fitBodyPacked), so nothing waits on the clipboard.
      */
-    static final int MAX_URL = 4500;
+    static final int MAX_URL = 3600;
     /** Records kept, of every kind together, and the size of one (a QEMU's stderr can run to tens of MB). */
     static final int MAX_KEPT = 10, MAX_BYTES = 200_000;
     static final String GUEST = "guest", SETUP = "setup", APP = "app";

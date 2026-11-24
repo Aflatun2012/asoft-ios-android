@@ -1091,7 +1091,7 @@ final class CrashText {
     /** The fold's title over the packed block (it names the prefix without its colon: ReportPack.decode skips it). */
     static final String PACKED_SUMMARY = "The logs at more length, packed (asoft-log-1; tools/report-decode.py unpacks them)";
     /** The packed block's room in the link as GitHub's sign-in carries it (ReportPack.MAX_SIGN_IN): the rest is the text's. */
-    static final int PACK_ROOM = 3500;
+    static final int PACK_ROOM = 2800;
 
     /** A report's logs in one ReportPack block: its lines as they go into the issue, and what was left out of it. */
     static final class Packed {

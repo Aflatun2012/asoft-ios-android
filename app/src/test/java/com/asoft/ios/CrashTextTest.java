@@ -815,14 +815,14 @@ public class CrashTextTest {
     @Test
     public void aLongReportPacksItsLogsIntoTheLinkAndLeavesNothingForTheClipboard() {
         List<String> err = new ArrayList<>();
-        for (int i = 0; i < 500; i++) {
+        for (int i = 0; i < 300; i++) {
             err.add("reims[info] a long line of QEMU's output number " + i + " with some more words to make it longer");
             if (i % 50 == 0) {
                 err.add(SAMPLE_LINE + i);
             }
         }
         List<String> app = new ArrayList<>();
-        for (int i = 0; i < 150; i++) {
+        for (int i = 0; i < 100; i++) {
             app.add("11-10 12:00:00 app line " + i);
         }
         String b = CrashText.fitBodyPacked(REPO, TITLE_552, phoneFacts(), "iOS 26 crashed", FATAL_552, err, app,
@@ -836,14 +836,14 @@ public class CrashTextTest {
         assertTrue(b, b.contains(CrashText.LOG_PREFIX));
         // the text keeps the newest lines; the block holds far more of them, the statistics lines too
         String t = text(b);
-        assertTrue(t, t.contains("number 499 with"));
-        assertFalse(t, t.contains("number 300 with"));
+        assertTrue(t, t.contains("number 299 with"));
+        assertFalse(t, t.contains("number 150 with"));
         List<String> packed = ReportPack.decode(CrashText.LOG_PREFIX, b);
         assertEquals("## QEMU's output (stderr), its last lines", packed.get(0));
         assertTrue(packed.contains("## The app's log of this run"));
         assertTrue(packed.contains(err.get(err.size() - 1)));
         assertTrue(packed.contains("reims[info] a long line of QEMU's output number 0 with some more words to make it longer"));
-        assertTrue(packed.contains(SAMPLE_LINE + 450));
+        assertTrue(packed.contains(SAMPLE_LINE + 250));
         assertTrue(packed.contains("11-10 12:00:00 app line 0"));
         assertFalse(b, b.contains("Left out of the block"));
     }
