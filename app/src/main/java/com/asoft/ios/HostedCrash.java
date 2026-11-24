@@ -64,9 +64,28 @@ final class HostedCrash {
         return !HostedRun.cleanExit(e.rawStatus);
     }
 
+    /**
+     * drm2kgsl's notes that it writes at level E although they say how it runs, not that something failed (the S25's logs:
+     * a "trace:" pair for every GPU context made and gone, and the power and clock notes of each context). In a run of hours
+     * they would fill the kept lines before the first real error came.
+     */
+    private static final String[] NOT_ERRORS = {"drm2kgsl: trace:", "power constraint", "constrained while", "PWR_CONSTRAINT",
+            "clock hold:", "uclamp"};
+
     /** The lines of xnuhost's log kept from before the tail: its errors, a guest panic, a fault of the kernel it runs. */
     static boolean notable(String line) {
-        return line.contains("xnuhost E ") || line.contains("panic(cpu") || line.contains("kernel fault");
+        if (line.contains("panic(cpu") || line.contains("kernel fault")) {
+            return true;
+        }
+        if (!line.contains("xnuhost E ")) {
+            return false;
+        }
+        for (String n : NOT_ERRORS) {
+            if (line.contains(n)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The " (×N)" CrashText.evidence puts after a line it kept N times. */
@@ -98,16 +117,35 @@ final class HostedCrash {
         return null;
     }
 
+    private static final Pattern STAMP = Pattern.compile("^\\[[ 0-9.]+\\] ");
+
+    /**
+     * The log's last line (evidence()'s headings left out, its time stamp dropped); null when there is none. What xnuhost
+     * printed last when it stopped without a stop line: a setup it could not do ("xnuhost: bad setting X", exit 2).
+     */
+    static String lastLine(List<String> lines) {
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            String l = lines.get(i).trim();
+            if (!l.isEmpty() && !l.startsWith("--- ")) {
+                return REPEATS.matcher(STAMP.matcher(l).replaceFirst("")).replaceFirst("").trim();
+            }
+        }
+        return null;
+    }
+
     /**
      * The cause in one line, for the screens, the notice and the report: how the run ended (the service's words), then why when
-     * the log says it: the guest's panic line, else xnuhost's own stop line (but not a signal's, which says nothing new).
+     * the log says it: the guest's panic line, else xnuhost's own stop line (but not a signal's, which says nothing new), else,
+     * for an exit with a code other than 0, the log's @last line (a SIGKILL's last line is whatever was being logged then).
      */
-    static String cause(End e, String fatal, String stop) {
+    static String cause(End e, String fatal, String stop, String last) {
         String how = e.how == null || e.how.trim().isEmpty() ? HostedRun.exitText(e.rawStatus) : e.how.trim();
         if (e.serviceGone) {
             how = "Android ended the app's iOS 27 service while it ran, and the app ended xnuhost with it (" + how + ")";
         }
-        String why = fatal != null ? fatal : stop != null && !stop.startsWith("signal ") ? "xnuhost said: " + stop : null;
+        boolean exitedWithCode = e.rawStatus > 0 && (e.rawStatus & 0x7f) == 0;
+        String why = fatal != null ? fatal : stop != null && !stop.startsWith("signal ") ? "xnuhost said: " + stop
+                : exitedWithCode && last != null ? "its last line: " + last : null;
         String s = why == null ? how : how + ": " + why;
         return s.length() > 600 ? s.substring(0, 600).trim() : s;
     }

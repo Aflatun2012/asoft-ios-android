@@ -394,7 +394,7 @@ final class CrashReport {
         }
         List<String> app = appLog(c, appLogOffset, -1, 150);
         String fatal = HostedCrash.fatalLine(ev);
-        String cause = HostedCrash.cause(e, fatal, HostedCrash.stopLine(ev));
+        String cause = HostedCrash.cause(e, fatal, HostedCrash.stopLine(ev), HostedCrash.lastLine(ev));
         HostedCrash.Phone p = new HostedCrash.Phone();
         p.app = appVersion(c);
         p.engine = engine(c, engine);

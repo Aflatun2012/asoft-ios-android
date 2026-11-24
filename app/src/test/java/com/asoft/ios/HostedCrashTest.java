@@ -100,6 +100,31 @@ public class HostedCrashTest {
         // the boot arguments and the guest's own "gPanicBase" line say panic but are none
         assertFalse(HostedCrash.notable("[1.0] xnuhost I placed: boot-args \"debug=0x14e -no_slto_panic ml-timeout-lock-panic-scale=40\""));
         assertFalse(HostedCrash.notable("[1.0] guest     debug_log_init: Error!! gPanicBase is still not initialized"));
+        // drm2kgsl writes these at level E but they are notes of how it runs (S25 run 2026-11-24: 50 of 63 kept lines)
+        for (String note : new String[] {
+                "[271338.294] xnuhost E drm2kgsl: trace: context made (xnu:backboardd) slice 0 [0x4000000000 +12G)",
+                "[271338.304] xnuhost E drm2kgsl: trace: context 16: S(0x4000,0x0)=0 P(0xe,0x4000000000)=0",
+                "[271338.298] xnuhost E drm2kgsl: DRM2KGSL_PWR_CONSTRAINT: queues that ask",
+                "[2.0] xnuhost E drm2kgsl: context 5: power constraint at the highest level",
+                "[2.0] xnuhost E drm2kgsl: context 7: constrained while it submits at an animation's rate",
+                "[2.0] xnuhost E drm2kgsl: clock hold: the top level from the render server's submissions to 150 ms after them",
+                "[2.0] xnuhost E drm2kgsl: vCPU uclamp.min 1024: 0 of 0 threads (ok)"}) {
+            assertFalse(note, HostedCrash.notable(note));
+        }
+        // and these are errors
+        assertTrue(HostedCrash.notable("[3.0] xnuhost E drm2kgsl: kgsl_note_reset:1455: queue 7: the GPU was reset with this context guilty"));
+        assertTrue(HostedCrash.notable("[3.0] xnuhost E drm2kgsl: kgsl_ccmd_gem_submit:2568: GPU_COMMAND failed: Resource deadlock would occur"));
+        assertTrue(HostedCrash.notable("[3.0] xnuhost E memory: vm.max_map_count is 0 and could not be raised to 1048576 (not root?)"));
+    }
+
+    @Test
+    public void theLastLineLeavesOutHeadingsAndTheTimeStamp() {
+        assertEquals("xnuhost: bad setting asoft-test-bad-setting",
+                HostedCrash.lastLine(Arrays.asList("--- the last 1 lines ---", "xnuhost: bad setting asoft-test-bad-setting")));
+        assertEquals("xnuhost I exit 4", HostedCrash.lastLine(PANIC_LOG));
+        assertEquals("xnuhost E gpu: x", HostedCrash.lastLine(Arrays.asList("[1.0] xnuhost E gpu: x (×4)", "  ")));
+        assertNull(HostedCrash.lastLine(Arrays.asList("--- the last 0 lines ---")));
+        assertNull(HostedCrash.lastLine(new ArrayList<String>()));
     }
 
     @Test
@@ -120,37 +145,44 @@ public class HostedCrashTest {
     public void theCauseSaysHowItEndedAndWhy() {
         HostedCrash.End e = end(exit(4));
         assertEquals("the iOS 27 kernel panicked (exit 4): panic(cpu 1 caller 0xfffffff0081d2c4c): \"zalloc: zone map exhausted\""
-                + " @zalloc.c:4512", HostedCrash.cause(e, HostedCrash.fatalLine(PANIC_LOG), HostedCrash.stopLine(PANIC_LOG)));
+                + " @zalloc.c:4512", HostedCrash.cause(e, HostedCrash.fatalLine(PANIC_LOG), HostedCrash.stopLine(PANIC_LOG),
+                HostedCrash.lastLine(PANIC_LOG)));
         // no panic line: xnuhost's own stop line says why
         assertEquals("the iOS 27 kernel panicked (exit 4): xnuhost said: kernel fault (reason 2, code 0)",
-                HostedCrash.cause(e, null, "kernel fault (reason 2, code 0)"));
-        // a stop line that only names a signal says nothing new
+                HostedCrash.cause(e, null, "kernel fault (reason 2, code 0)", "xnuhost I exit 4"));
+        // a stop line that only names a signal says nothing new, and an exit 0 takes no last line
         HostedCrash.End term = end(exit(0));
-        assertEquals("iOS 27 shut down", HostedCrash.cause(term, null, "signal 15 (reason 1, code 0)"));
-        // a SIGKILL: the service's words (the child process limit) stay whole
+        assertEquals("iOS 27 shut down", HostedCrash.cause(term, null, "signal 15 (reason 1, code 0)", "xnuhost I exit 0"));
+        // a SIGKILL: the service's words (the child process limit) stay whole, and its last line is whatever was logged then
         HostedCrash.End kill = end(signal(9));
         kill.how = HostedRun.exitText(signal(9), HostedPhantom.killText(36, HostedPhantom.State.IN_FORCE, 2_000_000));
-        String c = HostedCrash.cause(kill, null, null);
+        String c = HostedCrash.cause(kill, null, null, "xnuhost I baseband: qmux1 < NAS c2 ind");
         assertTrue(c, c.startsWith("xnuhost was ended by signal 9 (KILL); Android cut the child processes"));
+        assertFalse(c, c.contains("baseband"));
+        // a setup xnuhost could not do (S25 run 2026-11-24: an unknown dev setting): no stop line, its last line says why
+        HostedCrash.End setup = end(exit(2));
+        assertEquals("xnuhost did not start (exit 2: bad arguments, a failed setup, or the Data store is in use): its last line:"
+                + " xnuhost: bad setting asoft-test-bad-setting",
+                HostedCrash.cause(setup, null, null, "xnuhost: bad setting asoft-test-bad-setting"));
         // nothing said: the exit status
         HostedCrash.End bare = end(exit(5));
         bare.how = "";
-        assertEquals("xnuhost itself faulted (exit 5)", HostedCrash.cause(bare, null, null));
+        assertEquals("xnuhost itself faulted (exit 5)", HostedCrash.cause(bare, null, null, null));
         // the system ended the service and it ended xnuhost
         HostedCrash.End gone = end(exit(0));
         gone.serviceGone = true;
         assertEquals("Android ended the app's iOS 27 service while it ran, and the app ended xnuhost with it (iOS 27 shut down)",
-                HostedCrash.cause(gone, null, "signal 15 (reason 1, code 0)"));
+                HostedCrash.cause(gone, null, "signal 15 (reason 1, code 0)", null));
         // never longer than a record's cause line
         String longPanic = "panic(cpu 0 caller 0x1): " + new String(new char[2000]).replace('\0', 'x');
-        assertEquals(600, HostedCrash.cause(e, longPanic, null).length());
+        assertEquals(600, HostedCrash.cause(e, longPanic, null, null).length());
     }
 
     @Test
     public void theHeaderHasTheGuestRecordsFactsThenIos27sOwn() {
         HostedCrash.End e = end(exit(4));
         e.limitAtEnd = "IN_FORCE";
-        String cause = HostedCrash.cause(e, HostedCrash.fatalLine(PANIC_LOG), null);
+        String cause = HostedCrash.cause(e, HostedCrash.fatalLine(PANIC_LOG), null, null);
         LinkedHashMap<String, String> h = HostedCrash.header(HostedService.OS, e, cause, HostedCrash.fatalLine(PANIC_LOG), phone());
         assertEquals(Arrays.asList("os", "guest", "start", "uptime", "status", "crash", "cause", "fatal", "app", "engine", "phone",
                 "settings_enable_monitor_phantom_procs", "memory", "thermal", "hardware", "limit", "first_picture", "lowest_memavailable"),
@@ -220,7 +252,7 @@ public class HostedCrashTest {
     public void theRecordReadsBackAsIos27sGuestRecord() throws IOException {
         HostedCrash.End e = end(exit(4));
         String fatal = HostedCrash.fatalLine(PANIC_LOG);
-        String cause = HostedCrash.cause(e, fatal, HostedCrash.stopLine(PANIC_LOG));
+        String cause = HostedCrash.cause(e, fatal, HostedCrash.stopLine(PANIC_LOG), HostedCrash.lastLine(PANIC_LOG));
         // what CrashReport.write puts first, then the header and the two sections of captureHosted
         LinkedHashMap<String, String> h = new LinkedHashMap<>();
         h.put("id", "20261124-153000-xnuhost");
