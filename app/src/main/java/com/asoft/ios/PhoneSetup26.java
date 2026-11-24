@@ -1508,7 +1508,8 @@ final class PhoneSetup26 {
      */
     private static IOException stalled(Context c, File serial, MigrationWatch watch, MigrationWatch.Verdict v, long now, long min, int frames, String state) {
         long silent = watch.silentMin(now);
-        String kind = v == MigrationWatch.Verdict.STALL_CHURN ? "churn" : v == MigrationWatch.Verdict.STALL_DEAD ? "dead" : "silent";
+        boolean known = v == MigrationWatch.Verdict.STALL_KNOWN;
+        String kind = v == MigrationWatch.Verdict.STALL_CHURN ? "churn" : v == MigrationWatch.Verdict.STALL_DEAD ? "dead" : known ? "known" : "silent";
         File stalls = new File(work(c), "phone/stalls.txt");
         StallHistory h = StallHistory.load(stalls);
         int n = h.record("wallpaper", kind);
@@ -1521,6 +1522,9 @@ final class PhoneSetup26 {
         AppLog.note(c, "setup26: stall " + n + " (" + kind + ") at minute " + min + ": shell silent " + silent + " min, console pid max "
                 + watch.maxPid() + ", frames " + frames + ", " + SetupTick.engineText(err) + ", " + state
                 + "; the last 64 KB of console and QEMU's stderr are in phone/logs (wallpaper-*-stall-" + n + ".txt)");
+        if (known) {
+            return new IOException(StallHistory.userTextKnown(MigrationWatch.stallText(v, watch.sinceOnsetMin(now)), n));
+        }
         return new IOException(StallHistory.userText(MigrationWatch.stallText(v, silent), n));
     }
 

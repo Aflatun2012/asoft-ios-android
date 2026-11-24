@@ -80,6 +80,19 @@ final class StallHistory {
         return what + " Tap Resume: iOS starts this boot again. The log keeps what it printed.";
     }
 
+    /**
+     * What the user reads after the known stall (MigrationWatch.Verdict.STALL_KNOWN) ended the boot: that it is the known one,
+     * and that a Resume, which starts the boot again, is unlikely to help; the report is what does.
+     */
+    static String userTextKnown(String what, int n) {
+        String s = what + " Resume starts this boot again from the beginning and is unlikely to help."
+                + " A report helps: open Logs, share the log as a file and send it to the developer.";
+        if (n >= SetupLimits.STALLS_BEFORE_REPORT) {
+            s += " This is the " + ordinal(n) + " time in a row.";
+        }
+        return s;
+    }
+
     private static String ordinal(int n) {
         return n == 3 ? "third" : n == 4 ? "fourth" : n + "th";
     }
