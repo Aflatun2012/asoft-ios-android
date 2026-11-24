@@ -868,6 +868,20 @@ run_pre() {
     }'
 }
 
+# art_env: R-4.8: " -v NAME=value" for each of Android's runtime variables that is set here with a plain value
+# (letters, digits and / . _ : + - only); the session's app_process helpers (boot screen, display helper) need them,
+# and without them app_process starts nothing and says nothing (S25 Ultra, 2026-11-24)
+art_env() {
+  for _ae1 in BOOTCLASSPATH DEX2OATBOOTCLASSPATH SYSTEMSERVERCLASSPATH STANDALONE_SYSTEMSERVER_JARS ANDROID_ROOT \
+      ANDROID_DATA ANDROID_STORAGE ANDROID_ASSETS ANDROID_ART_ROOT ANDROID_I18N_ROOT ANDROID_TZDATA_ROOT; do
+    eval "_ae2=\${$_ae1:-}"
+    case $_ae2 in
+      '' | *[!A-Za-z0-9/._:+-]*) ;;
+      *) printf ' -v %s=%s' "$_ae1" "$_ae2" ;;
+    esac
+  done
+}
+
 # spawn_detached <name> <logfile> <script> <args...>: R-4.8 / R-4.10: start <stage>/bin/<script> detached in init's
 # mount namespace, output appended to the log, through env -i. SD_APP=1 adds ASOFT_APP=1 ASOFT_ACK=1.
 spawn_detached() {
@@ -885,6 +899,7 @@ spawn_detached() {
   _sd4="-I -v PATH=/system/bin:/system/xbin"
   if [ "${SD_APP:-0}" = 1 ]; then _sd4="$_sd4 -v ASOFT_APP=1 -v ASOFT_ACK=1"; fi
   if [ $TEST = 1 ]; then _sd4="$_sd4 -v ASOFT_TEST_ROOT=$ASOFT_TEST_ROOT"; fi
+  if [ "${SD_APP:-0}" = 1 ]; then _sd4="$_sd4$(art_env)"; fi
   set -f
   a_spawn "$_sd1" $_sd4 -o "$_sd2" -- "$@"
   _sd5=$?

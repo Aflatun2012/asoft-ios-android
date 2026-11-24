@@ -89,6 +89,15 @@ test_T29() {
   if session_is_stub; then
     assert_grep "$TD/stub_calls" '^--preflight bin/xnuhost 1 fast \| ASOFT_APP=1 ASOFT_ACK=1$'
   fi
+  # Android's runtime variables with plain values are passed on, after the others; one with another character is not
+  RUN_ENV="ANDROID_ROOT=/system BOOTCLASSPATH=/apex/a.jar:/system/b.jar ANDROID_ASSETS=/x;y HOME=/x"
+  rm -rf "$STAGE/control" "$STAGE/start.log"
+  : > "$TD/trace"
+  run_root start 102 1 bin/xnuhost 1 full 60
+  assert_rc 0
+  assert_trace_order "^SPAWN session [0-9]+ env -i PATH=/system/bin:/system/xbin ASOFT_APP=1 ASOFT_ACK=1 ASOFT_TEST_ROOT=$T BOOTCLASSPATH=/apex/a.jar:/system/b.jar ANDROID_ROOT=/system $_bb nsenter -t 1 -m -- .* --session bin/xnuhost 1 full 60\$"
+  assert_no_trace 'ANDROID_ASSETS'
+  assert_no_trace 'HOME'
 }
 reg T-29 start_spawns_the_session
 
