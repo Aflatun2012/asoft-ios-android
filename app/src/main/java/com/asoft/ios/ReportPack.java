@@ -12,12 +12,19 @@ import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 /**
- * The block a report carries its text in, so that the text rides in the issue's link and nothing is left on the clipboard:
- * a prefix that names the kind of block ("asoft-port-1:" for a port request) and then the lines (joined by LF, UTF-8) as raw
- * deflate in base64url without padding. The letters of base64url are not changed when the issue's link is encoded once more
- * (GitHub's sign-in page does that to carry it), which a percent-encoded text would be. {@link #wrap} breaks the block into
- * lines for the issue; {@link #decode} takes a block, or the whole issue text, and gives the lines back. Pure. Covered by
- * ReportPackTest; tools/port-request/decode.py reads the port request's blocks.
+ * How a report's text rides in the issue's link, so that nothing is left on the clipboard. Three things, all pure and with
+ * nothing of this app in them (JDK only, so the file can be copied to another branch as it is):
+ * <ul>
+ * <li>the block: a prefix that names the kind of block ("asoft-port-1:" for a port request) and then the lines (joined by LF,
+ * UTF-8) as raw deflate in base64url without padding. The letters of base64url are not changed when the issue's link is
+ * encoded once more (GitHub's sign-in page does that to carry it), which a percent-encoded text would be. {@link #wrap}
+ * breaks the block into lines for the issue; {@link #decode} takes a block, or the whole issue text, and gives the lines
+ * back;</li>
+ * <li>the link's length as the sign-in page carries it, {@link #signInLength}: the link encoded once more, which must stay
+ * within {@link #MAX_SIGN_IN} (measured 2026-11-10: a redirect of 7,695 characters was kept, one of about 7,970 was dropped);</li>
+ * <li>{@link #fit}: the loop that tries a report at one cut level after another, from the whole of it, until its link fits.</li>
+ * </ul>
+ * Covered by ReportPackTest; tools/port-request/decode.py reads the port request's blocks.
  */
 final class ReportPack {
     private ReportPack() {
@@ -25,6 +32,74 @@ final class ReportPack {
 
     /** Block lines in the issue are at most this long. */
     static final int WIDTH = 100;
+
+    /** The link, encoded once more as GitHub's sign-in page carries it, is at most this many characters. */
+    static final int MAX_SIGN_IN = 7500;
+
+    private static String enc(String s) {
+        try {
+            return java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** How long @url is when GitHub's sign-in page carries it in return_to: the link, encoded once more. */
+    static int signInLength(String url) {
+        return enc(url).length();
+    }
+
+    /** One try of a report at a cut level: its link, and what the caller wants kept of it. */
+    static final class Built<T> {
+        final String url;
+        final T value;
+
+        Built(String url, T value) {
+            this.url = url;
+            this.value = value;
+        }
+    }
+
+    /** Makes the report at @level (0: whole); adds a sentence to @notes for every cut it made at that level. */
+    interface Attempt<T> {
+        Built<T> at(int level, List<String> notes);
+    }
+
+    /** The try that was kept. */
+    static final class Fitted<T> {
+        final T value;
+        final String url;
+        final int level;
+        /** What the kept level cut, in the sentences its attempt gave. */
+        final List<String> notes;
+        final int signInLength;
+        /** The link is within the limit; false only for the last level, which is kept when nothing fits. */
+        final boolean fits;
+
+        Fitted(T value, String url, int level, List<String> notes, int signInLength, boolean fits) {
+            this.value = value;
+            this.url = url;
+            this.level = level;
+            this.notes = notes;
+            this.signInLength = signInLength;
+            this.fits = fits;
+        }
+    }
+
+    /**
+     * Tries @attempt at level 0, 1, ... @lastLevel and keeps the first whose link is within @maxSignIn; when none is, the last
+     * level, with {@code fits} false. A level's cuts include the ones of the levels before it (that is the attempt's business).
+     */
+    static <T> Fitted<T> fit(int lastLevel, int maxSignIn, Attempt<T> attempt) {
+        for (int level = 0; ; level++) {
+            List<String> notes = new ArrayList<>();
+            Built<T> built = attempt.at(level, notes);
+            int len = signInLength(built.url);
+            if (len <= maxSignIn || level >= lastLevel) {
+                return new Fitted<>(built.value, built.url, level, notes, len, len <= maxSignIn);
+            }
+        }
+    }
 
     static String encode(String prefix, List<String> lines) {
         byte[] raw = String.join("\n", lines).getBytes(StandardCharsets.UTF_8);

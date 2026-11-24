@@ -1,7 +1,5 @@
 package com.asoft.ios;
 
-import java.io.UnsupportedEncodingException;
-import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,8 +22,8 @@ final class PortRequest {
     /** The name of the block the facts are in (ReportPack's prefix). */
     static final String BLOCK = "asoft-port-1:";
 
-    /** The link as GitHub's sign-in page carries it (the link encoded once more) is at most this long. */
-    static final int MAX_SIGN_IN = 7500;
+    /** The link as GitHub's sign-in page carries it (the link encoded once more) is at most this long (ReportPack's limit). */
+    static final int MAX_SIGN_IN = ReportPack.MAX_SIGN_IN;
 
     /** What the request is for. */
     enum Kind { NEW_PORT, UPDATE }
@@ -61,17 +59,9 @@ final class PortRequest {
 
     // ---- the link ----
 
-    private static String enc(String s) {
-        try {
-            return URLEncoder.encode(s, "UTF-8").replace("+", "%20");
-        } catch (UnsupportedEncodingException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    /** How long @url is when GitHub's sign-in page carries it in return_to: the link, encoded once more. */
+    /** How long @url is when GitHub's sign-in page carries it in return_to: the link, encoded once more (ReportPack's). */
     static int signInLength(String url) {
-        return enc(url).length();
+        return ReportPack.signInLength(url);
     }
 
     // ---- the titles ----
@@ -325,28 +315,22 @@ final class PortRequest {
      * level at which it does. @reason: for an update, the maintainer's reason or the Android version line.
      */
     static Draft build(PortFacts full, Kind kind, String reason) {
-        String title = title(kind, full);
-        for (int level = 0; level <= LAST_LEVEL; level++) {
-            List<String> notes = new ArrayList<>();
+        final String title = title(kind, full);
+        ReportPack.Fitted<Object[]> kept = ReportPack.fit(LAST_LEVEL, MAX_SIGN_IN, (level, notes) -> {
             PortFacts f = shorten(full, level, notes);
-            // (the filter's count belongs to the whole read, whatever is cut)
-            PortFacts counted = f;
-            String body = body(counted, kind, reason, notes);
-            String url = CrashText.issueUrl(CrashReport.REPO, title, body);
-            int len = signInLength(url);
-            if (len <= MAX_SIGN_IN || level == LAST_LEVEL) {
-                List<String> readable = new ArrayList<>();
-                readable.add(title);
-                readable.add("");
-                readable.addAll(summaryLines(counted, kind, reason, notes, counted.dropped()));
-                readable.add("");
-                readable.add("The facts, all of which go into one packed block of the issue:");
-                readable.add("");
-                readable.addAll(counted.lines());
-                return new Draft(title, body, url, readable, notes, len <= MAX_SIGN_IN, len, counted);
-            }
-        }
-        throw new IllegalStateException("unreachable");
+            String body = body(f, kind, reason, notes);
+            return new ReportPack.Built<>(CrashText.issueUrl(CrashReport.REPO, title, body), new Object[] {f, body});
+        });
+        PortFacts counted = (PortFacts) kept.value[0];
+        List<String> readable = new ArrayList<>();
+        readable.add(title);
+        readable.add("");
+        readable.addAll(summaryLines(counted, kind, reason, kept.notes, counted.dropped()));
+        readable.add("");
+        readable.add("The facts, all of which go into one packed block of the issue:");
+        readable.add("");
+        readable.addAll(counted.lines());
+        return new Draft(title, (String) kept.value[1], kept.url, readable, kept.notes, kept.fits, kept.signInLength, counted);
     }
 
     // ---- the words the screens use ----
