@@ -23,8 +23,9 @@
 # awk: toybox has none (R-1.5). find_tools gives every script an awk: the system's own
 # when one is on PATH, else a shell function that runs the busybox's. have_awk tells
 # whether there is one at all (a script that must judge things with awk refuses when not).
-# Other variables used by callers of this block: SET (the set's folder, needed by
-# a_mount's cover emulation in test mode; default $TR/data/local/tmp/oneios).
+# Other variables used by callers of this block: V_RUNTIME, V_IMAGE, V_DATA (the real paths the cover
+# emulation of a_mount links to where no bind made the entry; app_load sets them, R-14.1).
+# app_load (R-14.1) sets APP_L APP PKG APP_UID APP_GID IMG_L IMG DATA_L DATA from bin/app.path.
 
 if [ -n "${ASOFT_TEST_ROOT:-}" ]; then
   TEST=1
@@ -217,7 +218,7 @@ a_signal() {
 # Test mode: --move fails when $TD/move_fail exists; each "--bind <source> <stage>/view/<name>" links
 # $TD/view/<name> to the source at once (the view is readable from the first bind on, R-6.31 step 7a);
 # a --move or --rbind to /data that succeeds completes $TD/view: it adds only the entries a bind did not make
-# (links runtime, image, data, session to the set and our session/, plus empty entries named in $TD/view_leak) and
+# (links runtime, image, data, session to the places of R-14.1 and our session/, plus empty entries named in $TD/view_leak) and
 # never replaces one a bind made, so a session that binds a wrong source stays wrong after the cover.
 a_mount() {
   if [ $TEST = 1 ]; then
@@ -240,10 +241,14 @@ a_mount() {
     done
     if [ "$_m2" = --move ] && [ -e "$TD/move_fail" ]; then return 1; fi
     if [ -n "$_m2" ] && [ "$_m3" = /data ]; then
-      _m4=${SET:-$TR/data/local/tmp/oneios}
       mkdir -p "$TD/view"
       for _m5 in runtime image data; do
-        if [ ! -e "$TD/view/$_m5" ] && [ ! -L "$TD/view/$_m5" ]; then ln -s "$_m4/$_m5" "$TD/view/$_m5"; fi
+        case $_m5 in
+          runtime) _m4=${V_RUNTIME:-$STAGE/runtime} ;;
+          image) _m4=${V_IMAGE:-$STAGE/image} ;;
+          *) _m4=${V_DATA:-$STAGE/data} ;;
+        esac
+        if [ ! -e "$TD/view/$_m5" ] && [ ! -L "$TD/view/$_m5" ]; then ln -s "$_m4" "$TD/view/$_m5"; fi
       done
       if [ ! -e "$TD/view/session" ] && [ ! -L "$TD/view/session" ]; then ln -s "$STAGE/session" "$TD/view/session"; fi
       if [ -f "$TD/view_leak" ]; then
@@ -407,13 +412,24 @@ a_exec() {
   exec env -i $_e1 "$@"
 }
 
-# a_run <cmd args...>: run any other acting command (vdc, wifictl, renice, ...); output stays the caller's
+# a_run <cmd args...>: run any other acting command (vdc, wifictl, renice, chown, chcon, ...); output stays the
+# caller's. Test mode: a command whose name (first word) is a line of $TD/run_fail is traced and then fails.
 a_run() {
   if [ $TEST = 1 ]; then
     _tr RUN "$*"
+    if [ -f "$TD/run_fail" ] && grep -qxF -- "$1" "$TD/run_fail"; then return 1; fi
     return 0
   fi
   "$@"
+}
+
+# a_sha256 <file>: "<sha-256> <file>" as sha256sum prints it (the stage's lists are made with it). Test mode traces
+# "RUN sha256sum <path>" first, so a hook of on_act can change the file after it was looked at (R-14.5, R-14.6).
+a_sha256() {
+  if [ $TEST = 1 ]; then
+    _tr RUN "sha256sum ${1#$TR}"
+  fi
+  sha256sum "$1" 2>/dev/null
 }
 
 # a_run_bg <cmd args...>: the same, in the background with stdin, stdout and stderr on /dev/null (R-1.6.6)
@@ -545,6 +561,95 @@ is_roots() {
   [ "${_r1%% *}" = "$OWNER_UID" ] || return 1
   _r2=${_r1#* }
   case $_r2 in ?????w*|????????w*) return 1 ;; esac
+  return 0
+}
+
+# is_apps <path>: R-14.2: not a link and owned by APP_UID (below the app's folder nothing else is checked: the folder
+# itself is mode 0700, see app_base_ok). A failed stat is "not the app's". Test mode: a path (as on the phone) that is
+# a line of $TD/other_owner (also when the path only leads there through links) has another owner.
+is_apps() {
+  [ -L "$1" ] && return 1
+  [ -n "$APP_UID" ] || return 1
+  _q1=$(stat -c '%u' "$1" 2>/dev/null) || return 1
+  if [ $TEST = 1 ] && [ -f "$TD/other_owner" ]; then
+    _q6=$(readlink -f "$1" 2>/dev/null)
+    if grep -qxF -- "${1#$TR}" "$TD/other_owner" || { [ -n "$_q6" ] && grep -qxF -- "${_q6#$TR}" "$TD/other_owner"; }; then _q1=-2; fi
+  fi
+  [ "$_q1" = "$APP_UID" ]
+}
+
+# apps_chain <dir>: every folder from the app's folder down to <dir> (a path under $APP) is a real folder and the app's
+apps_chain() {
+  _ac1=$APP
+  [ -d "$_ac1" ] && [ ! -L "$_ac1" ] && is_apps "$_ac1" || return 1
+  [ "$1" != "$APP" ] || return 0
+  _ac2=${1#"$APP"/}
+  [ "$_ac2" != "$1" ] || return 1
+  while [ -n "$_ac2" ]; do
+    _ac3=${_ac2%%/*}
+    if [ "$_ac3" = "$_ac2" ]; then _ac2=; else _ac2=${_ac2#*/}; fi
+    _ac1=$_ac1/$_ac3
+    [ -d "$_ac1" ] && [ ! -L "$_ac1" ] && is_apps "$_ac1" || return 1
+  done
+  return 0
+}
+
+# app_load: R-14.1, R-14.4. Reads bin/app.path (a regular file, root's, one of the two package folders) and sets
+# APP_L (the folder as the phone names it), APP (with the test prefix), PKG, the places IMG_L IMG DATA_L DATA of the
+# image set and the Data store, V_RUNTIME V_IMAGE V_DATA (for the cover emulation) and APP_UID APP_GID (the owner and
+# group of the folder; empty when it cannot be read). Fails when there is no usable app.path. Test mode: the file
+# $TD/app_uid holds a uid that stands in for the folder's.
+app_load() {
+  APP_L=
+  APP=
+  PKG=
+  APP_UID=
+  APP_GID=
+  _al1=$STAGE/bin/app.path
+  [ -f "$_al1" ] && [ ! -L "$_al1" ] && is_roots "$_al1" || return 1
+  rd1 "$_al1" || return 1
+  case $RD in
+    /data/data/com.asoft.ios|/data/data/com.asoft.ios.dev) ;;
+    *) return 1 ;;
+  esac
+  APP_L=$RD
+  APP=$TR$APP_L
+  PKG=${APP_L##*/}
+  IMG_L=$APP_L/files/hosted27/image
+  DATA_L=$APP_L/files/hosted27/run/data
+  IMG=$TR$IMG_L
+  DATA=$TR$DATA_L
+  V_RUNTIME=$STAGE/runtime
+  V_IMAGE=$IMG
+  V_DATA=$DATA
+  _al2=$(stat -c '%u %g' "$APP" 2>/dev/null) || _al2=
+  if [ -n "$_al2" ]; then
+    APP_UID=${_al2% *}
+    APP_GID=${_al2#* }
+  fi
+  if [ $TEST = 1 ] && [ -f "$TD/app_uid" ]; then
+    rd1 "$TD/app_uid"
+    APP_UID=$RD
+  fi
+  return 0
+}
+
+# app_base_ok: R-14.2: /data/data is a real folder owned by uid 0 or 1000 (test mode: or the invoking user) without
+# the other-write bit, the app's folder has no group or other permission at all (mode 0700), and the app's uid is in Android's range 10000 to 19999 (test mode: only with $TD/app_uid)
+app_base_ok() {
+  _ab1=${APP%/*}
+  [ -d "$_ab1" ] && [ ! -L "$_ab1" ] || return 1
+  _ab2=$(stat -c '%u %A' "$_ab1" 2>/dev/null) || return 1
+  case ${_ab2%% *} in 0|1000) ;; *) [ $TEST = 1 ] && [ "${_ab2%% *}" = "$MYUID" ] || return 1 ;; esac
+  case ${_ab2#* } in ????????w*) return 1 ;; esac
+  [ -d "$APP" ] && [ ! -L "$APP" ] || return 1
+  is_apps "$APP" || return 1
+  _ab3=$(stat -c '%A' "$APP" 2>/dev/null) || return 1
+  case $_ab3 in d???------) ;; *) return 1 ;; esac
+  if [ $TEST = 0 ] || [ -f "$TD/app_uid" ]; then
+    is_uint "$APP_UID" || return 1
+    [ "$APP_UID" -ge 10000 ] && [ "$APP_UID" -le 19999 ] || return 1
+  fi
   return 0
 }
 

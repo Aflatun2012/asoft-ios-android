@@ -32,6 +32,13 @@ final class RootedStatus {
     final String soc;
     final boolean runtimePresent;
     final boolean imagePresent;
+    /** SHA-256 of the stage's runtime.sha256 (R-14.5); null for "none" or when the row did not come (an old stage). */
+    final String runtimeList;
+    /** "image-lists present|none" said (R-14.6): false for an old stage that does not say. */
+    final boolean imageListsSaid;
+    final boolean imageListsPresent;
+    /** "owed", "given" or "none" (R-14.8); null when the row did not come. */
+    final String store;
     /** Never null. */
     final Json runtimeJson;
     final Json manifestJson;
@@ -64,7 +71,12 @@ final class RootedStatus {
     private RootedStatus(boolean answered, boolean stagePresent, Map<String, String> scripts, String busybox,
             String resetprop, String model, String device, String soc, boolean runtimePresent, boolean imagePresent,
             Json runtimeJson, Json manifestJson, boolean sessionOpen, String sessionState, String lastReturn,
-            long lastReturnAt, String lastReturnDetail) {
+            long lastReturnAt, String lastReturnDetail, String runtimeList, boolean imageListsSaid,
+            boolean imageListsPresent, String store) {
+        this.runtimeList = runtimeList;
+        this.imageListsSaid = imageListsSaid;
+        this.imageListsPresent = imageListsPresent;
+        this.store = store;
         this.answered = answered;
         this.stagePresent = stagePresent;
         this.scripts = scripts;
@@ -99,6 +111,10 @@ final class RootedStatus {
         String soc = null;
         boolean runtimePresent = false;
         boolean imagePresent = false;
+        String runtimeList = null;
+        boolean imageListsSaid = false;
+        boolean imageListsPresent = false;
+        String store = null;
         String[] jsonState = new String[JSON_FILES.length];
         long[] jsonBytes = {-1, -1};
         boolean sessionOpen = false;
@@ -163,6 +179,24 @@ final class RootedStatus {
                         runtimePresent = w[1].equals("present");
                     }
                     break;
+                case "runtime-list":
+                    if (w.length == 2 && RootedLauncher.isHex64(w[1])) {
+                        runtimeList = w[1];
+                    } else if (w.length == 2 && w[1].equals("none")) {
+                        runtimeList = null;
+                    }
+                    break;
+                case "image-lists":
+                    if (w.length == 2 && (w[1].equals("present") || w[1].equals("none"))) {
+                        imageListsSaid = true;
+                        imageListsPresent = w[1].equals("present");
+                    }
+                    break;
+                case "store":
+                    if (w.length == 2 && (w[1].equals("owed") || w[1].equals("given") || w[1].equals("none"))) {
+                        store = w[1];
+                    }
+                    break;
                 case "image":
                     if (w.length == 2 && (w[1].equals("present") || w[1].equals("none"))) {
                         imagePresent = w[1].equals("present");
@@ -201,7 +235,13 @@ final class RootedStatus {
         Json manifestJson = finishJson(jsonState[1], jsonBytes[1], texts[1]);
         return new RootedStatus(answered, stagePresent, Collections.unmodifiableMap(scripts), busybox, resetprop,
                 model, device, soc, runtimePresent, imagePresent, runtimeJson, manifestJson, sessionOpen,
-                sessionState, lastReturn, lastReturnAt, lastReturnDetail);
+                sessionState, lastReturn, lastReturnAt, lastReturnDetail, runtimeList, imageListsSaid, imageListsPresent,
+                store);
+    }
+
+    /** The Data store is owed to the app (R-14.8): a rooted session left its files with root's owner. */
+    boolean storeOwed() {
+        return "owed".equals(store);
     }
 
     /** The scripts of {@code mine} (name to sha256) that the stage lacks or holds with another hash, in the order of {@code mine}. */

@@ -173,12 +173,14 @@ write_fake() {
 }
 
 # new_phone: the skeleton of the fake phone in $T (made by the runner): folders, fake commands, empty trace.
-# Sets T TD STAGE SET TW SH. Nothing of the phone's content yet: see good_phone.
+# Sets T TD STAGE APP IMG DATA TW SH (APP: the fake app's folder, IMG its image set, DATA its Data store). Nothing of the phone's content yet: see good_phone.
 new_phone() {
   [ -n "${T:-}" ] || T=$(mktemp -d "${TMPDIR:-/tmp}/asoft-phone.XXXXXX")
   TD=$T/.asoft
   STAGE=$T/data/adb/asoft-ios
-  SET=$T/data/local/tmp/oneios
+  APP=$T/data/data/com.asoft.ios.dev
+  IMG=$APP/files/hosted27/image
+  DATA=$APP/files/hosted27/run/data
   [ -n "${TW:-}" ] || { TW=$(mktemp -d "${TMPDIR:-/tmp}/asoft-work.XXXXXX"); SKIPF=$TW/skip; }
   SCRIPTS=${ASOFT_SCRIPTS:-$SCRIPTS}
   RUN_IN=/dev/null
@@ -255,6 +257,20 @@ case " $* " in
     case $last in
       */data) if [ -f "$ASOFT_TEST_ROOT/.asoft/statfs" ]; then cat "$ASOFT_TEST_ROOT/.asoft/statfs"; exit 0; fi ;;
     esac ;;
+esac
+# %C (the SELinux context) comes from the store_context fixture (default: an app data context)
+case " $* " in
+  *%C*)
+    ctx=u:object_r:app_data_file:s0:c35,c258,c512,c768
+    if [ -f "$ASOFT_TEST_ROOT/.asoft/store_context" ]; then ctx=$(cat "$ASOFT_TEST_ROOT/.asoft/store_context"); fi
+    n=$#
+    while [ $n -gt 0 ]; do
+      a=$1
+      shift
+      case $a in *%C*) a=$(printf '%s' "$a" | sed "s|%C|$ctx|g") ;; esac
+      set -- "$@" "$a"
+      n=$((n - 1))
+    done ;;
 esac
 for s in /usr/bin/stat /bin/stat; do
   [ -x "$s" ] && exec "$s" "$@"
@@ -551,36 +567,44 @@ ph_bootpath() {
 
 # ph_runtime: runtime/ with runtime.json, bin/xnuhost (an arm64 ELF header, executable) and runtime.sha256
 ph_runtime() {
-  mkdir -p "$SET/runtime/bin" "$SET/data"
-  printf '%s\n' '{"xnuhost":"bin/xnuhost","session_abi":1,"image_formats":["asoft1"]}' > "$SET/runtime/runtime.json"
-  printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000' > "$SET/runtime/bin/xnuhost"
-  printf 'padding of the fake engine\n' >> "$SET/runtime/bin/xnuhost"
-  chmod 700 "$SET/runtime/bin/xnuhost"
-  chmod 600 "$SET/runtime/runtime.json"
-  chmod 700 "$SET" "$SET/runtime" "$SET/runtime/bin" "$SET/data"
+  mkdir -p "$STAGE/runtime/bin"
+  printf '%s\n' '{"xnuhost":"bin/xnuhost","session_abi":1,"image_formats":["asoft1"]}' > "$STAGE/runtime/runtime.json"
+  printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000' > "$STAGE/runtime/bin/xnuhost"
+  printf 'padding of the fake engine\n' >> "$STAGE/runtime/bin/xnuhost"
+  chmod 700 "$STAGE/runtime/bin/xnuhost"
+  chmod 600 "$STAGE/runtime/runtime.json"
+  chmod 700 "$STAGE/runtime" "$STAGE/runtime/bin"
   ph_runtime_sums
 }
 # ph_runtime_sums: rewrite runtime.sha256 for the files now in runtime/
 ph_runtime_sums() {
-  (cd "$SET/runtime" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r _f; do sha256sum "$_f"; done) > "$SET/runtime.sha256"
-  chmod 600 "$SET/runtime.sha256"
+  (cd "$STAGE/runtime" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r _f; do sha256sum "$_f"; done) > "$STAGE/runtime.sha256"
+  chmod 600 "$STAGE/runtime.sha256"
+}
+# ph_app: the fake app's folder as Android makes it (mode 0700, the invoking user's), its files/ chain, the Data store
+# and bin/app.path naming it
+ph_app() {
+  mkdir -p "$IMG" "$DATA"
+  chmod 700 "$T/data/data" "$APP"
+  printf '%s\n' /data/data/com.asoft.ios.dev > "$STAGE/bin/app.path"
+  chmod 600 "$STAGE/bin/app.path"
 }
 # ph_image: image/ with manifest.json and os.img (small), image.sha256 and image.ids
 ph_image() {
-  mkdir -p "$SET/image"
-  printf '%s\n' '{"format":"asoft1","version":"27.2","build":"24B119","device":"vphone"}' > "$SET/image/manifest.json"
-  printf 'a small fake disk image\n' > "$SET/image/os.img"
-  chmod 600 "$SET/image/manifest.json" "$SET/image/os.img"
-  chmod 700 "$SET/image"
+  mkdir -p "$IMG"
+  printf '%s\n' '{"format":"asoft1","version":"27.2","build":"24B119","device":"vphone"}' > "$IMG/manifest.json"
+  printf 'a small fake disk image\n' > "$IMG/os.img"
+  chmod 600 "$IMG/manifest.json" "$IMG/os.img"
+  chmod 700 "$IMG"
   ph_image_sums
 }
 # ph_image_sums: rewrite image.sha256 and image.ids for the files now in image/
 ph_image_sums() {
-  (cd "$SET/image" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r _f; do sha256sum "$_f"; done) > "$SET/image.sha256"
-  (cd "$SET/image" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r _f; do
+  (cd "$IMG" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r _f; do sha256sum "$_f"; done) > "$STAGE/image.sha256"
+  (cd "$IMG" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r _f; do
     printf '%s %s\n' "$(stat -c '%d:%i:%s:%Y' "$_f")" "$_f"
-  done) > "$SET/image.ids"
-  chmod 600 "$SET/image.sha256" "$SET/image.ids"
+  done) > "$STAGE/image.ids"
+  chmod 600 "$STAGE/image.sha256" "$STAGE/image.ids"
 }
 
 # good_phone [s24|s25]: a fake phone on which, by the letter of section 5, the preflight passes
@@ -594,6 +618,7 @@ good_phone() {
   ph_misc
   stage_direct
   ph_bootpath
+  ph_app
   ph_runtime
   ph_image
 }

@@ -2,7 +2,7 @@
 # asoft_root.sh: the root script of ASoftware iOS's rooted mode (specification section 4).
 # It is run by the launcher, as root, with one verb and its arguments. It parses them, answers in the
 # line format of R-4.2 and starts the session script or the return script; it holds no session logic.
-# Verbs: setup status put preflight start return logs logfile.
+# Verbs: setup status put preflight start return logs logfile runtime image-list store-fix.
 #
 # Answer lines on standard output, nothing else:
 #   @@STEP text     @@RESULT row     | data row     and exactly one closing line:
@@ -37,8 +37,9 @@ export LC_ALL
 # awk: toybox has none (R-1.5). find_tools gives every script an awk: the system's own
 # when one is on PATH, else a shell function that runs the busybox's. have_awk tells
 # whether there is one at all (a script that must judge things with awk refuses when not).
-# Other variables used by callers of this block: SET (the set's folder, needed by
-# a_mount's cover emulation in test mode; default $TR/data/local/tmp/oneios).
+# Other variables used by callers of this block: V_RUNTIME, V_IMAGE, V_DATA (the real paths the cover
+# emulation of a_mount links to where no bind made the entry; app_load sets them, R-14.1).
+# app_load (R-14.1) sets APP_L APP PKG APP_UID APP_GID IMG_L IMG DATA_L DATA from bin/app.path.
 
 if [ -n "${ASOFT_TEST_ROOT:-}" ]; then
   TEST=1
@@ -231,7 +232,7 @@ a_signal() {
 # Test mode: --move fails when $TD/move_fail exists; each "--bind <source> <stage>/view/<name>" links
 # $TD/view/<name> to the source at once (the view is readable from the first bind on, R-6.31 step 7a);
 # a --move or --rbind to /data that succeeds completes $TD/view: it adds only the entries a bind did not make
-# (links runtime, image, data, session to the set and our session/, plus empty entries named in $TD/view_leak) and
+# (links runtime, image, data, session to the places of R-14.1 and our session/, plus empty entries named in $TD/view_leak) and
 # never replaces one a bind made, so a session that binds a wrong source stays wrong after the cover.
 a_mount() {
   if [ $TEST = 1 ]; then
@@ -254,10 +255,14 @@ a_mount() {
     done
     if [ "$_m2" = --move ] && [ -e "$TD/move_fail" ]; then return 1; fi
     if [ -n "$_m2" ] && [ "$_m3" = /data ]; then
-      _m4=${SET:-$TR/data/local/tmp/oneios}
       mkdir -p "$TD/view"
       for _m5 in runtime image data; do
-        if [ ! -e "$TD/view/$_m5" ] && [ ! -L "$TD/view/$_m5" ]; then ln -s "$_m4/$_m5" "$TD/view/$_m5"; fi
+        case $_m5 in
+          runtime) _m4=${V_RUNTIME:-$STAGE/runtime} ;;
+          image) _m4=${V_IMAGE:-$STAGE/image} ;;
+          *) _m4=${V_DATA:-$STAGE/data} ;;
+        esac
+        if [ ! -e "$TD/view/$_m5" ] && [ ! -L "$TD/view/$_m5" ]; then ln -s "$_m4" "$TD/view/$_m5"; fi
       done
       if [ ! -e "$TD/view/session" ] && [ ! -L "$TD/view/session" ]; then ln -s "$STAGE/session" "$TD/view/session"; fi
       if [ -f "$TD/view_leak" ]; then
@@ -421,13 +426,24 @@ a_exec() {
   exec env -i $_e1 "$@"
 }
 
-# a_run <cmd args...>: run any other acting command (vdc, wifictl, renice, ...); output stays the caller's
+# a_run <cmd args...>: run any other acting command (vdc, wifictl, renice, chown, chcon, ...); output stays the
+# caller's. Test mode: a command whose name (first word) is a line of $TD/run_fail is traced and then fails.
 a_run() {
   if [ $TEST = 1 ]; then
     _tr RUN "$*"
+    if [ -f "$TD/run_fail" ] && grep -qxF -- "$1" "$TD/run_fail"; then return 1; fi
     return 0
   fi
   "$@"
+}
+
+# a_sha256 <file>: "<sha-256> <file>" as sha256sum prints it (the stage's lists are made with it). Test mode traces
+# "RUN sha256sum <path>" first, so a hook of on_act can change the file after it was looked at (R-14.5, R-14.6).
+a_sha256() {
+  if [ $TEST = 1 ]; then
+    _tr RUN "sha256sum ${1#$TR}"
+  fi
+  sha256sum "$1" 2>/dev/null
 }
 
 # a_run_bg <cmd args...>: the same, in the background with stdin, stdout and stderr on /dev/null (R-1.6.6)
@@ -562,6 +578,95 @@ is_roots() {
   return 0
 }
 
+# is_apps <path>: R-14.2: not a link and owned by APP_UID (below the app's folder nothing else is checked: the folder
+# itself is mode 0700, see app_base_ok). A failed stat is "not the app's". Test mode: a path (as on the phone) that is
+# a line of $TD/other_owner (also when the path only leads there through links) has another owner.
+is_apps() {
+  [ -L "$1" ] && return 1
+  [ -n "$APP_UID" ] || return 1
+  _q1=$(stat -c '%u' "$1" 2>/dev/null) || return 1
+  if [ $TEST = 1 ] && [ -f "$TD/other_owner" ]; then
+    _q6=$(readlink -f "$1" 2>/dev/null)
+    if grep -qxF -- "${1#$TR}" "$TD/other_owner" || { [ -n "$_q6" ] && grep -qxF -- "${_q6#$TR}" "$TD/other_owner"; }; then _q1=-2; fi
+  fi
+  [ "$_q1" = "$APP_UID" ]
+}
+
+# apps_chain <dir>: every folder from the app's folder down to <dir> (a path under $APP) is a real folder and the app's
+apps_chain() {
+  _ac1=$APP
+  [ -d "$_ac1" ] && [ ! -L "$_ac1" ] && is_apps "$_ac1" || return 1
+  [ "$1" != "$APP" ] || return 0
+  _ac2=${1#"$APP"/}
+  [ "$_ac2" != "$1" ] || return 1
+  while [ -n "$_ac2" ]; do
+    _ac3=${_ac2%%/*}
+    if [ "$_ac3" = "$_ac2" ]; then _ac2=; else _ac2=${_ac2#*/}; fi
+    _ac1=$_ac1/$_ac3
+    [ -d "$_ac1" ] && [ ! -L "$_ac1" ] && is_apps "$_ac1" || return 1
+  done
+  return 0
+}
+
+# app_load: R-14.1, R-14.4. Reads bin/app.path (a regular file, root's, one of the two package folders) and sets
+# APP_L (the folder as the phone names it), APP (with the test prefix), PKG, the places IMG_L IMG DATA_L DATA of the
+# image set and the Data store, V_RUNTIME V_IMAGE V_DATA (for the cover emulation) and APP_UID APP_GID (the owner and
+# group of the folder; empty when it cannot be read). Fails when there is no usable app.path. Test mode: the file
+# $TD/app_uid holds a uid that stands in for the folder's.
+app_load() {
+  APP_L=
+  APP=
+  PKG=
+  APP_UID=
+  APP_GID=
+  _al1=$STAGE/bin/app.path
+  [ -f "$_al1" ] && [ ! -L "$_al1" ] && is_roots "$_al1" || return 1
+  rd1 "$_al1" || return 1
+  case $RD in
+    /data/data/com.asoft.ios|/data/data/com.asoft.ios.dev) ;;
+    *) return 1 ;;
+  esac
+  APP_L=$RD
+  APP=$TR$APP_L
+  PKG=${APP_L##*/}
+  IMG_L=$APP_L/files/hosted27/image
+  DATA_L=$APP_L/files/hosted27/run/data
+  IMG=$TR$IMG_L
+  DATA=$TR$DATA_L
+  V_RUNTIME=$STAGE/runtime
+  V_IMAGE=$IMG
+  V_DATA=$DATA
+  _al2=$(stat -c '%u %g' "$APP" 2>/dev/null) || _al2=
+  if [ -n "$_al2" ]; then
+    APP_UID=${_al2% *}
+    APP_GID=${_al2#* }
+  fi
+  if [ $TEST = 1 ] && [ -f "$TD/app_uid" ]; then
+    rd1 "$TD/app_uid"
+    APP_UID=$RD
+  fi
+  return 0
+}
+
+# app_base_ok: R-14.2: /data/data is a real folder owned by uid 0 or 1000 (test mode: or the invoking user) without
+# the other-write bit, the app's folder has no group or other permission at all (mode 0700), and the app's uid is in Android's range 10000 to 19999 (test mode: only with $TD/app_uid)
+app_base_ok() {
+  _ab1=${APP%/*}
+  [ -d "$_ab1" ] && [ ! -L "$_ab1" ] || return 1
+  _ab2=$(stat -c '%u %A' "$_ab1" 2>/dev/null) || return 1
+  case ${_ab2%% *} in 0|1000) ;; *) [ $TEST = 1 ] && [ "${_ab2%% *}" = "$MYUID" ] || return 1 ;; esac
+  case ${_ab2#* } in ????????w*) return 1 ;; esac
+  [ -d "$APP" ] && [ ! -L "$APP" ] || return 1
+  is_apps "$APP" || return 1
+  _ab3=$(stat -c '%A' "$APP" 2>/dev/null) || return 1
+  case $_ab3 in d???------) ;; *) return 1 ;; esac
+  if [ $TEST = 0 ] || [ -f "$TD/app_uid" ]; then
+    is_uint "$APP_UID" || return 1
+    [ "$APP_UID" -ge 10000 ] && [ "$APP_UID" -le 19999 ] || return 1
+  fi
+  return 0
+}
+
 # is_uint <text>: only digits (at least one); is_int also allows a leading minus
 is_uint() {
   case $1 in ''|*[!0-9]*) return 1 ;; esac
@@ -650,9 +755,8 @@ kill_by_file() {
 }
 # LAYER-END
 
-# The set (R-1.8); only read here.
-SET=$TR/data/local/tmp/oneios
-VERBS='status|setup|put|preflight|start|return|logs|logfile'
+# R-14.1 says where runtime, image and Data store are; app_load (the layer) sets those paths.
+VERBS='status|setup|put|preflight|start|return|logs|logfile|runtime|image-list|store-fix'
 
 # ---- answers ---------------------------------------------------------------------------------
 
@@ -925,11 +1029,12 @@ tool_path() {
   if [ -z "$1" ]; then printf 'none'; else printf '%s' "${1#$TR}"; fi
 }
 
-# json_rows <dir> <name>: R-4.4 item 6 for $SET/<dir>/<name>
+# json_rows <file> <name> <is_roots|is_apps>: R-4.4 item 6 for the file; the last argument names the owner test
+# (the runtime's file must be root's, the image set's manifest the app's)
 json_rows() {
-  _jf=$SET/$1/$2
+  _jf=$1
   if [ ! -e "$_jf" ] && [ ! -L "$_jf" ]; then result "json $2 none"; return 0; fi
-  if ! plain_file "$_jf" || ! is_roots "$_jf"; then result "json $2 untrusted"; return 0; fi
+  if ! plain_file "$_jf" || ! $3 "$_jf"; then result "json $2 untrusted"; return 0; fi
   _js=$(stat -c %s "$_jf" 2>/dev/null)
   if num_gt "${_js:-0}" 65536; then result "json $2 toolarge $_js"; return 0; fi
   result "json $2 ${_js:-0}"
@@ -944,16 +1049,30 @@ verb_status() {
     finish_ok status
   fi
   result "stage present"
-  for _n in asoft_session.sh asoft_return.sh boot.path; do
+  for _n in asoft_session.sh asoft_return.sh boot.path app.path; do
     result "script $_n $(file_sha "$STAGE/bin/$_n")"
   done
   result "tools busybox $(tool_path "$BUSYBOX") resetprop $(tool_path "$RESETPROP")"
   result "device $(word "$(getprop ro.product.model)") $(word "$(getprop ro.product.device)") $(word "$(getprop ro.soc.model)")"
-  if plain_file "$SET/runtime/runtime.json"; then result "runtime present"; else result "runtime none"; fi
-  if plain_file "$SET/image/manifest.json"; then result "image present"; else result "image none"; fi
-  json_rows runtime runtime.json
-  json_rows image manifest.json
+  app_load || true
+  if plain_file "$STAGE/runtime/runtime.json"; then result "runtime present"; else result "runtime none"; fi
+  result "runtime-list $(file_sha "$STAGE/runtime.sha256")"
+  if [ -n "$APP" ] && plain_file "$IMG/manifest.json"; then result "image present"; else result "image none"; fi
+  if plain_file "$STAGE/image.sha256" && is_roots "$STAGE/image.sha256" && plain_file "$STAGE/image.ids" && is_roots "$STAGE/image.ids"; then
+    result "image-lists present"
+  else
+    result "image-lists none"
+  fi
+  json_rows "$STAGE/runtime/runtime.json" runtime.json is_roots
+  json_rows "${IMG:-$STAGE/no-image}/manifest.json" manifest.json is_apps
   session_row
+  if [ $S_OPEN = 0 ] && plain_file "$STAGE/control/store.owner" && [ ! -e "$STAGE/control/store.given" ]; then
+    result "store owed"
+  elif plain_file "$STAGE/control/store.owner" && [ -e "$STAGE/control/store.given" ]; then
+    result "store given"
+  else
+    result "store none"
+  fi
   _oc=
   if [ -f "$STAGE/return.outcome" ] && is_roots "$STAGE/return.outcome"; then
     rd1 "$STAGE/return.outcome"
@@ -1003,6 +1122,7 @@ verb_put() {
   case $_pn in
     asoft_session.sh|asoft_return.sh) _pm=1048576 ;;
     boot.path) _pm=512 ;;
+    app.path) _pm=64 ;;
     *) usage "put <name> <bytes> <sha256>" ;;
   esac
   match '^[1-9][0-9]{0,6}$' "$_pb" && num_ge "$_pm" "$_pb" || usage "put <name> <bytes> <sha256>"
@@ -1017,14 +1137,18 @@ verb_put() {
   [ "$_pz" = "$_pb" ] || put_refuse "$_pw" "the file came in damaged or short (short input)"
   _ph=$(sha256sum "$_pw" 2>/dev/null)
   [ "${_ph%% *}" = "$_ps" ] || put_refuse "$_pw" "the file came in damaged or short (checksum differs)"
-  if [ "$_pn" = boot.path ]; then
+  if [ "$_pn" = boot.path ] || [ "$_pn" = app.path ]; then
     _pl=$(tr -cd '\n' < "$_pw" | awk 'END { print NR }')
-    [ "$_pl" -le 1 ] || put_refuse "$_pw" "boot.path must be one line"
-    if [ "$_pl" = 1 ] && [ "$(tail_hex "$_pw")" != 0a ]; then put_refuse "$_pw" "boot.path must be one line"; fi
+    [ "$_pl" -le 1 ] || put_refuse "$_pw" "$_pn must be one line"
+    if [ "$_pl" = 1 ] && [ "$(tail_hex "$_pw")" != 0a ]; then put_refuse "$_pw" "$_pn must be one line"; fi
     _pp=$(cat "$_pw")
-    match '^[A-Za-z0-9._/=~+-]+$' "$_pp" && [ ${#_pp} -le 300 ] || put_refuse "$_pw" "boot.path is not a plain path"
-    case $_pp in *..*) put_refuse "$_pw" "boot.path must not contain .." ;; esac
-    match '^/data/app/[^/]+/com\.asoft\.ios[^/]*/base\.apk$' "$_pp" || put_refuse "$_pw" "boot.path is not this app's apk"
+    match '^[A-Za-z0-9._/=~+-]+$' "$_pp" && [ ${#_pp} -le 300 ] || put_refuse "$_pw" "$_pn is not a plain path"
+    case $_pp in *..*) put_refuse "$_pw" "$_pn must not contain .." ;; esac
+    if [ "$_pn" = boot.path ]; then
+      match '^/data/app/[^/]+/com\.asoft\.ios[^/]*/base\.apk$' "$_pp" || put_refuse "$_pw" "boot.path is not this app's apk"
+    else
+      match '^/data/data/com\.asoft\.ios(\.dev)?$' "$_pp" || put_refuse "$_pw" "app.path is not this app's data folder"
+    fi
     _pmode=0600
   else
     [ "$(head -n 1 "$_pw")" = '#!/system/bin/sh' ] || put_refuse "$_pw" "the script does not start with #!/system/bin/sh"
@@ -1235,6 +1359,234 @@ verb_logfile() {
   finish_ok logfile
 }
 
+# ---- runtime, image-list, store-fix (section 14) --------------------------------------------------
+
+# list_parse <file>: the lines of a sha256 list. "G <hash> <name>" for each good line; at the end one
+# "B <text>" line naming the first three bad lines (malformed, bad name, duplicate name) when there were any.
+list_parse() {
+  awk '
+    function segok(s) { return s ~ /^[A-Za-z0-9_][A-Za-z0-9._+-]*$/ }
+    {
+      line = $0
+      name = ""
+      ok = 0
+      if (length(line) > 65) {
+        h = substr(line, 1, 64)
+        r = substr(line, 65)
+        if (h ~ /^[0-9a-f]+$/) {
+          if (substr(r, 1, 2) == "  " || substr(r, 1, 2) == " *") name = substr(r, 3)
+          else if (substr(r, 1, 1) == " ") name = substr(r, 2)
+          if (name != "" && length(name) <= 200 && index(name, "..") == 0) {
+            m = split(name, S, "/")
+            ok = 1
+            for (i = 1; i <= m; i++) if (!segok(S[i])) ok = 0
+          }
+        }
+      }
+      why = "malformed line"
+      if (ok && (name in seen)) { ok = 0; why = "name listed twice" }
+      if (ok) { seen[name] = 1; print "G " h " " name }
+      else { if (nb < 3) bad = bad (nb ? "; " : "") "line " NR " (" why "): " substr(line, 1, 60); nb++ }
+    }
+    END { if (nb) print "B " bad }' "$1"
+}
+
+# list_has_name <good lines> <name>
+list_has_name() {
+  printf '%s\n' "$1" | awk -v n="$2" '$1 == "G" && $3 == n { f = 1 } END { exit !f }'
+}
+
+# unlisted_in <dir> <good lines>: up to three non-directory entries of the folder (a link counts) that the list does not name
+unlisted_in() {
+  { printf '%s\n' "$2" | sed -n 's/^G [0-9a-f]* //p'; printf '%s\n' '@@'; find "$1" ! -type d 2>/dev/null; } | awk -v pre="$1/" '
+    $0 == "@@" { listed = 1; next }
+    !listed { L[$0] = 1; next }
+    {
+      n = $0
+      if (index(n, pre) == 1) n = substr(n, length(pre) + 1)
+      if (!(n in L)) { if (c < 3) out = out (c ? ", " : "") n; c++ }
+    }
+    END { if (c) print out }'
+}
+
+# foreign_below <dir>: the first folder at or below dir that is not the app's
+foreign_below() {
+  find "$1" -type d 2>/dev/null | while read -r _fb; do
+    if ! is_apps "$_fb"; then printf '%s\n' "$_fb"; break; fi
+  done
+}
+
+# listed_files <dir> <good lines>: the first problem of the listed files as "P <text>", else "K <bytes>" (their sizes
+# added up with awk); every one must be a regular file, not a link, and the app's
+listed_files() {
+  printf '%s\n' "$2" | {
+    _lfb=0
+    while read -r _lfg _lfh _lfn; do
+      [ "$_lfg" = G ] || continue
+      _lff=$1/$_lfn
+      if [ -L "$_lff" ] || [ ! -f "$_lff" ]; then printf 'P %s is missing, is a link or is not a regular file\n' "$_lfn"; exit 0; fi
+      if ! is_apps "$_lff"; then printf "P %s is not the app's\n" "$_lfn"; exit 0; fi
+      _lfz=$(stat -c %s "$_lff" 2>/dev/null)
+      _lfb=$(calc "$_lfb" + "${_lfz:-0}")
+    done
+    printf 'K %s\n' "$_lfb"
+  }
+}
+
+# no_session <what>: refuse when a session is open (R-2.7)
+no_session() {
+  session_status
+  if [ $S_OPEN = 1 ]; then refuse "a session is open; $1"; fi
+}
+
+verb_runtime() {
+  [ $# -eq 1 ] && [ "$1" = none ] || usage "runtime none"
+  no_session "the runtime is never replaced under a running session"
+  app_load || refuse "bin/app.path is missing or not root's; put it again"
+  _rsrc=$APP/files/rooted/runtime
+  _rlst=$APP/files/rooted/runtime.sha256
+  apps_chain "$_rsrc" || refuse "no runtime folder of the app's at files/rooted/runtime (absent, or another owner)"
+  { plain_file "$_rlst" && is_apps "$_rlst"; } || refuse "no runtime list of the app's at files/rooted/runtime.sha256 (absent, or another owner)"
+  [ -s "$_rlst" ] || refuse "the app's runtime list is empty"
+  _rgood=$(list_parse "$_rlst")
+  _rx=$(printf '%s\n' "$_rgood" | sed -n 's/^B //p')
+  [ -z "$_rx" ] || refuse "the app's runtime list has bad lines: $_rx"
+  list_has_name "$_rgood" runtime.json || refuse "the app's runtime list does not name runtime.json"
+  _rx=$(printf '%s\n' "$_rgood" | awk '$1 == "G" && ($3 == "xnuhost.conf" || $3 ~ /\/xnuhost\.conf$/) { print $3; exit }')
+  [ -z "$_rx" ] || refuse "the app's runtime list names $_rx; this mode takes its identity from the image set"
+  _rn=$(printf '%s\n' "$_rgood" | grep -c '^G ')
+  [ "$_rn" -le 256 ] || refuse "the app's runtime list names $_rn files, more than 256"
+  _rx=$(unlisted_in "$_rsrc" "$_rgood")
+  [ -z "$_rx" ] || refuse "files in the app's runtime folder that are not on its list: $_rx"
+  _rv=$(listed_files "$_rsrc" "$_rgood")
+  case $_rv in
+    K*) ;;
+    P*) refuse "the app's runtime: ${_rv#P }" ;;
+    *) refuse "the app's runtime: the check gave no answer" ;;
+  esac
+  _rbytes=${_rv#K }
+  num_ge 268435456 "$_rbytes" || refuse "the app's runtime holds $_rbytes bytes, more than 268435456"
+  _rx=$(foreign_below "$_rsrc")
+  [ -z "$_rx" ] || refuse "the app's runtime has a folder that is not the app's: ${_rx#$_rsrc/}"
+  # nothing was changed so far
+  _rnew=$STAGE/runtime.new
+  _rnewl=$STAGE/runtime.sha256.new
+  rm -rf "$_rnew" "$_rnewl"
+  mkdir "$_rnew" 2>/dev/null && own_root "$_rnew" 0700 || fail "could not make runtime.new"
+  ( set -C; printf '%s\n' "$_rgood" | awk '$1 == "G" { print $2 "  " $3 }' > "$_rnewl" ) 2>/dev/null || { rm -rf "$_rnew"; fail "could not make runtime.sha256.new"; }
+  own_root "$_rnewl" 0600 || { rm -rf "$_rnew" "$_rnewl"; fail "could not set runtime.sha256.new up"; }
+  while read -r _rh _rname; do
+    _rd=${_rname%/*}
+    if [ "$_rd" != "$_rname" ]; then mkdir -p "$_rnew/$_rd" 2>/dev/null || { rm -rf "$_rnew" "$_rnewl"; fail "could not make a folder for $_rname"; }; fi
+    cp "$_rsrc/$_rname" "$_rnew/$_rname" 2>/dev/null || { rm -rf "$_rnew" "$_rnewl"; fail "could not copy $_rname"; }
+    _rm=0600
+    case $(stat -c %A "$_rsrc/$_rname" 2>/dev/null) in ???x*) _rm=0700 ;; esac
+    own_root "$_rnew/$_rname" "$_rm" || { rm -rf "$_rnew" "$_rnewl"; fail "could not set the owner of $_rname"; }
+    _rc=$(a_sha256 "$_rnew/$_rname")
+    if [ "${_rc%% *}" != "$_rh" ]; then
+      rm -rf "$_rnew" "$_rnewl"
+      fail "the copy of $_rname differs from its checksum; the staged runtime is as it was"
+    fi
+  done < "$_rnewl"
+  rm -rf "$STAGE/runtime.old"
+  if [ -e "$STAGE/runtime" ] || [ -L "$STAGE/runtime" ]; then
+    mv "$STAGE/runtime" "$STAGE/runtime.old" 2>/dev/null || { rm -rf "$_rnew" "$_rnewl"; fail "could not move the old runtime away"; }
+  fi
+  mv "$_rnew" "$STAGE/runtime" 2>/dev/null || fail "could not put the new runtime in place"
+  mv "$_rnewl" "$STAGE/runtime.sha256" 2>/dev/null || fail "could not put the new runtime list in place"
+  rm -rf "$STAGE/runtime.old"
+  result "runtime $_rn $_rbytes $(file_sha "$STAGE/runtime.sha256")"
+  finish_ok runtime
+}
+
+verb_image_list() {
+  [ $# -eq 0 ] || usage "image-list"
+  no_session "the image lists are never made under a running session"
+  app_load || refuse "bin/app.path is missing or not root's; put it again"
+  apps_chain "$IMG" || refuse "no image folder of the app's at files/hosted27/image (absent, or another owner)"
+  _ix=$(foreign_below "$IMG")
+  [ -z "$_ix" ] || refuse "a folder of the image set is not the app's: ${_ix#$IMG/}"
+  _ix=$(find "$IMG" ! -type d ! -type f 2>/dev/null | head -n 1)
+  [ -z "$_ix" ] || refuse "not a plain file or folder in the image set: ${_ix#$IMG/}"
+  _inames=$(find "$IMG" -type f 2>/dev/null | awk -v pre="$IMG/" '{ print substr($0, length(pre) + 1) }' | LC_ALL=C sort)
+  _ix=$(printf '%s\n' "$_inames" | awk '
+    function segok(s) { return s ~ /^[A-Za-z0-9_][A-Za-z0-9._+-]*$/ }
+    NF == 0 { next }
+    {
+      ok = (length($0) <= 200 && index($0, "..") == 0)
+      m = split($0, S, "/")
+      for (i = 1; i <= m; i++) if (!segok(S[i])) ok = 0
+      if (!ok) { print $0; exit }
+    }')
+  [ -z "$_ix" ] || refuse "a name in the image set breaks the name rule: $_ix"
+  printf '%s\n' "$_inames" | grep -qx 'manifest.json' || refuse "the image set has no manifest.json"
+  _iw=$STAGE/image.sha256.new
+  _ii=$STAGE/image.ids.new
+  rm -f "$_iw" "$_ii"
+  ( set -C; true > "$_iw"; true > "$_ii" ) 2>/dev/null || { rm -f "$_iw" "$_ii"; fail "could not make the new image lists"; }
+  own_root "$_iw" 0600 && own_root "$_ii" 0600 || { rm -f "$_iw" "$_ii"; fail "could not set the new image lists up"; }
+  _icount=0
+  _ibytes=0
+  set -f
+  for _in in $_inames; do
+    printf '@@STEP %.480s\n' "$_in"
+    _if=$IMG/$_in
+    _i1=$(stat -c '%d:%i:%s:%Y' "$_if" 2>/dev/null) || _i1=
+    _ih=$(a_sha256 "$_if")
+    _ih=${_ih%% *}
+    _i2=$(stat -c '%d:%i:%s:%Y' "$_if" 2>/dev/null) || _i2=
+    if [ -z "$_i1" ] || [ "$_i1" != "$_i2" ]; then
+      rm -f "$_iw" "$_ii"
+      fail "$_in changed while it was being read; the old image lists are kept"
+    fi
+    if ! match '^[0-9a-f]{64}$' "$_ih"; then
+      rm -f "$_iw" "$_ii"
+      fail "$_in could not be read; the old image lists are kept"
+    fi
+    printf '%s  %s\n' "$_ih" "$_in" >> "$_iw"
+    printf '%s %s\n' "$_i1" "$_in" >> "$_ii"
+    _isz=$(printf '%s' "$_i1" | cut -d: -f3)
+    _ibytes=$(calc "$_ibytes" + "${_isz:-0}")
+    _icount=$((_icount + 1))
+  done
+  set +f
+  mv "$_iw" "$STAGE/image.sha256" 2>/dev/null && mv "$_ii" "$STAGE/image.ids" 2>/dev/null || { rm -f "$_iw" "$_ii"; fail "could not put the new image lists in place"; }
+  result "image-list $_icount $_ibytes"
+  finish_ok image-list
+}
+
+# give_store: R-14.8, the root script's copy (the return has its own). Reads control/store.owner and gives the Data store
+# back to the app. Returns 0 when given, 1 when it could not.
+give_store() {
+  rd1 "$STAGE/control/store.owner" || return 1
+  _gu=${RD%% *}
+  _gr=${RD#* }
+  _gg=${_gr%% *}
+  _gc=${_gr#* }
+  is_uint "$_gu" && is_uint "$_gg" && match '^[A-Za-z0-9_:,.]+$' "$_gc" || return 1
+  plain_dir "$DATA" || return 1
+  a_run chown -R -h "$_gu:$_gg" "$DATA_L" || return 1
+  a_run chcon -R -h "$_gc" "$DATA_L" || return 1
+  { true > "$STAGE/control/store.given"; } 2>/dev/null || return 1
+  return 0
+}
+
+verb_store_fix() {
+  [ $# -eq 0 ] || usage "store-fix"
+  session_status
+  if [ $S_OPEN = 1 ] || ! plain_file "$STAGE/control/store.owner" || [ -e "$STAGE/control/store.given" ] || ! plain_dir "$STAGE/control"; then
+    result "store none"
+    finish_ok store-fix
+  fi
+  app_load || refuse "bin/app.path is missing or not root's; put it again"
+  plain_dir "$DATA" || refuse "no Data store folder at files/hosted27/run/data, or it is a link or a file"
+  give_store || fail "the Data store could not be given back to the app"
+  _gn=$(find "$DATA" 2>/dev/null | awk 'END { print NR }')
+  printf '@@STEP %s\n' "the Data store was given back to the app ($_gn entries)"
+  result "store given"
+  finish_ok store-fix
+}
+
 # ---- main --------------------------------------------------------------------------------------
 
 if [ $TEST = 1 ]; then
@@ -1250,7 +1602,7 @@ VERB=${1:-}
 if [ $# -gt 0 ]; then shift; fi
 # R-4.3.4, R-2.3: the tools first (the awk fallback must be there before the first use), then the stage's parent
 case $VERB in
-  status|setup|put|preflight|start|return|logs|logfile)
+  status|setup|put|preflight|start|return|logs|logfile|runtime|image-list|store-fix)
     find_tools
     have_awk || refuse "no awk on this phone: a root manager's busybox is needed"
     stage_parent_ok || refuse "the stage's parent folder is not root's; the rooted mode needs /data/adb as root made it"
@@ -1265,6 +1617,9 @@ case $VERB in
   return) verb_return "$@" ;;
   logs) verb_logs "$@" ;;
   logfile) verb_logfile "$@" ;;
+  runtime) verb_runtime "$@" ;;
+  image-list) verb_image_list "$@" ;;
+  store-fix) verb_store_fix "$@" ;;
   *) usage "$VERBS" ;;
 esac
 exit 3

@@ -211,7 +211,55 @@ public class RootedCheckTest {
     }
 
     @Test
-    public void theSetIsUsedWhereAnotherToolPutIt() {
-        assertEquals("/data/local/tmp/oneios", RootedCheck.SET);
+    public void theImageSetIsTheAppsOwnAndNothingNamesTheOldPlace() {
+        RootedCheck c = RootedCheck.of(status("present", "none never", RUNTIME, "none"), mine());
+        assertEquals(RootedCheck.IMAGE_NOT_READY, c.setProblem);
+        assertFalse(c.setProblem.contains("/data/local/tmp"));
+        RootedCheck r = RootedCheck.of(status("present", "none never", "none", IMAGE), mine());
+        assertTrue(r.setProblem, r.setProblem.contains("Set up"));
+        assertFalse(r.setProblem.contains("/data/local/tmp"));
+    }
+
+    private static RootedStatus withRows(String... more) {
+        List<String> results = new ArrayList<>();
+        List<String> rows = new ArrayList<>();
+        results.add("stage present");
+        results.add("script asoft_session.sh " + H1);
+        results.add("script asoft_return.sh " + H2);
+        results.add("script boot.path " + H3);
+        results.add("runtime present");
+        results.add("image present");
+        json(results, rows, "runtime.json", RUNTIME);
+        json(results, rows, "manifest.json", IMAGE);
+        results.add("session none returned");
+        results.addAll(Arrays.asList(more));
+        return RootedStatus.parse(results, rows);
+    }
+
+    @Test
+    public void whatRootStillOwesKeepsTheSetUpButtonAndSaysWhy() {
+        String app = H1;
+        RootedCheck ok = RootedCheck.of(withRows("runtime-list " + app, "image-lists present", "store given"), mine(), app);
+        assertTrue(ok.toDo.isEmpty());
+        assertTrue(ok.setUp());
+        // an old stage that says none of the new rows is not owed anything (the runtime list is compared only when asked)
+        assertTrue(RootedCheck.of(withRows(), mine(), null).setUp());
+        RootedCheck owed = RootedCheck.of(withRows("runtime-list " + H2, "image-lists none", "store owed"), mine(), app);
+        assertEquals(Arrays.asList("copy this app's runtime", "list the image set", "give the Data store back"), owed.toDo);
+        assertFalse(owed.setUp());
+        assertEquals("Root still has to copy this app's runtime and list the image set and give the Data store back (Set up does it).",
+                owed.notReady());
+        assertEquals(Arrays.asList("copy this app's runtime"),
+                RootedCheck.of(withRows("runtime-list none"), mine(), app).toDo);
+    }
+
+    @Test
+    public void aBuildThatCannotMakeTheRuntimeIsNotReady() {
+        RootedCheck c = RootedCheck.of(withRows("runtime-list " + H1), mine(), H1).withPreflight(true, null)
+                .withBuildProblem("This build lacks parts.");
+        assertFalse(c.setUp());
+        assertFalse(c.ready());
+        assertFalse(c.mayStart());
+        assertEquals("This build lacks parts.", c.notReady());
     }
 }

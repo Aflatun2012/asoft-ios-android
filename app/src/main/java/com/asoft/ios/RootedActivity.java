@@ -459,12 +459,12 @@ public class RootedActivity extends Activity {
         RootedDevice.Phone ph = RootedDevice.here();
         row(g, "Phone", "", ph.model + " (" + ph.soc + ")", null);
         row(g, "Root", "", "Allowed", null);
-        row(g, "iOS image set", ck.image == null ? "Built from Apple's own files, so it cannot come with this app. It goes to "
-                + RootedCheck.SET + "/image." : "", ck.image == null ? "Not staged"
+        row(g, "iOS image set", ck.image == null ? "The image set is the one the iOS 27 panel's setup made. "
+                + "Not ready: run that setup first." : "", ck.image == null ? "Not ready"
                 : "iOS " + ck.image.version + " (" + ck.image.build + ")" + (ck.image.bytes > 0 ? ", " + bytes(ck.image.bytes) : ""), null);
         row(g, "Runtime (xnuhost)", ck.runtime == null
-                ? "This app carries no runtime; the folder " + RootedCheck.SET + "/runtime is used as it is." : "",
-                ck.runtime == null ? "Not staged" : ck.runtime.version, null);
+                ? "The runtime comes with this app; root copies it when setting up." : "",
+                ck.runtime == null ? "Not copied yet" : ck.runtime.version, null);
         row(g, "Session", "", st.sessionOpen ? "Open" + (st.sessionState == null ? "" : " (" + st.sessionState + ")") : "None", null);
         final boolean fast = prefs.render().equals("fast");
         View.OnClickListener flip = st.sessionOpen ? null : v -> {
@@ -571,8 +571,9 @@ public class RootedActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Put this build's scripts in the stage?")
                 .setMessage("The stage " + RootedLauncher.STAGE + " is created when it does not exist. Where the session scripts or the "
-                        + "path to the boot screen differ from the ones this app carries, they are overwritten. Nothing is written in "
-                        + RootedCheck.SET + ".\n\n"
+                        + "path to the boot screen differ from the ones this app carries, they are overwritten. Root also copies the "
+                        + "runtime this app carries into the stage and lists the iOS 27 image set (a few minutes). The image set and "
+                        + "the Data store stay where the app keeps them.\n\n"
                         + "Then the preflight runs: it only reads. Android keeps running.")
                 .setPositiveButton("Set up and check", (d, w) -> RootedJob.setUp(this))
                 .setNegativeButton("Cancel", null)

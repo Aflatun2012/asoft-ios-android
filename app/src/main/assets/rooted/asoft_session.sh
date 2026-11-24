@@ -39,8 +39,9 @@ export LC_ALL
 # awk: toybox has none (R-1.5). find_tools gives every script an awk: the system's own
 # when one is on PATH, else a shell function that runs the busybox's. have_awk tells
 # whether there is one at all (a script that must judge things with awk refuses when not).
-# Other variables used by callers of this block: SET (the set's folder, needed by
-# a_mount's cover emulation in test mode; default $TR/data/local/tmp/oneios).
+# Other variables used by callers of this block: V_RUNTIME, V_IMAGE, V_DATA (the real paths the cover
+# emulation of a_mount links to where no bind made the entry; app_load sets them, R-14.1).
+# app_load (R-14.1) sets APP_L APP PKG APP_UID APP_GID IMG_L IMG DATA_L DATA from bin/app.path.
 
 if [ -n "${ASOFT_TEST_ROOT:-}" ]; then
   TEST=1
@@ -233,7 +234,7 @@ a_signal() {
 # Test mode: --move fails when $TD/move_fail exists; each "--bind <source> <stage>/view/<name>" links
 # $TD/view/<name> to the source at once (the view is readable from the first bind on, R-6.31 step 7a);
 # a --move or --rbind to /data that succeeds completes $TD/view: it adds only the entries a bind did not make
-# (links runtime, image, data, session to the set and our session/, plus empty entries named in $TD/view_leak) and
+# (links runtime, image, data, session to the places of R-14.1 and our session/, plus empty entries named in $TD/view_leak) and
 # never replaces one a bind made, so a session that binds a wrong source stays wrong after the cover.
 a_mount() {
   if [ $TEST = 1 ]; then
@@ -256,10 +257,14 @@ a_mount() {
     done
     if [ "$_m2" = --move ] && [ -e "$TD/move_fail" ]; then return 1; fi
     if [ -n "$_m2" ] && [ "$_m3" = /data ]; then
-      _m4=${SET:-$TR/data/local/tmp/oneios}
       mkdir -p "$TD/view"
       for _m5 in runtime image data; do
-        if [ ! -e "$TD/view/$_m5" ] && [ ! -L "$TD/view/$_m5" ]; then ln -s "$_m4/$_m5" "$TD/view/$_m5"; fi
+        case $_m5 in
+          runtime) _m4=${V_RUNTIME:-$STAGE/runtime} ;;
+          image) _m4=${V_IMAGE:-$STAGE/image} ;;
+          *) _m4=${V_DATA:-$STAGE/data} ;;
+        esac
+        if [ ! -e "$TD/view/$_m5" ] && [ ! -L "$TD/view/$_m5" ]; then ln -s "$_m4" "$TD/view/$_m5"; fi
       done
       if [ ! -e "$TD/view/session" ] && [ ! -L "$TD/view/session" ]; then ln -s "$STAGE/session" "$TD/view/session"; fi
       if [ -f "$TD/view_leak" ]; then
@@ -423,13 +428,24 @@ a_exec() {
   exec env -i $_e1 "$@"
 }
 
-# a_run <cmd args...>: run any other acting command (vdc, wifictl, renice, ...); output stays the caller's
+# a_run <cmd args...>: run any other acting command (vdc, wifictl, renice, chown, chcon, ...); output stays the
+# caller's. Test mode: a command whose name (first word) is a line of $TD/run_fail is traced and then fails.
 a_run() {
   if [ $TEST = 1 ]; then
     _tr RUN "$*"
+    if [ -f "$TD/run_fail" ] && grep -qxF -- "$1" "$TD/run_fail"; then return 1; fi
     return 0
   fi
   "$@"
+}
+
+# a_sha256 <file>: "<sha-256> <file>" as sha256sum prints it (the stage's lists are made with it). Test mode traces
+# "RUN sha256sum <path>" first, so a hook of on_act can change the file after it was looked at (R-14.5, R-14.6).
+a_sha256() {
+  if [ $TEST = 1 ]; then
+    _tr RUN "sha256sum ${1#$TR}"
+  fi
+  sha256sum "$1" 2>/dev/null
 }
 
 # a_run_bg <cmd args...>: the same, in the background with stdin, stdout and stderr on /dev/null (R-1.6.6)
@@ -564,6 +580,95 @@ is_roots() {
   return 0
 }
 
+# is_apps <path>: R-14.2: not a link and owned by APP_UID (below the app's folder nothing else is checked: the folder
+# itself is mode 0700, see app_base_ok). A failed stat is "not the app's". Test mode: a path (as on the phone) that is
+# a line of $TD/other_owner (also when the path only leads there through links) has another owner.
+is_apps() {
+  [ -L "$1" ] && return 1
+  [ -n "$APP_UID" ] || return 1
+  _q1=$(stat -c '%u' "$1" 2>/dev/null) || return 1
+  if [ $TEST = 1 ] && [ -f "$TD/other_owner" ]; then
+    _q6=$(readlink -f "$1" 2>/dev/null)
+    if grep -qxF -- "${1#$TR}" "$TD/other_owner" || { [ -n "$_q6" ] && grep -qxF -- "${_q6#$TR}" "$TD/other_owner"; }; then _q1=-2; fi
+  fi
+  [ "$_q1" = "$APP_UID" ]
+}
+
+# apps_chain <dir>: every folder from the app's folder down to <dir> (a path under $APP) is a real folder and the app's
+apps_chain() {
+  _ac1=$APP
+  [ -d "$_ac1" ] && [ ! -L "$_ac1" ] && is_apps "$_ac1" || return 1
+  [ "$1" != "$APP" ] || return 0
+  _ac2=${1#"$APP"/}
+  [ "$_ac2" != "$1" ] || return 1
+  while [ -n "$_ac2" ]; do
+    _ac3=${_ac2%%/*}
+    if [ "$_ac3" = "$_ac2" ]; then _ac2=; else _ac2=${_ac2#*/}; fi
+    _ac1=$_ac1/$_ac3
+    [ -d "$_ac1" ] && [ ! -L "$_ac1" ] && is_apps "$_ac1" || return 1
+  done
+  return 0
+}
+
+# app_load: R-14.1, R-14.4. Reads bin/app.path (a regular file, root's, one of the two package folders) and sets
+# APP_L (the folder as the phone names it), APP (with the test prefix), PKG, the places IMG_L IMG DATA_L DATA of the
+# image set and the Data store, V_RUNTIME V_IMAGE V_DATA (for the cover emulation) and APP_UID APP_GID (the owner and
+# group of the folder; empty when it cannot be read). Fails when there is no usable app.path. Test mode: the file
+# $TD/app_uid holds a uid that stands in for the folder's.
+app_load() {
+  APP_L=
+  APP=
+  PKG=
+  APP_UID=
+  APP_GID=
+  _al1=$STAGE/bin/app.path
+  [ -f "$_al1" ] && [ ! -L "$_al1" ] && is_roots "$_al1" || return 1
+  rd1 "$_al1" || return 1
+  case $RD in
+    /data/data/com.asoft.ios|/data/data/com.asoft.ios.dev) ;;
+    *) return 1 ;;
+  esac
+  APP_L=$RD
+  APP=$TR$APP_L
+  PKG=${APP_L##*/}
+  IMG_L=$APP_L/files/hosted27/image
+  DATA_L=$APP_L/files/hosted27/run/data
+  IMG=$TR$IMG_L
+  DATA=$TR$DATA_L
+  V_RUNTIME=$STAGE/runtime
+  V_IMAGE=$IMG
+  V_DATA=$DATA
+  _al2=$(stat -c '%u %g' "$APP" 2>/dev/null) || _al2=
+  if [ -n "$_al2" ]; then
+    APP_UID=${_al2% *}
+    APP_GID=${_al2#* }
+  fi
+  if [ $TEST = 1 ] && [ -f "$TD/app_uid" ]; then
+    rd1 "$TD/app_uid"
+    APP_UID=$RD
+  fi
+  return 0
+}
+
+# app_base_ok: R-14.2: /data/data is a real folder owned by uid 0 or 1000 (test mode: or the invoking user) without
+# the other-write bit, the app's folder has no group or other permission at all (mode 0700), and the app's uid is in Android's range 10000 to 19999 (test mode: only with $TD/app_uid)
+app_base_ok() {
+  _ab1=${APP%/*}
+  [ -d "$_ab1" ] && [ ! -L "$_ab1" ] || return 1
+  _ab2=$(stat -c '%u %A' "$_ab1" 2>/dev/null) || return 1
+  case ${_ab2%% *} in 0|1000) ;; *) [ $TEST = 1 ] && [ "${_ab2%% *}" = "$MYUID" ] || return 1 ;; esac
+  case ${_ab2#* } in ????????w*) return 1 ;; esac
+  [ -d "$APP" ] && [ ! -L "$APP" ] || return 1
+  is_apps "$APP" || return 1
+  _ab3=$(stat -c '%A' "$APP" 2>/dev/null) || return 1
+  case $_ab3 in d???------) ;; *) return 1 ;; esac
+  if [ $TEST = 0 ] || [ -f "$TD/app_uid" ]; then
+    is_uint "$APP_UID" || return 1
+    [ "$APP_UID" -ge 10000 ] && [ "$APP_UID" -le 19999 ] || return 1
+  fi
+  return 0
+}
+
 # is_uint <text>: only digits (at least one); is_int also allows a leading minus
 is_uint() {
   case $1 in ''|*[!0-9]*) return 1 ;; esac
@@ -654,10 +759,11 @@ kill_by_file() {
 
 # ---- constants and small helpers ----------------------------------------------------------------
 
-# The set (R-1.8): the one known place for now. SET_L is what the guest's mount commands see; SET is the path
-# this script reads (the same text on a phone).
-SET_L=/data/local/tmp/oneios
-SET=$TR$SET_L
+# The runtime is <stage>/runtime, the image set and the Data store are the app's own folders (R-14.1: app_load sets
+# IMG_L IMG DATA_L DATA). The old set's place only stays in the searches for a mount (R-14.10).
+OLDSET_L=/data/local/tmp/oneios
+# OWNFN: the owner test of verify_listed and first_foreign_dir: is_roots (the runtime) or is_apps (the image set)
+OWNFN=is_roots
 CONTROL=$STAGE/control
 SESS=$STAGE/session
 SCRIPT=$STAGE/bin/asoft_session.sh
@@ -806,7 +912,7 @@ pf_refuse() {
   case $PF_MODE in
     pre) printf '@@REFUSED %.480s\n' "$1" ;;
     inner)
-      printf 'asoft inner: the set changed between the preflight and the mounts: %s\n' "$1"
+      printf 'asoft inner: the files changed between the preflight and the mounts: %s\n' "$1"
       exit 70
       ;;
     *) say "refused: $1" ;;
@@ -867,10 +973,10 @@ unlisted_in() {
     END { if (c) print out }'
 }
 
-# first_foreign_dir <dir>: the first folder at or below dir that is not root's
+# first_foreign_dir <dir>: the first folder at or below dir that is not root's (OWNFN: the app's)
 first_foreign_dir() {
   find "$1" -type d 2>/dev/null | while read -r ffd_d; do
-    if ! is_roots "$ffd_d"; then printf '%s\n' "$ffd_d"; break; fi
+    if ! $OWNFN "$ffd_d"; then printf '%s\n' "$ffd_d"; break; fi
   done
 }
 
@@ -883,13 +989,15 @@ verify_listed() {
   vl_dir=$1
   vl_ids=$3
   vl_all=$4
+  vl_who="root's"
+  if [ "$OWNFN" = is_apps ]; then vl_who="the app's"; fi
   printf '%s\n' "$2" | {
     vl_k=0
     while read -r vl_g vl_hash vl_name; do
       [ "$vl_g" = G ] || continue
       vl_f=$vl_dir/$vl_name
       if [ -L "$vl_f" ] || [ ! -f "$vl_f" ]; then printf 'P %s is missing or is not a regular file\n' "$vl_name"; exit 0; fi
-      if ! is_roots "$vl_f"; then printf "P %s is not root's\n" "$vl_name"; exit 0; fi
+      if ! $OWNFN "$vl_f"; then printf "P %s is not %s\n" "$vl_name" "$vl_who"; exit 0; fi
       vl_sum=1
       if [ "$vl_ids" != - ]; then
         vl_cur=$(stat -c '%d:%i:%s:%Y' "$vl_f" 2>/dev/null)
@@ -923,11 +1031,21 @@ hex_at() {
   printf '%s' "${hx_r# }"
 }
 
-# mount_hits <mountinfo file>: up to three mount points that show our stage or the set (R-5.12 item 1)
+# mount_hits <mountinfo file>: up to three mount points that show our stage, the old set or the app's hosted27 folder
+# (R-5.12 item 1, R-14.10: by mount point, and by root inside the filesystem as /data/<package>/...: the /data
+# filesystem names /data/data/<package> so)
 mount_hits() {
-  awk -v st="$STAGE_L" -v se="$SET_L" -v ra=/adb/asoft-ios -v rb=/local/tmp/oneios '
-    function under(p, d) { return p == d || index(p, d "/") == 1 }
-    n < 3 && (under($5, st) || index($5, se "/") == 1 || under($4, ra) || under($4, rb)) { print $5; n++ }' "$1"
+  awk -v st="$STAGE_L" -v se="$OLDSET_L" -v ra=/adb/asoft-ios -v rb=/local/tmp/oneios -v ap="${APP_L:+$APP_L/files/hosted27}" -v pk="$PKG" '
+    function under(p, d) { return d != "" && (p == d || index(p, d "/") == 1) }
+    BEGIN {
+      au = ""; r1 = ""
+      if (pk != "") {
+        au = "/data/user/0/" pk "/files/hosted27"
+        r1 = "/data/" pk "/files/hosted27"
+      }
+    }
+    n < 3 && (under($5, st) || index($5, se "/") == 1 || under($4, ra) || under($4, rb) || under($5, ap) || under($5, au) \
+      || under($4, r1)) { print $5; n++ }' "$1"
 }
 
 # pf_args: the arguments of --preflight and --session: xnuhost and abi in shape (usage error otherwise)
@@ -966,22 +1084,25 @@ pf_stage() {
   real_dir_roots "$STAGE/bin" || pf_refuse "the stage's bin/ is not a real folder owned by root; set the mode up again"
 }
 
+# pf_set_dirs: R-5.5 with the places of R-14.1 and the Data store of R-14.7
 pf_set_dirs() {
-  [ -d "$SET/runtime" ] || pf_refuse "no runtime installed; the engine comes with it"
-  [ -d "$SET/image" ] || pf_refuse "no iOS image set installed"
-  for pf_n in "$SET" "$SET/runtime" "$SET/image"; do
-    real_dir_roots "$pf_n" || pf_refuse "${pf_n#$TR} is not a real folder owned by root"
-  done
-  if [ -e "$SET/data" ] || [ -L "$SET/data" ]; then
-    real_dir_roots "$SET/data" || pf_refuse "the set's data/ is not a real folder owned by root"
+  [ -f "$STAGE/bin/app.path" ] || pf_refuse "bin/app.path is missing; put it again (the stage does not know the app's folder)"
+  [ -n "$APP" ] || pf_refuse "bin/app.path is not root's or does not name the app's data folder; put it again"
+  app_base_ok || pf_refuse "the app's data folder $APP_L is not as Android makes it (a real folder of the app's own uid 10000 to 19999, under /data/data, which only root or the system owns; nobody else may write there)"
+  [ -d "$STAGE/runtime" ] || pf_refuse "no runtime installed; the engine comes with it"
+  real_dir_roots "$STAGE/runtime" || pf_refuse "the stage's runtime/ is not a real folder owned by root"
+  [ -d "$IMG" ] || pf_refuse "no iOS image set installed"
+  apps_chain "$IMG" || pf_refuse "the image set's folder, or one above it, is not a real folder of the app's"
+  if [ ! -d "$DATA" ] || [ -L "$DATA" ] || ! apps_chain "$DATA"; then
+    pf_refuse "the Data store folder is missing or not the app's; the app makes it before Start"
   fi
 }
 
-# pf_engine <runtime folder>: the engine file XNUHOST of that folder (R-5.6); the list is read from the set
+# pf_engine <runtime folder>: the engine file XNUHOST of that folder (R-5.6); the list is read from the stage
 pf_engine() {
   pf_eng=$1/$XNUHOST
-  [ -f "$SET/runtime.sha256" ] || pf_refuse "runtime.sha256 is missing; the runtime is not installed properly"
-  pf_good=$(list_parse "$SET/runtime.sha256")
+  [ -f "$STAGE/runtime.sha256" ] || pf_refuse "runtime.sha256 is missing; the runtime is not installed properly"
+  pf_good=$(list_parse "$STAGE/runtime.sha256")
   list_has_name "$pf_good" "$XNUHOST" || pf_refuse "the engine $XNUHOST is not named in runtime.sha256"
   if [ -L "$pf_eng" ] || [ ! -f "$pf_eng" ]; then pf_refuse "the engine $XNUHOST is not a regular file"; fi
   is_roots "$pf_eng" || pf_refuse "the engine $XNUHOST is not root's"
@@ -1001,9 +1122,9 @@ pf_list_file() {
   list_has_name "$PF_GOOD" "$3" || pf_refuse "$2 does not list $3"
 }
 
-# pf_runtime <runtime folder>: R-5.7 for that folder; the list is read from the set
+# pf_runtime <runtime folder>: R-5.7 for that folder; the list is read from the stage
 pf_runtime() {
-  pf_list_file "$SET/runtime.sha256" runtime.sha256 runtime.json
+  pf_list_file "$STAGE/runtime.sha256" runtime.sha256 runtime.json
   pf_v=$(verify_listed "$1" "$PF_GOOD" - 0)
   case $pf_v in
     K*) ;;
@@ -1017,16 +1138,18 @@ pf_runtime() {
   pf_row "runtime $(printf '%s\n' "$PF_GOOD" | grep -c '^G ') hashed"
 }
 
-# pf_image <image folder> <hash|nohash>: R-5.8 for that folder; the lists are read from the set. With nohash no
-# SHA-256 is recomputed (the re-check of R-6.31 step 7a); the ownership and image.ids checks stay.
+# pf_image <image folder> <hash|nohash>: R-5.8 for that folder (its files and folders must be the app's); the lists are
+# read from the stage. With nohash no SHA-256 is recomputed (the re-check of R-6.31 step 7a); the ownership and
+# image.ids checks stay.
 pf_image() {
-  pf_list_file "$SET/image.sha256" image.sha256 manifest.json
-  pf_idf=$SET/image.ids
+  pf_list_file "$STAGE/image.sha256" image.sha256 manifest.json
+  pf_idf=$STAGE/image.ids
   regular_roots "$pf_idf" || pf_refuse "image.ids is missing or not root's"
   pf_x=$(awk '$1 !~ /^[0-9]+:[0-9]+:[0-9]+:[0-9]+$/ || NF < 2 { if (n < 3) out = out (n ? "; " : "") "line " NR; n++ } END { if (n) print out }' "$pf_idf")
   [ -z "$pf_x" ] || pf_refuse "image.ids has bad lines: $pf_x"
   pf_all=0
   if [ "$2" = nohash ]; then pf_all=n; elif [ "${ASOFT_VERIFY_IMAGE:-}" = 1 ]; then pf_all=1; fi
+  OWNFN=is_apps
   pf_v=$(verify_listed "$1" "$PF_GOOD" "$pf_idf" "$pf_all")
   case $pf_v in
     K*) ;;
@@ -1036,7 +1159,8 @@ pf_image() {
   pf_x=$(unlisted_in "$1" "$PF_GOOD")
   [ -z "$pf_x" ] || pf_refuse "image has files that image.sha256 does not list: $pf_x"
   pf_x=$(first_foreign_dir "$1")
-  [ -z "$pf_x" ] || pf_refuse "image has a folder that is not root's: ${pf_x#$TR}"
+  OWNFN=is_roots
+  [ -z "$pf_x" ] || pf_refuse "image has a folder that is not the app's: ${pf_x#$TR}"
   pf_row "image $(printf '%s\n' "$PF_GOOD" | grep -c '^G ') checked ${pf_v#K } rehashed"
 }
 
@@ -1069,9 +1193,9 @@ pf_group_a() {
   pf_phone
   pf_stage
   pf_set_dirs
-  pf_engine "$SET/runtime"
-  pf_runtime "$SET/runtime"
-  pf_image "$SET/image" hash
+  pf_engine "$STAGE/runtime"
+  pf_runtime "$STAGE/runtime"
+  pf_image "$IMG" hash
   pf_tools
   pf_init_ns
   pf_row "selinux $(getenforce 2> /dev/null)"
@@ -1167,6 +1291,7 @@ mode_preflight() {
   RENDER=$3
   PF_MODE=pre
   setup_tools
+  app_load || true
   pf_group_a
   pf_group_b
   pf_row "$pf_row_battery"
@@ -1304,9 +1429,8 @@ step_one() {
     rm -f "$STAGE/logs/$s1_f"
   done
   rm -rf "$SESS" "$CONTROL"
-  # the set's data/ belongs to the guest: made only when missing, an existing one keeps its owner and mode (R-1.3)
+  # the Data store is the app's own folder (R-14.1): never made or changed here
   s1_list="$CONTROL/base $CONTROL/keys $SESS/tmp"
-  if [ ! -e "$SET/data" ]; then s1_list="$s1_list $SET/data"; fi
   for s1_n in $s1_list; do
     mkdir700 "$s1_n" || { say "could not make ${s1_n#$TR}"; exit 4; }
   done
@@ -1576,7 +1700,7 @@ display_named() {
 }
 
 start_display_helper() {
-  dh_h=$SET/runtime/bin/oneios-display
+  dh_h=$STAGE/runtime/bin/oneios-display
   if [ -f "$dh_h" ] && [ ! -L "$dh_h" ] && [ -x "$dh_h" ] && is_roots "$dh_h"; then
     a_spawn display -o "$CONTROL/display.log" -- "$BB" setsid "$dh_h" --session "$STAGE/session" --takeover --wait 60
     printf '%s\n' "$SPAWN_PID" > "$CONTROL/display.pid"
@@ -1592,9 +1716,39 @@ start_display_helper() {
   fi
 }
 
+# record_store_owner: R-14.7. control/store.owner is "<uid> <gid> <context>" of the Data store folder; control/store.given
+# goes at the same time. The context comes from stat's %C, else from the first field of ls -Zd. Fails when any part is
+# unreadable or the context is empty or holds other characters than letters, digits and _ : , .
+record_store_owner() {
+  rso_u=
+  rm -f "$CONTROL/store.given" "$CONTROL/store.owner"
+  rso_o=$(stat -c '%u %g %C' "$DATA" 2>/dev/null) || rso_o=
+  rso_u=${rso_o%% *}
+  rso_r=${rso_o#* }
+  rso_g=${rso_r%% *}
+  rso_c=${rso_r#* }
+  [ "$rso_c" != "$rso_r" ] || rso_c=
+  case $rso_c in
+    ''|*[!A-Za-z0-9_:,.]*)
+      rso_c=$(ls -Zd "$DATA" 2>/dev/null | awk '{ print $1; exit }')
+      ;;
+  esac
+  is_uint "$rso_u" && is_uint "$rso_g" || return 1
+  case $rso_c in ''|*[!A-Za-z0-9_:,.]*) return 1 ;; esac
+  { printf '%s %s %s\n' "$rso_u" "$rso_g" "$rso_c" > "$CONTROL/store.owner"; } 2>/dev/null || return 1
+  say "the Data store's owner is recorded (uid $rso_u, gid $rso_g, context $rso_c); the return gives it back"
+  return 0
+}
+
 step_four() {
   banner 4 "starting the guest"
   s4_t=$(now)
+  if ! record_store_owner; then
+    say "the Data store's owner and context could not be recorded; the guest is not started"
+    set_state failed
+    a_return switch-failed
+    exit 4
+  fi
   a_spawn inner -o "$SESS/xnuhost.log" -- "$BB" setsid "$BB" unshare -m "$SH" "$SCRIPT" --inner "$XNUHOST" "$RENDER"
   s4_n=0
   while [ $s4_n -lt 150 ]; do
@@ -1652,6 +1806,10 @@ mode_session() {
   a_write /sys/fs/cgroup/cgroup.procs "$$"
   a_write "/proc/$$/oom_score_adj" -1000
   say "session script starting: engine $XNUHOST, ABI $ABI, render $RENDER, returnMax $RETURN_MAX"
+  if ! app_load; then
+    say "refused: bin/app.path is missing or not root's; nothing was changed"
+    exit 2
+  fi
   pf_group_b
   BOOT_ID=$(cat "$TR/proc/sys/kernel/random/boot_id" 2> /dev/null)
   step_one
@@ -1714,8 +1872,9 @@ recheck_set() {
   pf_runtime "$rs_rt"
   pf_image "$rs_im" nohash
   # the trailing /. makes a link to the folder read as the folder (as above)
-  real_dir_roots "$(view_path data)/." || pf_refuse "data/, seen through the view, is not a real folder owned by root"
-  say "re-checked the set through the view: runtime, image and data unchanged since the preflight (image hashes not recomputed)"
+  rs_dt=$(view_path data)/.
+  { [ -d "$rs_dt" ] && is_apps "$rs_dt"; } || pf_refuse "data/, seen through the view, is not a real folder of the app's"
+  say "view re-check: runtime, image and Data store as the preflight found them (image hashes not recomputed)"
 }
 
 mode_inner() {
@@ -1730,6 +1889,7 @@ mode_inner() {
   STEP=checks
   [ -x "$STAGE/bin/busybox" ] && [ -f "$STAGE/bin/busybox" ] || die "bin/busybox is not an executable file"
   BB=$STAGE/bin/busybox
+  app_load || die "bin/app.path is missing or not root's"
   # every mount below goes through this copy (the layer uses BB); say so before the first one (R-1.6.4)
   say "busybox $STAGE_L/bin/busybox"
   in_ns=$(readlink "$TR/proc/self/ns/mnt" 2> /dev/null)
@@ -1744,9 +1904,9 @@ mode_inner() {
     mkdir -p "$STAGE/view/$in_n" 2> /dev/null || die "could not make view/$in_n"
   done
   STEP=binds
-  a_mount --bind "$SET_L/runtime" "$STAGE_L/view/runtime" || die "could not bind the runtime"
-  a_mount --bind "$SET_L/image" "$STAGE_L/view/image" || die "could not bind the image"
-  a_mount --bind "$SET_L/data" "$STAGE_L/view/data" || die "could not bind the data folder"
+  a_mount --bind "$STAGE_L/runtime" "$STAGE_L/view/runtime" || die "could not bind the runtime"
+  a_mount --bind "$IMG_L" "$STAGE_L/view/image" || die "could not bind the image"
+  a_mount --bind "$DATA_L" "$STAGE_L/view/data" || die "could not bind the data folder"
   a_mount --bind "$STAGE_L/session" "$STAGE_L/view/session" || die "could not bind the session folder"
   STEP=readonly
   for in_n in runtime image; do

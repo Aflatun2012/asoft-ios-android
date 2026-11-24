@@ -140,6 +140,12 @@ final class RootedRoot {
     }
 
     Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Source data, long silenceMs) {
+        return run(verb, args, data, silenceMs, null);
+    }
+
+    /** The same; @onStep (when not null) gets the text of each {@code @@STEP} line as it comes, on the reading thread. */
+    Result run(RootedLauncher.Verb verb, List<String> args, RootedShell.Source data, long silenceMs,
+            java.util.function.Consumer<String> onStep) {
         String command = RootedLauncher.launcher(template, verb, args, sha256, script.length, layout);
         RootedShell.Source input;
         switch (verb.input) {
@@ -156,15 +162,16 @@ final class RootedRoot {
                 input = null;
                 break;
         }
-        return exec(command, input, silenceMs);
+        return exec(command, input, silenceMs, onStep);
     }
 
     /** A text of its own through the same `su -c` (RootedDev's tools): no stdin, the same cancel tracking. */
     Result runText(String command, long silenceMs) {
-        return exec(command, null, silenceMs);
+        return exec(command, null, silenceMs, null);
     }
 
-    private Result exec(String command, RootedShell.Source input, long silenceMs) {
+    private Result exec(String command, RootedShell.Source input, long silenceMs,
+            java.util.function.Consumer<String> onStep) {
         RootedShell sh = new RootedShell(command, launch);
         running.add(sh);
         RootedReply reply = new RootedReply();
@@ -172,7 +179,12 @@ final class RootedRoot {
             if (cancelled) {
                 sh.stop();
             }
-            RootedShell.Outcome end = sh.run(input, reply::add, () -> silenceMs, TOTAL_MS);
+            RootedShell.Outcome end = sh.run(input, line -> {
+                String step = reply.add(line);
+                if (step != null && onStep != null) {
+                    onStep.accept(step);
+                }
+            }, () -> silenceMs, TOTAL_MS);
             return new Result(reply, end);
         } finally {
             running.remove(sh);

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -18,8 +19,9 @@ import java.util.concurrent.Executors;
  * what is staged, setting the stage up, starting iOS, going back, reading the logs. Each is a verb of the root script
  * (RootedRoot) or the one `su -c id`. The screen listens to [state] and shows it.
  *
- * What it never does: write into the set (runtime, image set, guest data) or delete anything of it. Only its own stage,
- * /data/adb/asoft-ios, is written, by setup and put.
+ * What it never does as root: write into the app's image set or delete anything of it. Root writes only its own stage,
+ * /data/adb/asoft-ios (setup, put, runtime, image-list), and gives the Data store's files back to the app (store-fix).
+ * The app itself writes files/rooted (the runtime it carries) and makes the Data store's folder.
  */
 final class RootedJob {
     private RootedJob() {}
@@ -202,8 +204,10 @@ final class RootedJob {
     }
 
     /**
-     * Makes this app's stage (setup), puts this build's scripts in it where they are missing or differ, then reads as
-     * {@link #check} does. Starts and stops nothing. Its message says what was put and what the preflight said.
+     * Makes this app's stage (setup), puts this build's scripts, boot path and app path in it where they are missing or
+     * differ, makes the Data store's folder, prepares the runtime this app carries and has root copy it when the stage's
+     * differs, has root list the image set when it has no lists, gives the Data store back when root owes it, then reads
+     * as {@link #check} does. Starts and stops nothing. Its message says what was done and what the preflight said.
      */
     static void setUp(Context ctx) {
         start(ctx, Phase.SETTING_UP, "Setting the mode up on this phone…", true, (app, root) -> {
@@ -215,9 +219,63 @@ final class RootedJob {
             if (!put.isEmpty()) {
                 st = status(root);
             }
+            List<String> did = new ArrayList<>();
+            File hosted = HostedRun.root(app);
+            File data = HostedRun.data(hosted);
+            if (!data.isDirectory()) {
+                if (!data.mkdirs()) {
+                    throw new Failed("The Data store's folder cannot be made (" + data.getPath() + ").");
+                }
+                did.add("made the Data store's folder");
+            }
+            RootedRuntime.Plan plan = mine.plan;
+            if (plan.problem != null) {
+                throw new Failed(plan.problem);
+            }
+            step("Preparing the runtime for root…");
+            try {
+                if (RootedRuntime.build(app, plan)) {
+                    did.add("prepared the runtime folder");
+                }
+            } catch (IOException e) {
+                throw new Failed("The runtime cannot be prepared: " + e.getMessage());
+            }
+            if (RootedRuntime.stageDiffers(st.runtimeList, plan.listSha)) {
+                step("Root is copying the runtime…");
+                must(root, RootedLauncher.Verb.RUNTIME, Arrays.asList(RootedLauncher.RUNTIME_IDENTITY), null, 600_000);
+                did.add("root copied the runtime");
+                st = status(root);
+            }
+            RootedPrefs prefs = new RootedPrefs(app);
+            File manifest = new File(HostedRun.image(hosted), HostedImage.MANIFEST);
+            if (!manifest.isFile()) {
+                did.add("skipped the image list (" + RootedCheck.IMAGE_NOT_READY + ")");
+            } else {
+                String now = RootedRuntime.imageStamp(manifest.length(), manifest.lastModified());
+                if (RootedRuntime.listImage(st.imageListsSaid, st.imageListsPresent, prefs.imageStamp(), now)) {
+                    step("Listing the image set for root (a few minutes)…");
+                    RootedRoot.Result r = root.run(RootedLauncher.Verb.IMAGE_LIST, new ArrayList<String>(), null,
+                            IMAGE_LIST_MS, name -> step("Listing the image set for root (a few minutes): " + name));
+                    if (!r.ok()) {
+                        throw new Failed(r.problem());
+                    }
+                    prefs.setImageStamp(now);
+                    did.add("root listed the image set");
+                    st = status(root);
+                }
+            }
+            if (st.storeOwed()) {
+                step("Giving the Data store back to the app…");
+                must(root, RootedLauncher.Verb.STORE_FIX, new ArrayList<String>(), null, 180_000);
+                did.add("root gave the Data store back");
+                st = status(root);
+            }
             RootedCheck c = read(app, root, st, mine);
             StringBuilder m = new StringBuilder();
-            m.append(put.isEmpty() ? "The stage was already complete." : "Put in the stage: " + String.join(", ", put) + ".");
+            m.append(put.isEmpty() ? "The stage's scripts were already in place." : "Put in the stage: " + String.join(", ", put) + ".");
+            if (!did.isEmpty()) {
+                m.append(' ').append(capital(String.join("; ", did))).append('.');
+            }
             if (noBoot != null) {
                 m.append(" (No boot screen path: ").append(noBoot).append(".)");
             }
@@ -232,10 +290,42 @@ final class RootedJob {
         });
     }
 
+    /** The limit for {@code image-list}: it hashes the whole image set (minutes). */
+    private static final long IMAGE_LIST_MS = 30 * 60_000L;
+
+    private static String capital(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /**
+     * Gives the Data store's files back to the app (store-fix, R-14.8) after a rooted session that could not do it
+     * itself. Returns false when another rooted job runs. Fails when root says nothing is owed: the files that are not
+     * the app's then are not ones root knows of.
+     */
+    static boolean fixStore(Context ctx) {
+        return start(ctx, Phase.SETTING_UP, "Giving the Data store back to the app…", true, (app, root) -> {
+            Mine mine = mine(app);
+            must(root, RootedLauncher.Verb.SETUP, new ArrayList<String>(), null, 180_000);
+            RootedStatus st = status(root);
+            List<String> put = new ArrayList<>();
+            putMissing(root, st, mine, put);
+            if (!put.isEmpty()) {
+                st = status(root);
+            }
+            if (!st.storeOwed()) {
+                throw new Failed("Root has no Data store to give back, but some of iOS 27's files are not the app's.");
+            }
+            must(root, RootedLauncher.Verb.STORE_FIX, new ArrayList<String>(), null, 180_000);
+            return "The Data store was given back to the app.";
+        });
+    }
+
     /** This build's scripts and boot path: name to bytes, and why the optional boot path is not among them (null = it is). */
     private static final class Mine {
         final Map<String, byte[]> files = new LinkedHashMap<>();
         String noBoot;
+        /** The runtime this build carries (read, nothing written); its problem is words for the screen. */
+        RootedRuntime.Plan plan;
 
         Map<String, String> hashes() {
             Map<String, String> h = new LinkedHashMap<>();
@@ -268,6 +358,13 @@ final class RootedJob {
         } else {
             m.noBoot = "this app's path is not one the stage takes";
         }
+        // Where this app's data is: root reads the image set, the runtime source and the Data store from it (R-14.4).
+        byte[] appPath = RootedLauncher.appPathBytes(app.getPackageName());
+        if (appPath == null) {
+            throw new Failed("This app's package name (" + app.getPackageName() + ") is not one the rooted mode's stage takes.");
+        }
+        m.files.put(RootedLauncher.APP_PATH, appPath);
+        m.plan = RootedRuntime.plan(app);
         return m;
     }
 
@@ -309,7 +406,10 @@ final class RootedJob {
      * reads the logs when a session has been, and puts all of it into the state. A refusal of the preflight is a result.
      */
     private static RootedCheck read(Context app, RootedRoot root, RootedStatus st, Mine mine) throws Failed {
-        RootedCheck c = RootedCheck.of(st, mine.hashes());
+        RootedCheck c = RootedCheck.of(st, mine.hashes(), mine.plan.problem == null ? mine.plan.listSha : null);
+        if (mine.plan.problem != null) {
+            c = c.withBuildProblem(mine.plan.problem);
+        }
         if (c.setUp() && c.setProblem == null && !st.sessionOpen && c.runtime != null) {
             List<String> args = Arrays.asList(c.runtime.xnuhost, Integer.toString(c.runtime.sessionAbi),
                     new RootedPrefs(app).render());
@@ -366,6 +466,9 @@ final class RootedJob {
             if (why != null) {
                 throw new Failed(why);
             }
+            if (HostedService.running()) {
+                throw new Failed("iOS 27 is running in the app without root: turn it off first.");
+            }
             String busy = RootedBusy.now(app);
             if (busy != null) {
                 throw new Failed(busy);
@@ -387,7 +490,7 @@ final class RootedJob {
                 throw new Failed("A session is open. Go back to Android first.");
             }
             if (c.runtime == null) {
-                throw new Failed("There is no runtime in " + RootedCheck.SET + ".");
+                throw new Failed("The stage holds no runtime yet: press Set up first.");
             }
             int limit = RootedDev.on(app) && returnMax >= RootedLauncher.RETURN_MIN && returnMax <= RootedLauncher.RETURN_MAX
                     ? returnMax : RootedLauncher.RETURN_MAX;

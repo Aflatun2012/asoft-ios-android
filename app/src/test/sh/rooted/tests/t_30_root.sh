@@ -118,22 +118,27 @@ _status_expect() {
   _sess=$(sha_of "$STAGE/bin/asoft_session.sh")
   _ret=$(sha_of "$STAGE/bin/asoft_return.sh")
   _bp=$(sha_of "$STAGE/bin/boot.path")
-  _rj=$SET/runtime/runtime.json
-  _mj=$SET/image/manifest.json
+  _ap=$(sha_of "$STAGE/bin/app.path")
+  _rj=$STAGE/runtime/runtime.json
+  _mj=$IMG/manifest.json
   cat <<EOF
 @@RESULT stage present
 @@RESULT script asoft_session.sh $_sess
 @@RESULT script asoft_return.sh $_ret
 @@RESULT script boot.path $_bp
+@@RESULT script app.path $_ap
 @@RESULT tools busybox /data/adb/ksu/bin/busybox resetprop /data/adb/ksu/bin/resetprop
 @@RESULT device SM-S938B pa3q SM8750
 @@RESULT runtime present
+@@RESULT runtime-list $(sha_of "$STAGE/runtime.sha256")
 @@RESULT image present
+@@RESULT image-lists present
 @@RESULT json runtime.json $(size_of "$_rj")
 | runtime.json $(tr '\n' ' ' < "$_rj")
 @@RESULT json manifest.json $(size_of "$_mj")
 | manifest.json $(tr '\n' ' ' < "$_mj")
 @@RESULT session none never
+@@RESULT store none
 @@RESULT outcome none
 @@OK status
 EOF
@@ -169,7 +174,7 @@ reg T-18 status_rows
 
 test_T19() {
   good_phone
-  _rj=$SET/runtime/runtime.json
+  _rj=$STAGE/runtime/runtime.json
   # too large
   awk 'BEGIN { s = "x"; for (i = 0; i < 70000; i++) printf "y" }' > "$_rj"
   run_root status
@@ -206,7 +211,7 @@ test_T19() {
   assert_out_line "@@RESULT runtime none"
   assert_out_line "@@RESULT image present"
   # the manifest: the same words
-  rm -f "$SET/image/manifest.json"
+  rm -f "$IMG/manifest.json"
   run_root status
   assert_out_line "@@RESULT json manifest.json none"
   assert_out_line "@@RESULT image none"

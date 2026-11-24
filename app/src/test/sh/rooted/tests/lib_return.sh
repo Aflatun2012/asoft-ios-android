@@ -230,7 +230,7 @@ ret_session_processes() {
   add_proc 20010 xnuhost-worker "/data/runtime/bin/xnuhost --worker 1" "$RET_GNS"
   add_proc 20011 xnuhost-worker "/data/runtime/bin/xnuhost --worker 2" "$RET_GNS"
   add_proc 20012 launchd "launchd" "$RET_GNS"
-  add_proc 20013 oneios-display "$SET/runtime/bin/oneios-display --session $_st/session --takeover --wait 60"
+  add_proc 20013 oneios-display "$STAGE/runtime/bin/oneios-display --session $_st/session --takeover --wait 60"
   add_proc 20014 app_process "app_process /system/bin com.asoft.ios.RootedBootScreen apk $_st 1800"
   # the engine holds device nodes
   mkdir -p "$T/proc/20009/fd"

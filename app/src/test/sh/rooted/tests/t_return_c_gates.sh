@@ -191,9 +191,9 @@ reg T-85 proof_3_timing
 
 # ret_wifictl <mode>: a wifictl helper of the runtime (mode 700 = executable, 600 = not)
 ret_wifictl() {
-  mkdir -p "$SET/runtime/bin"
-  printf '%s\n' '#!/bin/sh' > "$SET/runtime/bin/wifictl"
-  chmod "$1" "$SET/runtime/bin/wifictl"
+  mkdir -p "$STAGE/runtime/bin"
+  printf '%s\n' '#!/bin/sh' > "$STAGE/runtime/bin/wifictl"
+  chmod "$1" "$STAGE/runtime/bin/wifictl"
 }
 
 test_T86() {
@@ -204,7 +204,7 @@ test_T86() {
   ret_run app
   assert_inplace
   assert_trace_order '^SIGNAL TERM 20009$' \
-    '^RUN timeout 10 /data/local/tmp/oneios/runtime/bin/wifictl restore /data/adb/asoft-ios/session/wifi.state$' \
+    '^RUN timeout 10 /data/adb/asoft-ios/runtime/bin/wifictl restore /data/adb/asoft-ios/session/wifi.state$' \
     '^PROP ctl.restart vendor.qti.hardware.display.composer$'
   # no record, no helper, or a helper that is not executable: nothing is run (early path: short runs)
   ret_reset

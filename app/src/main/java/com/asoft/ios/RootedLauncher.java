@@ -23,15 +23,23 @@ final class RootedLauncher {
     static final String SESSION_SCRIPT = "asoft_session.sh";
     static final String RETURN_SCRIPT = "asoft_return.sh";
     static final String BOOT_PATH = "boot.path";
-    /** The three names {@code put} takes, in that order. */
+    /** The stage file that names the app's data folder (R-14.4). */
+    static final String APP_PATH = "app.path";
+    /** The four names {@code put} takes, in that order. */
     static final List<String> PUT_NAMES =
-            Collections.unmodifiableList(Arrays.asList(SESSION_SCRIPT, RETURN_SCRIPT, BOOT_PATH));
+            Collections.unmodifiableList(Arrays.asList(SESSION_SCRIPT, RETURN_SCRIPT, BOOT_PATH, APP_PATH));
+    /** The only identity word {@code runtime} takes today (R-14.9). */
+    static final String RUNTIME_IDENTITY = "none";
     static final List<String> RENDERS = Collections.unmodifiableList(Arrays.asList("full", "fast"));
     static final int RETURN_MIN = 30;
     static final int RETURN_MAX = 600;
 
     private static final int BYTES_MAX = 1048576;
     private static final int BOOT_PATH_BYTES_MAX = 512;
+    private static final int APP_PATH_BYTES_MAX = 64;
+    private static final String APP_DATA_PREFIX = "/data/data/";
+    private static final String APP_PACKAGE = "com.asoft.ios";
+    private static final String APP_PACKAGE_DEV = "com.asoft.ios.dev";
     private static final int WORD_MAX = 200;
     private static final int APK_PATH_MAX = 300;
     private static final String WORD_REST = "._+,/-";
@@ -53,7 +61,13 @@ final class RootedLauncher {
         START("start", Input.NOTHING),
         RETURN("return", Input.NOTHING),
         LOGS("logs", Input.NOTHING),
-        LOGFILE("logfile", Input.NOTHING);
+        LOGFILE("logfile", Input.NOTHING),
+        /** {@code runtime none}: root copies the runtime the app carries into its stage (R-14.5). */
+        RUNTIME("runtime", Input.NOTHING),
+        /** Root hashes the app's image set (R-14.6): minutes. */
+        IMAGE_LIST("image-list", Input.NOTHING),
+        /** Root gives the Data store's files back to the app (R-14.8). */
+        STORE_FIX("store-fix", Input.NOTHING);
 
         final String word;
         final Input input;
@@ -111,6 +125,17 @@ final class RootedLauncher {
         }
         String middle = path.substring(APK_PREFIX.length(), path.length() - APK_SUFFIX.length());
         return middle.contains(APK_MIDDLE);
+    }
+
+    /**
+     * The content of the stage file app.path (R-14.4): {@code /data/data/<package>} and an LF, for this app's package
+     * ({@code com.asoft.ios} or {@code com.asoft.ios.dev}); null for any other package name.
+     */
+    static byte[] appPathBytes(String packageName) {
+        if (!APP_PACKAGE.equals(packageName) && !APP_PACKAGE_DEV.equals(packageName)) {
+            return null;
+        }
+        return (APP_DATA_PREFIX + packageName + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** The engine file name rule (R-4.7, R-2.6): relative, segments of the file-name shape, no "..", at most 200 characters. */
@@ -299,6 +324,8 @@ final class RootedLauncher {
         switch (verb) {
             case PUT:
                 return new String[] {"name", "bytes", "sha256"};
+            case RUNTIME:
+                return new String[] {"identity"};
             case PREFLIGHT:
                 return new String[] {"xnuhost", "abi", "render"};
             case START:
@@ -316,8 +343,15 @@ final class RootedLauncher {
             case "name":
                 return PUT_NAMES.contains(value) ? null : "one of " + String.join(", ", PUT_NAMES);
             case "bytes":
-                int max = verb == Verb.PUT && BOOT_PATH.equals(args.get(0)) ? BOOT_PATH_BYTES_MAX : BYTES_MAX;
+                int max = BYTES_MAX;
+                if (verb == Verb.PUT && BOOT_PATH.equals(args.get(0))) {
+                    max = BOOT_PATH_BYTES_MAX;
+                } else if (verb == Verb.PUT && APP_PATH.equals(args.get(0))) {
+                    max = APP_PATH_BYTES_MAX;
+                }
                 return inRange(value, 1, max) ? null : "a whole number from 1 to " + max;
+            case "identity":
+                return RUNTIME_IDENTITY.equals(value) ? null : RUNTIME_IDENTITY;
             case "sha256":
                 return isHex64(value) ? null : "64 lowercase hex digits";
             case "xnuhost":

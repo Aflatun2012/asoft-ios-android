@@ -38,8 +38,7 @@ test_T36() {
   assert_mode "$STAGE/session" 700
   assert_mode "$STAGE/control/base" 700
   assert_mode "$STAGE/bin/busybox" 700
-  assert_dir "$SET/data"
-  assert_mode "$SET/data" 700
+  assert_dir "$DATA"
   assert_eq 1 "$(wc -l < "$STAGE/control/keys/session" | tr -d ' ')"
   assert_file_eq "$STAGE/control/keys/up" UP
   assert_file_eq "$STAGE/control/keys/down" UP
@@ -248,14 +247,13 @@ EOF2
     assert_contains "$OUT" "no space left on device"
     assert_contains "$OUT" "=== SESSION LAUNCHED ==="
   fi
-  # the set's data/ is made when it is missing, and an existing one keeps its mode (R-1.3, R-6.3.3)
+  # the Data store is the app's: an existing one keeps its mode (R-14.1)
   sess_reset
   sess_phone
-  mkdir "$SET/data"
-  chmod 755 "$SET/data"
+  chmod 755 "$DATA"
   run_sess
   assert_rc 0
-  assert_mode "$SET/data" 755
+  assert_mode "$DATA" 755
   # session is a link: refused before anything is moved
   sess_reset
   sess_phone
@@ -462,7 +460,7 @@ reg T-45 session_running_only_from_starting
 
 test_T46() {
   sess_phone
-  rm -f "$SET/runtime/bin/oneios-display"
+  rm -f "$STAGE/runtime/bin/oneios-display"
   run_sess
   assert_rc 0
   assert_no_trace '^SPAWN display'
@@ -475,7 +473,7 @@ test_T46() {
   sess_phone
   run_sess
   assert_rc 0
-  assert_trace_order "^SPAWN display [0-9]+ $STAGE/bin/busybox setsid $SET/runtime/bin/oneios-display --session $STAGE/session --takeover --wait 60\$"
+  assert_trace_order "^SPAWN display [0-9]+ $STAGE/bin/busybox setsid $STAGE/runtime/bin/oneios-display --session $STAGE/session --takeover --wait 60\$"
   _p=$(cat "$STAGE/control/display.pid")
   assert_match '^[0-9]+$' "$_p"
   assert_trace_order "^WRITE /proc/$_p/oom_score_adj 0\$" "^WRITE /sys/fs/cgroup/asoft_session/cgroup.procs $_p\$"
@@ -513,9 +511,9 @@ test_T46() {
     sess_reset
     sess_phone
     case $_bad in
-      link) rm -f "$SET/runtime/bin/oneios-display"; ln -s /bin/true "$SET/runtime/bin/oneios-display" ;;
-      notexec) chmod 600 "$SET/runtime/bin/oneios-display" ;;
-      groupw) chmod 770 "$SET/runtime/bin/oneios-display" ;;
+      link) rm -f "$STAGE/runtime/bin/oneios-display"; ln -s /bin/true "$STAGE/runtime/bin/oneios-display" ;;
+      notexec) chmod 600 "$STAGE/runtime/bin/oneios-display" ;;
+      groupw) chmod 770 "$STAGE/runtime/bin/oneios-display" ;;
     esac
     run_sess
     assert_rc 0 "display helper $_bad"

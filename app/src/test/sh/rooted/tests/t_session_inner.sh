@@ -15,9 +15,9 @@ test_T50() {
   run_inner
   assert_rc 0
   assert_trace_order '^MOUNT --make-rprivate /$' '^MOUNT -t tmpfs -o mode=0755,size=1m,nosuid,nodev tmpfs /data/adb/asoft-ios/view$' \
-    '^MOUNT --bind /data/local/tmp/oneios/runtime /data/adb/asoft-ios/view/runtime$' \
-    '^MOUNT --bind /data/local/tmp/oneios/image /data/adb/asoft-ios/view/image$' \
-    '^MOUNT --bind /data/local/tmp/oneios/data /data/adb/asoft-ios/view/data$' \
+    '^MOUNT --bind /data/adb/asoft-ios/runtime /data/adb/asoft-ios/view/runtime$' \
+    '^MOUNT --bind /data/data/com.asoft.ios.dev/files/hosted27/image /data/adb/asoft-ios/view/image$' \
+    '^MOUNT --bind /data/data/com.asoft.ios.dev/files/hosted27/run/data /data/adb/asoft-ios/view/data$' \
     '^MOUNT --bind /data/adb/asoft-ios/session /data/adb/asoft-ios/view/session$' \
     '^MOUNT -o remount,bind,ro /data/adb/asoft-ios/view/runtime /data/adb/asoft-ios/view/runtime$' \
     '^MOUNT -o remount,bind,ro /data/adb/asoft-ios/view/image /data/adb/asoft-ios/view/image$' \
@@ -61,8 +61,8 @@ reg T-51 inner_engine_command_and_environment
 # a fake engine that prints a help text. The re-check (T-55a) wants an arm64 ELF header, so the file starts with
 # the header's bytes (one of them a line end) and the shell that the system's exec falls back to runs the rest.
 _inner_engine() {
-  printf '\177ELF\002\n#padding1234\267\000\nprintf "%%s\\n" "%s"\n' "$1" > "$SET/runtime/bin/xnuhost"
-  chmod 700 "$SET/runtime/bin/xnuhost"
+  printf '\177ELF\002\n#padding1234\267\000\nprintf "%%s\\n" "%s"\n' "$1" > "$STAGE/runtime/bin/xnuhost"
+  chmod 700 "$STAGE/runtime/bin/xnuhost"
   ph_runtime_sums
 }
 
@@ -168,7 +168,7 @@ EOF
 EOF2
         ;;
       'rw '*) printf '%s\n' "${_what#rw }" > "$TD/view_rw" ;;
-      notexec) chmod 600 "$SET/runtime/bin/xnuhost" ;;
+      notexec) chmod 600 "$STAGE/runtime/bin/xnuhost" ;;
       statereturning) printf 'returning\n' > "$STAGE/control/state" ;;
       statefailed) hook_act_on '*MOUNT\ --move*' 'printf "failed\n" > "$ASOFT_TEST_ROOT/data/adb/asoft-ios/control/state"' ;;
       stateempty) true > "$STAGE/control/state" ;;
@@ -271,8 +271,8 @@ reg T-55 inner_without_cgroup_controllers
 # step "recheck", say the set changed, and start no engine. Hooks run before the layer's effect of their own line, and
 # the view's links point at the set's folders by path, so a change made at the first bind is what the check reads.
 _recheck_hook() {
-  # $1 = the line glob, $2 = shell text run once at that line (S = the set's folder)
-  hook_act_on "$1" "if [ ! -e \"\$ASOFT_TEST_ROOT/.asoft/did\" ]; then true > \"\$ASOFT_TEST_ROOT/.asoft/did\"; S=\$ASOFT_TEST_ROOT/data/local/tmp/oneios; $2; fi"
+  # $1 = the line glob, $2 = shell text run once at that line (S = the stage, I = the image set, D = the Data store)
+  hook_act_on "$1" "if [ ! -e \"\$ASOFT_TEST_ROOT/.asoft/did\" ]; then true > \"\$ASOFT_TEST_ROOT/.asoft/did\"; S=\$ASOFT_TEST_ROOT/data/adb/asoft-ios; I=\$ASOFT_TEST_ROOT/data/data/com.asoft.ios.dev/files/hosted27/image; D=\$ASOFT_TEST_ROOT/data/data/com.asoft.ios.dev/files/hosted27/run/data; $2; fi"
 }
 
 _recheck_case() {
@@ -284,7 +284,7 @@ _recheck_case() {
   run_inner
   assert_rc 70 "change $1: $OUT"
   assert_eq "asoft inner: exit status 70, last step recheck" "$(_inner_last)" "change $1: last line"
-  assert_contains "$OUT" "the set changed between the preflight and the mounts" "change $1"
+  assert_contains "$OUT" "the files changed between the preflight and the mounts" "change $1"
   assert_contains "$OUT" "$3" "change $1"
   assert_no_trace '^EXEC ' "change $1"
   assert_no_trace '^MOUNT --move' "change $1: the cover must not be made"
@@ -295,10 +295,11 @@ test_T55a() {
   _recheck_case unlisted 'printf x > "$S/runtime/extra.txt"; chmod 600 "$S/runtime/extra.txt"' "does not list: extra.txt"
   _recheck_case dirwrite 'chmod 770 "$S/runtime/bin"' "not root's"
   _recheck_case engine 'rm -f "$S/runtime/bin/xnuhost"; printf "\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000other\n" > "$S/runtime/bin/xnuhost"; chmod 700 "$S/runtime/bin/xnuhost"' "differs from its checksum"
-  _recheck_case imagesize 'printf more >> "$S/image/os.img"' "changed since the image was installed"
-  _recheck_case imagegroupw 'chmod 660 "$S/image/manifest.json"' "not root's"
+  _recheck_case imagesize 'printf more >> "$I/os.img"' "changed since the image was installed"
+  _recheck_case imageowner 'printf "%s
+" /data/data/com.asoft.ios.dev/files/hosted27/image/manifest.json >> "$ASOFT_TEST_ROOT/.asoft/other_owner"' "not the app's"
   # the folder exchanged for a copy: same bytes, new inodes, so the image ids no longer match
-  _recheck_case imagecopy 'mv "$S/image" "$S/image.old"; cp -R "$S/image.old" "$S/image"' "changed since the image was installed"
+  _recheck_case imagecopy 'mv "$I" "$I.old"; cp -R "$I.old" "$I"' "changed since the image was installed"
   # the check reads through the view: the set's folder is untouched, but the view shows another runtime
   inner_phone
   _recheck_hook '*MOUNT\ --bind\ *image*' 'cp -R "$S/runtime" "$S/runtime.other"; printf Z | dd of="$S/runtime.other/runtime.json" bs=1 seek=0 count=1 conv=notrunc 2> /dev/null; rm -f "$ASOFT_TEST_ROOT/.asoft/view/runtime"; ln -s "$S/runtime.other" "$ASOFT_TEST_ROOT/.asoft/view/runtime"'
@@ -309,20 +310,21 @@ test_T55a() {
   # ... and the same for the image: the set's own folder is untouched, the view shows a copy that is not the one
   # the ids were recorded for (a re-check that read the image from the set would pass)
   inner_phone
-  _recheck_hook '*MOUNT\ --bind\ *view/data*' 'cp -R "$S/image" "$S/image.other"; rm -f "$ASOFT_TEST_ROOT/.asoft/view/image"; ln -s "$S/image.other" "$ASOFT_TEST_ROOT/.asoft/view/image"'
+  _recheck_hook '*MOUNT\ --bind\ *view/data*' 'cp -R "$I" "$I.other"; rm -f "$ASOFT_TEST_ROOT/.asoft/view/image"; ln -s "$I.other" "$ASOFT_TEST_ROOT/.asoft/view/image"'
   run_inner
   assert_rc 70 "view shows another image: $OUT"
   assert_contains "$OUT" "changed since the image was installed"
   assert_no_trace '^EXEC '
   # the re-check comes after the read-only remounts: a change made when the first remount is traced is seen
   _recheck_case afterremount 'printf Z | dd of="$S/runtime/runtime.json" bs=1 seek=0 count=1 conv=notrunc 2> /dev/null' "differs from its checksum" '*remount,bind,ro*'
-  # data/ seen through the view must be a real folder that is root's
-  _recheck_case datawritable 'mkdir -p "$S/data"; chmod 770 "$S/data"' "data/, seen through the view, is not a real folder owned by root"
+  # data/ seen through the view must be a real folder that is the app's
+  _recheck_case dataowner 'printf "%s
+" /data/data/com.asoft.ios.dev/files/hosted27/run/data >> "$ASOFT_TEST_ROOT/.asoft/other_owner"' "data/, seen through the view, is not a real folder of the app's"
   # nothing changed: the engine starts and the log names the re-check, which comes before the cover
   inner_phone
   run_inner
   assert_rc 0
-  assert_contains "$OUT" "re-checked the set through the view"
+  assert_contains "$OUT" "view re-check: runtime, image and Data store as the preflight found them"
   assert_trace_count '^EXEC ' 1
   # a verification that gives no answer (the checksum function made to print nothing) is a difference, not a pass
   inner_phone
@@ -333,7 +335,7 @@ test_T55a() {
   assert_no_trace '^EXEC '
   # a change after the binds, at the cover, is no longer looked at: the check is the step before the cover
   inner_phone
-  _recheck_hook '*MOUNT\ --move*' 'printf more >> "$S/image/os.img"'
+  _recheck_hook '*MOUNT\ --move*' 'printf more >> "$I/os.img"'
   run_inner
   assert_rc 0
   assert_trace_count '^EXEC ' 1

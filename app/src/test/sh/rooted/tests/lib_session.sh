@@ -40,8 +40,8 @@ ph_clocks() {
 
 # ph_display: the runtime has a display helper (a regular executable file of the set)
 ph_display() {
-  put_file "$SET/runtime/bin/oneios-display" "display"
-  chmod 700 "$SET/runtime/bin/oneios-display"
+  put_file "$STAGE/runtime/bin/oneios-display" "display"
+  chmod 700 "$STAGE/runtime/bin/oneios-display"
   ph_runtime_sums
 }
 
@@ -169,17 +169,17 @@ pf_fresh() {
 # pf_big_image <size>: image/os.img is a sparse file of that many bytes, listed with a made-up checksum
 # (it is never read when the size is 67108864 or more); manifest.json is hashed for real
 pf_big_image() {
-  rm -f "$SET/image/os.img"
-  true > "$SET/image/os.img"
-  truncate -s "$1" "$SET/image/os.img"
-  chmod 600 "$SET/image/os.img"
+  rm -f "$IMG/os.img"
+  true > "$IMG/os.img"
+  truncate -s "$1" "$IMG/os.img"
+  chmod 600 "$IMG/os.img"
   {
-    (cd "$SET/image" && sha256sum manifest.json)
+    (cd "$IMG" && sha256sum manifest.json)
     printf '%064d  os.img
 ' 0
-  } > "$SET/image.sha256"
-  (cd "$SET/image" && for _f in manifest.json os.img; do printf '%s %s
-' "$(stat -c '%d:%i:%s:%Y' "$_f")" "$_f"; done) > "$SET/image.ids"
+  } > "$STAGE/image.sha256"
+  (cd "$IMG" && for _f in manifest.json os.img; do printf '%s %s
+' "$(stat -c '%d:%i:%s:%Y' "$_f")" "$_f"; done) > "$STAGE/image.ids"
 }
 
 # pf_keep_mtime <file> <command...>: run the command (which changes the file's content in place) and put the
@@ -206,39 +206,39 @@ pf_fault() {
     soc) set_prop ro.soc.model SM8650 ;;
     abi) PF_ARGS="bin/xnuhost 2 full" ;;
     notlisted) PF_ARGS="bin/other 1 full" ;;
-    notexec) chmod 600 "$SET/runtime/bin/xnuhost" ;;
+    notexec) chmod 600 "$STAGE/runtime/bin/xnuhost" ;;
     notelf)
-      printf 'plain text, not a program\n' > "$SET/runtime/bin/xnuhost"
-      chmod 700 "$SET/runtime/bin/xnuhost"
+      printf 'plain text, not a program\n' > "$STAGE/runtime/bin/xnuhost"
+      chmod 700 "$STAGE/runtime/bin/xnuhost"
       ph_runtime_sums
       ;;
     notarm)
-      printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\076\000padding\n' > "$SET/runtime/bin/xnuhost"
-      chmod 700 "$SET/runtime/bin/xnuhost"
+      printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\076\000padding\n' > "$STAGE/runtime/bin/xnuhost"
+      chmod 700 "$STAGE/runtime/bin/xnuhost"
       ph_runtime_sums
       ;;
-    rtchanged) printf 'more\n' >> "$SET/runtime/runtime.json" ;;
-    rtunlisted) put_file "$SET/runtime/extra.txt" extra; chmod 600 "$SET/runtime/extra.txt" ;;
-    rtlink) put_link /etc/passwd "$SET/runtime/bin/link" ;;
+    rtchanged) printf 'more\n' >> "$STAGE/runtime/runtime.json" ;;
+    rtunlisted) put_file "$STAGE/runtime/extra.txt" extra; chmod 600 "$STAGE/runtime/extra.txt" ;;
+    rtlink) put_link /etc/passwd "$STAGE/runtime/bin/link" ;;
     rtlistedlink)
-      rm -f "$SET/runtime/runtime.json"
-      put_link /etc/hostname "$SET/runtime/runtime.json"
+      rm -f "$STAGE/runtime/runtime.json"
+      put_link /etc/hostname "$STAGE/runtime/runtime.json"
       ;;
-    rtgroupw) chmod 660 "$SET/runtime/runtime.json" ;;
-    rtnojson) grep -v 'runtime.json' "$SET/runtime.sha256" > "$TW/l"; cat "$TW/l" > "$SET/runtime.sha256" ;;
-    rtmalformed) printf 'this line is not a checksum\n' >> "$SET/runtime.sha256" ;;
-    rtdirwrite) mkdir "$SET/runtime/sub"; chmod 770 "$SET/runtime/sub" ;;
-    rtnolist) rm -f "$SET/runtime.sha256" ;;
-    rtemptylist) true > "$SET/runtime.sha256" ;;
-    noruntime) rm -rf "$SET/runtime" ;;
-    noimage) rm -rf "$SET/image" ;;
-    setgroupw) chmod 770 "$SET" ;;
-    datalink) rm -rf "$SET/data"; ln -s /tmp "$SET/data" ;;
-    imgid) touch -d '2001-01-01 00:00:00' "$SET/image/os.img" ;;
-    imgsmall) pf_keep_mtime "$SET/image/os.img" pf_poke "$SET/image/os.img" ;;
-    imgunlisted) put_file "$SET/image/extra.img" extra; chmod 600 "$SET/image/extra.img" ;;
-    imgnoids) rm -f "$SET/image.ids" ;;
-    imgnoid) grep -v 'os.img' "$SET/image.ids" > "$TW/l"; cat "$TW/l" > "$SET/image.ids" ;;
+    rtgroupw) chmod 660 "$STAGE/runtime/runtime.json" ;;
+    rtnojson) grep -v 'runtime.json' "$STAGE/runtime.sha256" > "$TW/l"; cat "$TW/l" > "$STAGE/runtime.sha256" ;;
+    rtmalformed) printf 'this line is not a checksum\n' >> "$STAGE/runtime.sha256" ;;
+    rtdirwrite) mkdir "$STAGE/runtime/sub"; chmod 770 "$STAGE/runtime/sub" ;;
+    rtnolist) rm -f "$STAGE/runtime.sha256" ;;
+    rtemptylist) true > "$STAGE/runtime.sha256" ;;
+    noruntime) rm -rf "$STAGE/runtime" ;;
+    noimage) rm -rf "$IMG" ;;
+    setgroupw) chmod 770 "$STAGE/runtime" ;;
+    datalink) rm -rf "$DATA"; ln -s /tmp "$DATA" ;;
+    imgid) touch -d '2001-01-01 00:00:00' "$IMG/os.img" ;;
+    imgsmall) pf_keep_mtime "$IMG/os.img" pf_poke "$IMG/os.img" ;;
+    imgunlisted) put_file "$IMG/extra.img" extra; chmod 600 "$IMG/extra.img" ;;
+    imgnoids) rm -f "$STAGE/image.ids" ;;
+    imgnoid) grep -v 'os.img' "$STAGE/image.ids" > "$TW/l"; cat "$TW/l" > "$STAGE/image.ids" ;;
     nobb) rm -f "$T/data/adb/ksu/bin/busybox" ;;
     bbapplet)
       printf '#!/bin/sh\nif [ "$1" = "--list" ]; then for a in sh mount unshare nsenter setsid grep sed; do echo "$a"; done; exit 0; fi\nexit 0\n' > "$T/data/adb/ksu/bin/busybox"
@@ -250,7 +250,7 @@ pf_fault() {
     nosystemserver) rm_proc 1500 system_server ;;
     nosf) set_prop init.svc.surfaceflinger stopped ;;
     mountstage) ph_mountinfo '300 100 0:60 /adb/asoft-ios/view /data/adb/asoft-ios/view rw - tmpfs tmpfs rw' ;;
-    mountset) ph_mountinfo '300 100 0:60 / /data/local/tmp/oneios/runtime rw - tmpfs tmpfs rw' ;;
+    mountset) ph_mountinfo '300 100 0:60 / /data/data/com.asoft.ios.dev/files/hosted27/run rw - tmpfs tmpfs rw' ;;
     mountroot) ph_mountinfo '300 100 0:60 /local/tmp/oneios/image /somewhere rw - ext4 /dev/x rw' ;;
     stateopen)
       mkdir -p "$STAGE/control"

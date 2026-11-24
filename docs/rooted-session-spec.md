@@ -625,7 +625,7 @@ R-9.1 `ASOFT_TEST_ROOT=<folder>` turns a folder (`$T`) into a fake phone. It is 
 
 R-9.2 Paths. Every absolute path under `/data`, `/proc`, `/sys`, `/dev`, `/system`, `/vendor`, `/config` is read and written as `$T<path>`. Exceptions: `/dev/null`; the paths that appear as values the guest or a command would see (the engine's arguments and environment, mount arguments, `/data/...` after the cover): they are traced as written, with no prefix; text compared with `mountinfo` content is data. Paths recorded in files (`base/backlight`, `base/clocks`) carry no prefix. Command names are found through `PATH` with `$T/bin` first, so a fake command in `$T/bin` stands in for a phone's. The owner in R-2.1 is the invoking uid; `chown` to root is skipped.
 
-R-9.3 Layout of the fake phone. `$T` has the real layout of the paths named in this specification. Plus a private folder `$T/.asoft/` with: `trace` (R-9.5), `clock_ms`, `next_pid`, `prop/<name>` (one file per property: its value), `pids/<name>` (pids for `pidof`), `enforce`, `statfs` (`<free blocks> <block size>`: replaces `stat -f` on `/data`), `chardevs` (paths that count as character devices), `view/` (R-9.4), hooks and switches listed below.
+R-9.3 Layout of the fake phone. `$T` has the real layout of the paths named in this specification. Plus a private folder `$T/.asoft/` with: `trace` (R-9.5), `clock_ms`, `next_pid`, `prop/<name>` (one file per property: its value), `pids/<name>` (pids for `pidof`), `enforce`, `statfs` (`<free blocks> <block size>`: replaces `stat -f` on `/data`), `chardevs` (paths that count as character devices), `view/` (R-9.4), `other_owner` (paths, as the phone names them, that `is_apps` treats as owned by another uid), `app_uid` (a uid that stands in for the fake `<app>`'s owner and turns the uid-range check of R-14.2 on in test mode), `run_fail` (command names that `a_run` traces and then fails, for example `chown`), `store_context` (what the test suite's fake `stat` prints for `%C`), hooks and switches listed below.
 
 R-9.4 The acting layer. One block in each script, between the lines `# LAYER-BEGIN` and `# LAYER-END`, identical in all three scripts (no script sources another file; the app stages each script alone). Every command that changes the phone goes through it, and nothing else may (a test lints for it): `setprop`, `resetprop`, writes to `/sys`, `/proc`, `/dev` nodes and cgroups, `kill`, `mount`, `nsenter`/`unshare`/`setsid` launches, the engine's `exec`, `reboot` and the other commands that act (`vdc`, `wifictl`, `renice`, `sync`), and every wait. Files under our stage (`control/`, `session/`, `logs/`, the logs, `bin/`, `return.outcome`) are written really, not through the layer. On a phone the layer does the thing. In test mode it appends one trace line (R-9.5) instead, and has these small effects so that the scripts' own reads see them:
 
@@ -640,7 +640,8 @@ R-9.4 The acting layer. One block in each script, between the lines `# LAYER-BEG
 | detached launch | `SPAWN` | allocate a pid from `next_pid` (start 20000); create `$T/proc/<pid>/cmdline` (the command line, words separated by spaces) and `$T/proc/<pid>/ns/mnt` (a link to `mnt:[4026531841]`); do what the helper would do first: write its pid file of R-2.5 (key readers and the poll append to `keys/pids`); for `inner` write `control/inner.pid`, `session/xnuhost.pid` and link its namespace to `mnt:[4026539999]`; nothing of this when `$T/.asoft/spawn_fail/<name>` exists (the helper "died"), and for `inner` when `$T/.asoft/inner_fail` exists |
 | write probe of R-6.31.10 | `RUN ro-probe <path>` | answers "cannot write" unless a line of `$T/.asoft/view_rw` equals the path's last segment (`runtime` or `image`); on a phone it tries `true > <path>/.asoft-probe` and removes a file it managed to make |
 | engine start | `EXEC` | none; the inner shell ends with exit 0 |
-| other acting command | `RUN` | none |
+| other acting command (`chown -R -h`, `chcon -R -h` of the Data store among them) | `RUN` | none, except that a command named in `$T/.asoft/run_fail` fails after it was traced |
+| hash of a file for the stage's lists (R-14.5, R-14.6) | `RUN sha256sum <path>` | the real hash is computed after the trace line and its hook |
 | wait | `SLEEP` | R-9.6 |
 
 R-9.5 Trace. File `$T/.asoft/trace`, append only; one line per acted action: `<seq> <ms> <KIND> <detail>`. `<seq>` is 1 plus the number of lines the file had when the line was written; `<ms>` is the virtual clock in milliseconds; kinds and details are exactly:
@@ -874,3 +875,136 @@ R-13.3 One verb: `bootscreen <apk> <seconds>`. Shapes (usage errors, exit 3, `@@
 R-13.4 Refusals (exit 2), in this order: the apk is not a regular file or is a link; a session is open by rule (a) or (b) of R-2.7 (the boot screen draws over whatever is on the panel: never during a session); `/system/bin/app_process` is not executable. Then it runs
 `CLASSPATH=<apk> /system/bin/app_process /system/bin com.asoft.ios.RootedBootScreen <apk> <stage> <seconds> alone`
 with standard input from `/dev/null` and standard error joined to standard output, under `timeout <seconds + 15>` when a `timeout` command exists. In test mode `<apk>` is written `$T<apk>` and `<stage>` is `$T/data/adb/asoft-ios`; on a phone `<stage>` is the stage path. Every line the program prints becomes one row `| <line>` (CR and other control characters except tab removed, cut at 400 bytes, at most 4000 rows). The program's exit status is not an error. Closing `@@OK bootscreen`.
+
+## 14. One setup: the app's own image set and Data store (B)
+
+Decided by the user on 2026-11-24 (option B of the side notes' `rooted-one-setup-options.md`): the rooted mode uses the
+image set and the Data store the app's own setup made for iOS 27 without root, and a runtime that root copies from the
+app into its own stage. Nothing under `/data/local/tmp/oneios` is read, checked or used any more. Where this section and
+an earlier rule differ, this section holds; the rules it does not name stay as they are.
+
+R-14.1 Places.
+- `<app>`: the app's data folder, `/data/data/<package>`, named by the stage file `bin/app.path` (R-14.4).
+- The runtime: `<stage>/runtime` (root's, R-2.1), with its list `<stage>/runtime.sha256` (root's). Put by `runtime`
+  (R-14.5).
+- The image set: `<app>/files/hosted27/image` (the app's, R-14.2). Its lists `<stage>/image.sha256` and
+  `<stage>/image.ids` (root's, the forms of R-2.6) are made by `image-list` (R-14.6).
+- The Data store: `<app>/files/hosted27/run/data` (the app's). The same folder the rootless mode uses; the engine holds a
+  `flock` on `<data>/xnuhost.lock` for as long as it runs (its own rule), so two engines never open the store at once.
+- R-2.6's paths `<set>/runtime`, `<set>/image`, `<set>/data`, `<set>/runtime.sha256`, `<set>/image.sha256`,
+  `<set>/image.ids` become the ones above, everywhere (preflight R-5.5 to R-5.8, the binds of R-6.31.5, the re-check of
+  R-6.31.7a, `status` R-4.4.5 and 6).
+
+R-14.2 "The app's". The app's uid and gid are the owner and group of `<app>` (`stat -c '%u %g'`). `<app>` must be a real
+directory, not a link, whose uid is 10000 to 19999 (Android's range for apps of user 0) and whose permission bits are
+exactly 0700 (no group and no other permission at all: nothing of another uid can then reach anything below it; on the
+phone `files/` is 0771 and `files/hosted27` 0777, which is why the rule sits on `<app>` and not below it). Its parent
+`/data/data` must be a real directory owned by uid 0 or 1000 with no other-write bit. Below `<app>` a path is the app's
+when it is not a link and its owner is the app's uid (group and mode bits are not checked there). A failed `stat` is
+"not the app's". It applies to: every folder from `<app>` down to the image folder and the data folder, every folder
+below the image folder, every file the image lists name, and the data folder itself (not its content: the engine and
+the guest write there). In test mode the app's uid is whatever owns the fake `<app>` and the range check is skipped;
+tests make "another owner" through the layer (fixtures under `$T/.asoft/`, R-9.3: `other_owner`, `app_uid`).
+
+R-14.3 What stays root's: the stage and everything in it, `<stage>/runtime` and every folder and file below it, the three
+lists, `bin/app.path`. R-2.1 unchanged for them.
+
+R-14.4 `put app.path <bytes> <sha256>` (R-4.6 with one more name). Content: one line (an LF at its end allowed) matching
+exactly `/data/data/com.asoft.ios` or `/data/data/com.asoft.ios.dev`, 1 to 64 bytes. Mode 0600. `status` adds
+`@@RESULT script app.path <sha256|none>` after `boot.path`.
+
+R-14.5 `runtime none` (new verb; the word is the identity switch, R-14.9). Refuses when a session is open (R-2.7), when
+`bin/app.path` is missing or not root's, or (usage, exit 3) when the word is not `none`. The source is the app's folder
+`<app>/files/rooted/runtime` with its list `<app>/files/rooted/runtime.sha256` (lines as R-2.6; the app's, R-14.2, as
+is every folder below the source and every listed file). Refuse (exit 2, nothing changed in the stage) when: the list is
+missing, empty or has a malformed line (first three line numbers); `runtime.json` is not among the names; a name is
+`xnuhost.conf` or ends in `/xnuhost.conf`; a non-directory entry of the source is not listed (first three) or a listed one
+is missing, a link or not a regular file; more than 256 names or more than 268435456 bytes in all. Then:
+1. Remove a leftover `<stage>/runtime.new` and `<stage>/runtime.sha256.new`. Make `<stage>/runtime.new` (0700).
+2. Copy each listed file to `runtime.new/<name>` (parent folders 0700), owner 0:0, mode 0700 when its source has the
+   user-execute bit, else 0600. Hash each copy: a SHA-256 that differs from the list's: remove `runtime.new`, `@@FAILED`.
+3. Write the list to `runtime.sha256.new` (0600), then: remove `runtime.old`; rename `runtime` to `runtime.old` when it
+   exists; rename `runtime.new` to `runtime` and `runtime.sha256.new` to `runtime.sha256`; remove `runtime.old`.
+4. Rows: `@@RESULT runtime <n files> <bytes> <sha256 of runtime.sha256>`; `@@OK runtime`.
+`status` adds `@@RESULT runtime-list <sha256 of runtime.sha256|none>` after the `runtime present|none` row, so the app can
+see whether the stage holds the runtime it carries.
+
+R-14.6 `image-list` (new verb). Refuses when a session is open, when `bin/app.path` is missing, when the image folder is
+missing or not the app's, when a folder below it is not the app's, when an entry below it is a link or neither a regular
+file nor a folder (name it), when a name breaks R-2.6's name rule, or when `manifest.json` is missing. Then, for every
+regular file below the image folder in `LC_ALL=C` order of its name: `@@STEP <name>` and its SHA-256 and id
+(`stat -c '%d:%i:%s:%Y'`), written to `<stage>/image.sha256.new` and `<stage>/image.ids.new` (0600), renamed over the old
+lists at the end; a file that changed during the run (its id before and after its hash differ): remove both `.new`,
+`@@FAILED`. Rows: `@@RESULT image-list <n files> <bytes>`; `@@OK image-list`. It hashes the whole set (17.9 GB: minutes);
+the app gives it 30 minutes. `status` adds `@@RESULT image-lists present|none` after `image present|none`.
+
+R-14.7 The Data store before a session. In the preflight (with R-5.5): the data folder must exist, be a real directory and
+the app's (refuse: the Data store folder is missing or not the app's; the app makes it before Start). The session records,
+before its first mount (in step 4, before the inner is spawned), `control/store.owner`: one line `<uid> <gid> <context>`,
+the data folder's owner, group and SELinux context (`stat -c '%u %g %C'`; where `%C` is not supported, the first field of
+`ls -Zd`; a context that is empty or holds characters other than letters, digits and `_ : , .` is a failed recording);
+a failed recording ends the session before the guest starts (state `failed`, the return as for a failed start).
+`control/store.given` is removed at the same time.
+
+R-14.8 The give-back. The engine writes as root, and files it makes carry root's owner and a context without the app's
+categories; the app could no longer open its own store. So, after Proof 1 has passed (no session process and no mount
+left, R-7 step 2) and before Proof 2 (step 3): when `control/store.owner` exists and the data folder is a real directory,
+not a link: `chown -R -h <uid>:<gid> <data>` and `chcon -R -h <context> <data>` (through the layer; toybox's or the
+busybox's), then write `control/store.given`. A failure is logged and is not fatal (Android comes back either way): the
+stage then owes the give-back. Print `the Data store was given back to the app (<n> entries)` or why not. Limit 60 s.
+`store-fix` (new verb): when no session is open and `control/store.owner` exists without `control/store.given`, does the
+same and answers `@@RESULT store given`; nothing owed: `@@RESULT store none`; `@@OK store-fix`. It is what the app runs
+after a failsafe restart (the return did not run then) or a give-back that failed. `status` adds
+`@@RESULT store owed|given|none` after the session row (owed: `store.owner` without `store.given` and no session open).
+
+R-14.9 Identity. The runtime this mode stages never holds an `xnuhost.conf` (R-14.5 refuses one): the engine then
+presents the same identity in both modes, the one the image set's own configuration files give (`image/xnuhost.conf`,
+`image/overlay/userland/xnuhost.conf`, read by the engine in either mode). The verb's word is the switch: `none` is its
+only value today; another identity is the user's decision and needs a new value and its rules here.
+
+R-14.10 The return's searches. Proof 1 (and R-5.12's "a mount under the stage") also count a mount whose mount point
+(field 5) is under `/data/data/<package>/files/hosted27` or `/data/user/0/<package>/files/hosted27`, or whose root
+inside its filesystem (field 4) is under `/data/<package>/files/hosted27` (`/data/user/0` is a bind of the `/data`
+filesystem's `/data` folder, so `/data/data/<package>/...` is `/data/<package>/...` in field 4; read on the S25).
+`/data/local/tmp/oneios` stays in the searches. The package is the last part of the path in `bin/app.path`; with no
+usable `app.path` only the stage and the old set are searched.
+
+R-14.12 Details the scripts decide (where the sections above leave them open).
+- Verbs: `runtime <word>`, `image-list` and `store-fix` find the tools and the stage's parent like every verb (R-4.3.4);
+  a wrong number of arguments is a usage error with the shapes `runtime none`, `image-list`, `store-fix`.
+- `put app.path` allows 1 to 64 bytes; a longer length is a usage error, as for `boot.path`.
+- `runtime none`: the app's list is made normal when it is written (`<hash>  <name>`, two spaces, in the source list's
+  order); the list file itself must also be the app's; a folder below the source that is not the app's is a refusal.
+- `image-list`: names are taken from `find` and sorted with `LC_ALL=C`; a name that holds a newline or a space is a
+  refusal by the name rule. The hash of every file goes through the layer's `a_sha256` (test mode: a `RUN sha256sum
+  <path>` trace line, so a hook can change the file after it was looked at); the same for the copies of `runtime none`.
+- `store-fix` answers `@@RESULT store none` (not a refusal) when nothing is owed, when a session is open, and when the
+  store is already given; the number of entries is one `@@STEP`.
+- The give-back of the return writes the step `give the Data store back` with the limit `60` into `return.step` and
+  `return.watch` (the guard's limit), prints no banner, and does nothing but one line when `control/store.owner` is
+  missing. `control/store.given` holds the epoch.
+- `status` rows: `runtime`, `runtime-list`, `image`, `image-lists`, the two `json` rows, `session`, `store`, `outcome`;
+  `store given` means `store.owner` and `store.given` both exist.
+- The session refuses (exit 2, before `control/` exists) when `bin/app.path` is not usable; the inner shell dies then.
+  The session never makes the Data store folder.
+- `control/store.owner` is read with `stat -c '%u %g %C'`; when the third field is empty or has other characters than
+  R-14.7 allows, the first field of `ls -Zd` is tried before the recording fails.
+
+R-14.11 Tests (added to section 10).
+- T-B1 `put app.path` accepts both packages and refuses any other path, a second line, 65 bytes.
+- T-B2 `runtime none` on a good source: the stage's runtime equals the source, owner/mode as R-14.5, list in place, rows;
+  the old runtime is gone. Each refusal of R-14.5 (list missing/empty/malformed, no runtime.json, an `xnuhost.conf` at the
+  top and below, an unlisted file, a listed file missing, a link, a file of another owner, a folder of another owner, a
+  session open, word not `none`) leaves the stage's runtime as it was. A copy whose hash differs (the
+  layer can corrupt one) is `@@FAILED` and leaves the old runtime.
+- T-B3 `image-list` on a good set: both lists in R-2.6's forms, sorted, rows; refusals (a link, a FIFO, a bad name, no
+  manifest, a folder of another owner, a session open); a file whose id changes during the run is `@@FAILED` and leaves the
+  old lists.
+- T-B4 preflight: passes against the new places; refuses an image file of another owner, a missing data folder, a data
+  folder that is a link, `<app>` of uid 9999 (range) or of mode 0755, and an image file whose id differs from `image.ids`.
+- T-B5 session: the binds of R-6.31.5 name the new sources; `control/store.owner` is written before the inner spawns; a
+  failed context read ends the session as `failed` before the guest.
+- T-B6 return: after Proof 1 the trace has `chown -R -h <uid>:<gid> <data>` then `chcon -R -h <context> <data>`, then
+  `store.given`; a failing chown is logged and the return goes on; Proof 1 refuses on a mount under the app's image folder
+  (by mount point and by root-in-filesystem).
+- T-B7 `store-fix` (owed, given, none, session open) and the `status` rows of R-14.4 to R-14.8.

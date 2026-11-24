@@ -64,6 +64,15 @@ final class RootedPrefs implements RootedAsk.Store {
         p.edit().putString("render", RootedLauncher.render(v)).apply();
     }
 
+    /** The marker of the image set root last listed ({@link RootedRuntime#imageStamp}); "" = never kept. */
+    String imageStamp() {
+        return p.getString("image_stamp", "");
+    }
+
+    void setImageStamp(String v) {
+        p.edit().putString("image_stamp", v == null ? "" : v).apply();
+    }
+
     /** What the screen last read, for home: one of [HomeLine]'s states and its words. */
     int homeState() {
         return p.getInt("home_state", HomeLine.UNKNOWN);

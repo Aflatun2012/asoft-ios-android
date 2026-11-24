@@ -390,12 +390,33 @@ final class HostedPanel extends LinearLayout {
 
     /** The rootless start: the child process limit first, then the memory sheet and the service. */
     private void startWithoutRoot() {
+        startWithoutRoot(false);
+    }
+
+    /** @param afterFix root just gave the Data store back: a store that is still foreign is then told, not fixed again. */
+    private void startWithoutRoot(boolean afterFix) {
         if (limitChecking) {
             return;
         }
         // reached from the dialogs as well, so the one-at-a-time rule is looked at again
         if (HostedService.running() || Guest.running() || Guest.setupOwns() || SetupService.busy()) {
             Toast.makeText(activity, "Only one iOS at a time: turn the other off first", Toast.LENGTH_LONG).show();
+            return;
+        }
+        // the rooted mode may have left the Data store's files with root's owner: the app could not open them
+        if (RootedStore.foreign(HostedRun.data(HostedRun.root(activity)))) {
+            if (afterFix) {
+                new AlertDialog.Builder(activity).setTitle(RootedStore.TITLE)
+                        .setMessage("Some of iOS 27's data still belongs to root, and root could not give it back.")
+                        .setPositiveButton("OK", null).show();
+            } else if (new RootedPrefs(activity).grantedBefore()) {
+                fixStoreThenStart();
+            } else {
+                new AlertDialog.Builder(activity).setTitle(RootedStore.TITLE).setMessage(RootedStore.TEXT)
+                        .setPositiveButton(RootedStore.OPEN, (d, w) -> activity.startActivity(new Intent(activity, RootedActivity.class)))
+                        .setNegativeButton(RootedStore.CANCEL, null)
+                        .show();
+            }
             return;
         }
         // Android's child process limit first (HostedPhantom): with it on, iOS 27 is cut off within moments, so the start
@@ -419,6 +440,42 @@ final class HostedPanel extends LinearLayout {
                 askAndStart();
             });
         }, "hosted-limit").start();
+    }
+
+    /** Root was allowed before: it gives the Data store back to the app (RootedJob.fixStore), and the start goes on after it. */
+    private void fixStoreThenStart() {
+        if (RootedJob.state().busy()) {
+            Toast.makeText(activity, "The rooted mode is busy: try again in a moment", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(activity, "Giving iOS 27's data back to the app…", Toast.LENGTH_LONG).show();
+        final RootedJob.Listener[] me = new RootedJob.Listener[1];
+        final boolean[] sawBusy = {false};
+        me[0] = s -> {
+            if (s.busy()) {
+                sawBusy[0] = true;
+                return;
+            }
+            if (!sawBusy[0]) {
+                return;
+            }
+            RootedJob.unlisten(me[0]);
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                return;
+            }
+            if (s.failed) {
+                new AlertDialog.Builder(activity).setTitle(RootedStore.TITLE)
+                        .setMessage(s.message == null ? "Root could not give the data back." : s.message)
+                        .setPositiveButton("OK", null).show();
+            } else {
+                startWithoutRoot(true);
+            }
+        };
+        RootedJob.listen(me[0]);
+        if (!RootedJob.fixStore(activity)) {
+            RootedJob.unlisten(me[0]);
+            Toast.makeText(activity, "The rooted mode is busy: try again in a moment", Toast.LENGTH_LONG).show();
+        }
     }
 
     /** The first Start: with root (RootedActivity) or without (the hosted start); without root is kept at once. */

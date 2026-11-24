@@ -15,7 +15,7 @@ lay() {
 _layer_phone() {
   ph_procs
   ph_stage_dirs
-  mkdir -p "$STAGE/control/keys" "$STAGE/session" "$SET/runtime" "$SET/image" "$SET/data"
+  mkdir -p "$STAGE/control/keys" "$STAGE/session" "$STAGE/runtime" "$IMG" "$DATA"
   ph_misc
 }
 
@@ -97,7 +97,7 @@ a_mount --bind /a /b; a_mount -o remount,bind,ro /b /b; a_mount --move /x/view /
   for _n in runtime image data session; do
     [ -L "$TD/view/$_n" ] || fail "view/$_n is not a link"
   done
-  assert_eq "$SET/runtime" "$(readlink "$TD/view/runtime")"
+  assert_eq "$STAGE/runtime" "$(readlink "$TD/view/runtime")"
   assert_eq "$STAGE/session" "$(readlink "$TD/view/session")"
   assert_eq "data image runtime session" "$(ls "$TD/view" | tr '\n' ' ' | sed 's/ $//')"
   # view_leak adds empty entries; move_fail makes only --move fail; --rbind is the second way
@@ -477,17 +477,17 @@ test_L16() {
   # every traced "--bind <source> <stage>/view/<name>" links $TD/view/<name> to the prefixed source at once,
   # and view_path says where the view is read from (R-6.31 step 7a)
   _layer_phone
-  lay 'view_path runtime; echo; a_mount --bind /data/local/tmp/oneios/runtime /data/adb/asoft-ios/view/runtime
+  lay 'view_path runtime; echo; a_mount --bind /data/adb/asoft-ios/runtime /data/adb/asoft-ios/view/runtime
 a_mount --bind /data/adb/asoft-ios/session /data/adb/asoft-ios/view/session
 a_mount -o remount,bind,ro /data/adb/asoft-ios/view/runtime /data/adb/asoft-ios/view/runtime
 a_mount --bind /a /b; a_mount --bind /a /data/adb/asoft-ios/view/x/y; a_mount --bind /a /data/adb/asoft-ios/viewx/z
 view_path session; echo'
   assert_eq "$TD/view/runtime${EOL}$TD/view/session" "$OUT"
-  assert_eq "$SET/runtime" "$(readlink "$TD/view/runtime")"
+  assert_eq "$STAGE/runtime" "$(readlink "$TD/view/runtime")"
   assert_eq "$STAGE/session" "$(readlink "$TD/view/session")"
   assert_eq "runtime session" "$(ls "$TD/view" | tr '\n' ' ' | sed 's/ $//')" "only the two binds into the view"
   # reading through the link shows the real folder
-  put_file "$SET/runtime/probe.txt" seen
+  put_file "$STAGE/runtime/probe.txt" seen
   assert_eq seen "$(cat "$TD/view/runtime/probe.txt")"
   # a bind of the same name again replaces the link; the cover then completes the view with the entries no bind
   # made, and never replaces one a bind made: a session that binds a wrong source stays wrong after the cover
@@ -497,8 +497,8 @@ view_path session; echo'
   lay 'a_mount --move /data/adb/asoft-ios/view /data'
   assert_eq "$T/data/adb/other" "$(readlink "$TD/view/runtime")" "a wrong bind stays wrong after the cover"
   assert_eq "$STAGE/session" "$(readlink "$TD/view/session")" "a bind that was right stays"
-  assert_eq "$SET/image" "$(readlink "$TD/view/image")" "an entry no bind made is completed"
-  assert_eq "$SET/data" "$(readlink "$TD/view/data")"
+  assert_eq "$STAGE/image" "$(readlink "$TD/view/image")" "an entry no bind made is completed (no app_load: the stage)"
+  assert_eq "$STAGE/data" "$(readlink "$TD/view/data")"
   assert_eq "data image runtime session" "$(ls "$TD/view" | tr '\n' ' ' | sed 's/ $//')"
   # on a phone the view is read from the stage's own folder
   lay 'TEST=0; STAGE=/data/adb/asoft-ios; view_path image'

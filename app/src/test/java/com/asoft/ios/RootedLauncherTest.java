@@ -2,6 +2,7 @@ package com.asoft.ios;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -46,7 +47,7 @@ public class RootedLauncherTest {
     @Test
     public void constants() {
         assertEquals("/data/adb/asoft-ios", RootedLauncher.STAGE);
-        assertEquals(l("asoft_session.sh", "asoft_return.sh", "boot.path"), RootedLauncher.PUT_NAMES);
+        assertEquals(l("asoft_session.sh", "asoft_return.sh", "boot.path", "app.path"), RootedLauncher.PUT_NAMES);
         assertEquals(l("full", "fast"), RootedLauncher.RENDERS);
         assertEquals(30, RootedLauncher.RETURN_MIN);
         assertEquals(600, RootedLauncher.RETURN_MAX);
@@ -56,7 +57,8 @@ public class RootedLauncherTest {
 
     @Test
     public void verbTable() {
-        String[] words = {"setup", "status", "put", "preflight", "start", "return", "logs", "logfile"};
+        String[] words = {"setup", "status", "put", "preflight", "start", "return", "logs", "logfile", "runtime", "image-list",
+                "store-fix"};
         RootedLauncher.Verb[] verbs = RootedLauncher.Verb.values();
         assertEquals(words.length, verbs.length);
         for (int i = 0; i < words.length; i++) {
@@ -70,6 +72,46 @@ public class RootedLauncherTest {
         assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.RETURN.input);
         assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.LOGS.input);
         assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.LOGFILE.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.RUNTIME.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.IMAGE_LIST.input);
+        assertEquals(RootedLauncher.Input.NOTHING, RootedLauncher.Verb.STORE_FIX.input);
+    }
+
+    // ---- the verbs of one setup (R-14)
+
+    @Test
+    public void putTakesAppPathUpTo64Bytes() {
+        ok(RootedLauncher.Verb.PUT, "app.path", "1", HASH);
+        ok(RootedLauncher.Verb.PUT, "app.path", "64", HASH);
+        bad(RootedLauncher.Verb.PUT, "app.path", "0", HASH);
+        bad(RootedLauncher.Verb.PUT, "app.path", "65", HASH);
+        bad(RootedLauncher.Verb.PUT, "app.path", "30", "ABC");
+        bad(RootedLauncher.Verb.PUT, "other.path", "30", HASH);
+        assertTrue(launch(RootedLauncher.Verb.PUT, l("app.path", "24", HASH)).contains("'put' 'app.path' '24' '" + HASH + "'"));
+    }
+
+    @Test
+    public void appPathBytesForThisAppsTwoPackagesOnly() {
+        assertEquals("/data/data/com.asoft.ios\n",
+                new String(RootedLauncher.appPathBytes("com.asoft.ios"), java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals("/data/data/com.asoft.ios.dev\n",
+                new String(RootedLauncher.appPathBytes("com.asoft.ios.dev"), java.nio.charset.StandardCharsets.UTF_8));
+        for (String bad : new String[] {null, "", "com.asoft.ios.x", "com.evil", "com.asoft.ios\n", "../com.asoft.ios"}) {
+            assertNull(String.valueOf(bad), RootedLauncher.appPathBytes(bad));
+        }
+        assertTrue(RootedLauncher.appPathBytes("com.asoft.ios.dev").length <= 64);
+    }
+
+    @Test
+    public void runtimeTakesOnlyTheWordNone() {
+        ok(RootedLauncher.Verb.RUNTIME, "none");
+        bad(RootedLauncher.Verb.RUNTIME);
+        bad(RootedLauncher.Verb.RUNTIME, "other");
+        bad(RootedLauncher.Verb.RUNTIME, "None");
+        bad(RootedLauncher.Verb.RUNTIME, "none", "none");
+        assertTrue(launch(RootedLauncher.Verb.RUNTIME, l("none")).contains("'runtime' 'none'"));
+        assertTrue(launch(RootedLauncher.Verb.IMAGE_LIST, l()).contains("'image-list'"));
+        assertTrue(launch(RootedLauncher.Verb.STORE_FIX, l()).contains("'store-fix'"));
     }
 
     @Test
@@ -88,7 +130,8 @@ public class RootedLauncherTest {
     @Test
     public void verbsWithoutArguments() {
         RootedLauncher.Verb[] none = {RootedLauncher.Verb.SETUP, RootedLauncher.Verb.STATUS,
-                RootedLauncher.Verb.RETURN, RootedLauncher.Verb.LOGS};
+                RootedLauncher.Verb.RETURN, RootedLauncher.Verb.LOGS, RootedLauncher.Verb.IMAGE_LIST,
+                RootedLauncher.Verb.STORE_FIX};
         for (RootedLauncher.Verb v : none) {
             ok(v);
             bad(v, "x");
@@ -473,6 +516,9 @@ public class RootedLauncherTest {
                     break;
                 case LOGFILE:
                     args = l("session", "0", "100");
+                    break;
+                case RUNTIME:
+                    args = l("none");
                     break;
                 default:
                     break;

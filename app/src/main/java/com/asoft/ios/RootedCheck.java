@@ -15,8 +15,7 @@ import java.util.Map;
  * preflight itself and its refusal is shown).
  */
 final class RootedCheck {
-    /** Where the set (runtime, image, guest data) is used: another tool puts it there, this app writes nothing in it. */
-    static final String SET = "/data/local/tmp/oneios";
+    static final String IMAGE_NOT_READY = "The iOS 27 image set is not ready: run the setup on the iOS 27 panel first.";
 
     final RootedStatus status;
     /** runtime.json as read; null when the stage is missing or the file is not usable (see {@link #setProblem}). */
@@ -27,13 +26,22 @@ final class RootedCheck {
     final String setProblem;
     /** The scripts of this build that the stage lacks or holds with another hash. */
     final List<String> toPut;
+    /**
+     * What root still has to do in the stage besides the scripts, in words ("copy the runtime", "list the image set",
+     * "give the Data store back"); empty when nothing, and for a status that does not say (an old stage).
+     */
+    final List<String> toDo;
+    /** Why this build cannot make the runtime (words); null when it can. */
+    final String buildProblem;
     final boolean preflightAsked;
     final boolean preflightPassed;
     /** The preflight's refusal (its words) when it was asked and did not pass; null otherwise. */
     final String preflightSays;
 
     private RootedCheck(RootedStatus status, RootedSet.Runtime runtime, RootedSet.Image image, String setProblem,
-            List<String> toPut, boolean asked, boolean passed, String says) {
+            List<String> toPut, List<String> toDo, String buildProblem, boolean asked, boolean passed, String says) {
+        this.toDo = toDo;
+        this.buildProblem = buildProblem;
         this.status = status;
         this.runtime = runtime;
         this.image = image;
@@ -46,6 +54,14 @@ final class RootedCheck {
 
     /** @param mine this build's scripts: name to SHA-256 (what {@link RootedStatus#scriptsToPut} compares). */
     static RootedCheck of(RootedStatus status, Map<String, String> mine) {
+        return of(status, mine, null);
+    }
+
+    /**
+     * @param runtimeListSha the SHA-256 of the runtime list this app carries (null: not known, then the stage's
+     *     runtime is not compared)
+     */
+    static RootedCheck of(RootedStatus status, Map<String, String> mine, String runtimeListSha) {
         List<String> toPut = Collections.unmodifiableList(status.scriptsToPut(mine));
         RootedSet.Runtime runtime = null;
         RootedSet.Image image = null;
@@ -74,17 +90,37 @@ final class RootedCheck {
                 problem = RootedSet.mismatch(runtime, image);
             }
         }
-        return new RootedCheck(status, runtime, image, problem, toPut, false, false, null);
+        List<String> toDo = new java.util.ArrayList<>();
+        if (status.stagePresent) {
+            if (RootedRuntime.stageDiffers(status.runtimeList, runtimeListSha)) {
+                toDo.add("copy this app's runtime");
+            }
+            if (status.imageListsSaid && !status.imageListsPresent) {
+                toDo.add("list the image set");
+            }
+            if (status.storeOwed()) {
+                toDo.add("give the Data store back");
+            }
+        }
+        return new RootedCheck(status, runtime, image, problem, toPut, Collections.unmodifiableList(toDo), null, false,
+                false, null);
+    }
+
+    /** The same, saying that this build cannot make the runtime (@why: words). */
+    RootedCheck withBuildProblem(String why) {
+        return new RootedCheck(status, runtime, image, setProblem, toPut, toDo, why, preflightAsked, preflightPassed,
+                preflightSays);
     }
 
     /** The same with the preflight's answer: @passed, or its refusal in @says. */
     RootedCheck withPreflight(boolean passed, String says) {
-        return new RootedCheck(status, runtime, image, setProblem, toPut, true, passed, passed ? null : says);
+        return new RootedCheck(status, runtime, image, setProblem, toPut, toDo, buildProblem, true, passed,
+                passed ? null : says);
     }
 
-    /** The stage exists and holds this build's scripts. */
+    /** The stage exists, holds this build's scripts and this app's runtime, and has nothing else owed. */
     boolean setUp() {
-        return status.stagePresent && toPut.isEmpty();
+        return status.stagePresent && toPut.isEmpty() && toDo.isEmpty() && buildProblem == null;
     }
 
     /** Set up, the set is usable, no session is open and the preflight passed. */
@@ -94,16 +130,22 @@ final class RootedCheck {
 
     /** Nothing known speaks against a start (the stage may still be missing: the start sets it up first). */
     boolean mayStart() {
-        return setProblem == null && !status.sessionOpen;
+        return setProblem == null && buildProblem == null && !status.sessionOpen;
     }
 
     /** The one sentence why a start would not work now; null when {@link #ready()}. */
     String notReady() {
+        if (buildProblem != null) {
+            return buildProblem;
+        }
         if (!status.stagePresent) {
             return "Nothing is prepared for this mode on this phone yet.";
         }
         if (!toPut.isEmpty()) {
             return "This build's scripts are not in the stage yet.";
+        }
+        if (!toDo.isEmpty()) {
+            return "Root still has to " + String.join(" and ", toDo) + " (Set up does it).";
         }
         if (setProblem != null) {
             return setProblem;
@@ -122,15 +164,18 @@ final class RootedCheck {
 
     // null when the file's text is usable
     private static String jsonProblem(RootedStatus.Json j, String file, String folder) {
+        boolean image = folder.equals("image");
         switch (j.state) {
             case "ok":
                 return null;
             case "none":
-                return "There is no " + folder + " in " + SET + " (" + file + " is missing).";
+                return image ? IMAGE_NOT_READY
+                        : "The stage holds no runtime yet (" + file + " is missing): Set up copies the one this app carries.";
             case "untrusted":
-                return file + " in " + SET + "/" + folder + " is not root's, so it is not used.";
+                return image ? file + " of the app's iOS 27 image set is not the app's, so it is not used."
+                        : file + " in the stage's runtime is not root's, so it is not used.";
             case "toolarge":
-                return file + " in " + SET + "/" + folder + " is too large (" + j.bytes + " bytes).";
+                return file + " of the " + (image ? "iOS 27 image set" : "runtime") + " is too large (" + j.bytes + " bytes).";
             case "broken":
                 return file + " did not arrive whole from the phone.";
             default:

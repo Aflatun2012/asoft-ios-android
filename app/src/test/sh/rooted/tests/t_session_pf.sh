@@ -73,7 +73,7 @@ rtemptylist@not named
 noruntime@no runtime installed
 noimage@no iOS image set
 setgroupw@not a real folder owned by root
-datalink@data/
+datalink@Data store
 imgid@changed since
 imgsmall@differs from its checksum
 imgunlisted@does not list
@@ -128,7 +128,7 @@ EOF
   # the 64 MiB limit of the image's rehash
   pf_fresh
   pf_big_image 67108864
-  pf_keep_mtime "$SET/image/os.img" pf_poke "$SET/image/os.img" 5
+  pf_keep_mtime "$IMG/os.img" pf_poke "$IMG/os.img" 5
   run_pf
   assert_rc 0 "a 67108864 byte image file is not rehashed: $OUT"
   assert_contains "$OUT" "image 2 checked 1 rehashed"

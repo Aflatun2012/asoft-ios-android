@@ -385,4 +385,53 @@ public class RootedStatusTest {
         two.put("asoft_return.sh", H2);
         assertEquals(l("asoft_session.sh", "asoft_return.sh"), none.scriptsToPut(two));
     }
+
+    // ---- the rows of one setup (R-14)
+
+    @Test
+    public void appPathIsAScriptRow() {
+        RootedStatus s = parse(l("stage present", "script app.path " + H1), l());
+        assertEquals(H1, s.scripts.get("app.path"));
+        assertEquals(Arrays.asList("app.path"), s.scriptsToPut(Collections.singletonMap("app.path", H2)).subList(0, 1));
+        assertTrue(s.scriptsToPut(Collections.singletonMap("app.path", H1)).isEmpty());
+    }
+
+    @Test
+    public void theNewRowsAreRead() {
+        RootedStatus s = parse(l("stage present", "runtime-list " + H1, "image-lists present", "store owed"), l());
+        assertEquals(H1, s.runtimeList);
+        assertTrue(s.imageListsSaid);
+        assertTrue(s.imageListsPresent);
+        assertEquals("owed", s.store);
+        assertTrue(s.storeOwed());
+        s = parse(l("stage present", "runtime-list none", "image-lists none", "store given"), l());
+        assertNull(s.runtimeList);
+        assertTrue(s.imageListsSaid);
+        assertFalse(s.imageListsPresent);
+        assertFalse(s.storeOwed());
+        assertEquals("given", s.store);
+        assertEquals("none", parse(l("stage present", "store none"), l()).store);
+    }
+
+    @Test
+    public void anOldStageWithoutTheNewRowsIsNotSaidToOweAnything() {
+        RootedStatus s = parse(fullResults(), l("runtime.json {}", "manifest.json {}"));
+        assertNull(s.runtimeList);
+        assertFalse(s.imageListsSaid);
+        assertFalse(s.imageListsPresent);
+        assertNull(s.store);
+        assertFalse(s.storeOwed());
+    }
+
+    @Test
+    public void malformedNewRowsAreIgnored() {
+        RootedStatus s = parse(l("stage present", "runtime-list nothex", "runtime-list " + H1 + " extra",
+                "image-lists maybe", "store pending", "store", "image-lists"), l());
+        assertNull(s.runtimeList);
+        assertFalse(s.imageListsSaid);
+        assertNull(s.store);
+        // a later good row replaces an earlier one
+        s = parse(l("stage present", "store owed", "store given"), l());
+        assertEquals("given", s.store);
+    }
 }
