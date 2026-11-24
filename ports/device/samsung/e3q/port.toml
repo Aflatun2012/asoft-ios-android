@@ -1,0 +1,39 @@
+# Samsung Galaxy S24 Ultra: in the rooted mode's table since it was made, never run here. Nobody has switched
+# this phone to iOS 27 with this app, so every row is untested.
+
+[port]
+format     = 1
+name       = "Galaxy S24 Ultra"
+maintainer = "alpersamur3"
+tier       = "partial"
+runtime    = "bfdc036caa18"
+tested_sdk = []
+
+[match]
+model_prefix = ["SM-S928"]
+device       = "e3q"
+soc          = "SM8650"
+
+[panel]
+width  = 1440
+height = 3120
+hz     = 120
+scale  = 3
+
+[status]
+boot   = "untested"
+touch  = "untested"
+gpu3d  = "untested"
+audio  = "untested"
+wifi   = "untested"
+calls  = "untested"
+sms    = "untested"
+data   = "untested"
+camera = "untested"
+return = "untested"
+
+# The modem bridge's subscription ids were found on the S25 Ultra's SM8750 only; the SM8650 is expected to differ.
+[notes]
+calls = "the modem bridge was found on the SM8750 only"
+sms   = "the modem bridge was found on the SM8750 only"
+data  = "the modem bridge was found on the SM8750 only"

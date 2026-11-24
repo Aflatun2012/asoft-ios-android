@@ -464,6 +464,10 @@ final class RootedJob {
             if (why != null) {
                 throw new Failed(why);
             }
+            String held = RootedDevice.whyHeld(RootedDevice.here());
+            if (held != null) {
+                throw new Failed(held);
+            }
             if (HostedService.running()) {
                 throw new Failed("iOS 27 is running in the app without root: turn it off first.");
             }

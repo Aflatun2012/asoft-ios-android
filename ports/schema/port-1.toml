@@ -1,0 +1,219 @@
+# The format of a port file (format 1). A port file is ports/device/<maker>/<device>/port.toml and says which
+# phone it is for, what was tested on it and what the rooted mode found there. It holds data only: no command,
+# no path to write to. The app and its tests read this file (PortSchema); a key that is not listed here is refused,
+# so a new key means a new format number.
+#
+# Layout of this file:
+#   [tables]          every table a port file may have, and whether it must be there (true) or may be left out (false)
+#   [<table>.<key>]   one key: type (string, int, strings, ints), required (default false),
+#                     values (the only words or numbers allowed), min and max (the length of a string or a list, the
+#                     value of an int), item_min and item_max (the value of each int in a list), pattern (what a
+#                     string, or each string of a list, must match as a whole)
+
+[tables]
+port   = true
+match  = true
+panel  = true
+status = true
+notes  = false
+
+# ---- [port]: who, what state, tested where ----
+
+[port.format]
+type     = "int"
+required = true
+values   = [1]
+
+# the phone's marketing name without the maker: "Galaxy S25 Ultra"
+[port.name]
+type     = "string"
+required = true
+min      = 3
+max      = 60
+
+# the GitHub account of the person who owns this phone and keeps the file
+[port.maintainer]
+type     = "string"
+required = true
+pattern  = "[A-Za-z0-9][A-Za-z0-9-]{0,38}"
+
+# works: switch and way back tested on the phone itself; partial: starts, what is missing is in [status];
+# experimental: started a few times at most; stale: not tested for a long time or the maintainer is gone
+[port.tier]
+type     = "string"
+required = true
+values   = ["works", "partial", "experimental", "stale"]
+
+# the engine the port was last run with: the first 12 characters of its commit
+[port.runtime]
+type     = "string"
+required = true
+pattern  = "[0-9a-f]{12}"
+
+# Android SDK levels the port was run on, [lowest, highest]; [] when nobody has run it yet (nothing to compare with)
+[port.tested_sdk]
+type     = "ints"
+required = true
+min      = 0
+max      = 2
+item_min = 29
+item_max = 99
+
+# set by a maintainer when the port is broken with the current app or Android: the rooted mode does not start on the
+# phone, and the text is shown as the reason
+[port.needs_update]
+type     = "string"
+min      = 5
+max      = 200
+
+# ---- [match]: the phone, all three must agree ----
+
+# the start of ro.product.model, one or more ("SM-S938" also takes SM-S938B and SM-S938U)
+[match.model_prefix]
+type     = "strings"
+required = true
+min      = 1
+max      = 6
+pattern  = "[A-Za-z0-9][A-Za-z0-9_-]{1,30}"
+
+# ro.product.device, exactly; the folder of the port file has the same name
+[match.device]
+type     = "string"
+required = true
+pattern  = "[A-Za-z0-9][A-Za-z0-9_-]{1,30}"
+
+# ro.soc.model, exactly
+[match.soc]
+type     = "string"
+required = true
+pattern  = "[A-Za-z0-9][A-Za-z0-9_-]{1,30}"
+
+# ---- [panel]: what the display is ----
+
+[panel.width]
+type     = "int"
+required = true
+min      = 240
+max      = 8000
+
+[panel.height]
+type     = "int"
+required = true
+min      = 240
+max      = 8000
+
+[panel.hz]
+type     = "int"
+required = true
+min      = 24
+max      = 240
+
+[panel.scale]
+type     = "int"
+required = true
+min      = 1
+max      = 5
+
+# ---- [status]: one row per part of the phone, each ok, partial, no or untested ----
+
+[status.boot]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.touch]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.gpu3d]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.audio]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.wifi]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.calls]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.sms]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.data]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.camera]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+[status.return]
+type     = "string"
+required = true
+values   = ["ok", "partial", "no", "untested"]
+
+# ---- [notes]: a few words for a row of [status] that is not ok (optional, the same names) ----
+
+[notes.boot]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.touch]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.gpu3d]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.audio]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.wifi]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.calls]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.sms]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.data]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.camera]
+type     = "string"
+min      = 3
+max      = 80
+
+[notes.return]
+type     = "string"
+min      = 3
+max      = 80

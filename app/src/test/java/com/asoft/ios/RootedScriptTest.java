@@ -158,16 +158,18 @@ public class RootedScriptTest {
                 block.add(l);
             }
         }
-        List<String> table = new ArrayList<>();
-        for (String[] row : RootedDevice.PHONES) {
-            table.add(row[0] + " " + row[1] + " " + row[2]);
-        }
-        assertEquals(table, block);
+        // the list comes from the port files (ports/device/*/*/port.toml, read the way the app reads them); a port that
+        // is added or changed there needs this block changed to the same lines
+        PortCatalog ports = PortCatalog.builtin();
+        assertEquals(ports.problems.toString(), 0, ports.problems.size());
+        assertEquals("the block between DEVICES-BEGIN and DEVICES-END must be the port files' phones", ports.devicesBlock(), block);
         // and the app's gate says yes to exactly those
-        for (String[] row : RootedDevice.PHONES) {
-            assertNull(RootedDevice.whyNot(new RootedDevice.Phone(row[0] + "B", row[1], row[2])));
-            assertNotNull(RootedDevice.whyNot(new RootedDevice.Phone(row[0] + "B", row[1], "SM0000")));
-            assertNotNull(RootedDevice.whyNot(new RootedDevice.Phone(row[0] + "B", "other", row[2])));
+        for (PortFile port : ports.ports) {
+            for (String prefix : port.modelPrefixes) {
+                assertNull(RootedDevice.whyNot(new RootedDevice.Phone(prefix + "B", port.device, port.soc)));
+                assertNotNull(RootedDevice.whyNot(new RootedDevice.Phone(prefix + "B", port.device, "SM0000")));
+                assertNotNull(RootedDevice.whyNot(new RootedDevice.Phone(prefix + "B", "other", port.soc)));
+            }
         }
         // the block is nowhere else in the scripts
         for (String n : new String[] {"asoft_root.sh", "asoft_return.sh", "asoft_dev.sh"}) {

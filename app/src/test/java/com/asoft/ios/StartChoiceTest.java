@@ -114,4 +114,14 @@ public class StartChoiceTest {
         assertEquals("Root could not be checked", StartChoice.noRootTitle(reading(RootedGrant.Answer.FAULT, "")));
         assertEquals("Root could not be checked", StartChoice.noRootTitle(null));
     }
+
+    @Test
+    public void thePortFlagsHaveTheirOwnWords() {
+        assertEquals("gpu3d is 3D graphics", "3D graphics", StartChoice.rowWord("gpu3d"));
+        assertEquals("sound", StartChoice.rowWord("audio"));
+        assertEquals("the way back", StartChoice.rowWord("return"));
+        assertEquals("a row the table does not know stays as it is", "bluetooth", StartChoice.rowWord("bluetooth"));
+        assertEquals("Request a port for this phone", StartChoice.REQUEST_PORT);
+        assertEquals("Try anyway", StartChoice.TRY_ANYWAY);
+    }
 }

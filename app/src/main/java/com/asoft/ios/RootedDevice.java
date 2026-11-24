@@ -5,11 +5,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Which phones the rooted mode is offered on: a table of model prefix, device and SoC. The table and the
- * decisions are pure; {@link #here()} reads this phone once. Covered by RootedDeviceTest.
+ * Which phones the rooted mode is offered on: the ones that have a port (ports/device/&lt;maker&gt;/&lt;device&gt;/port.toml,
+ * read by {@link PortCatalog}): model prefix, device and SoC. The decisions are pure; {@link #here()} reads this phone
+ * once. Covered by RootedDeviceTest.
  */
 final class RootedDevice {
 
@@ -31,12 +34,6 @@ final class RootedDevice {
         }
     }
 
-    /** Model prefix, device, SoC, name. */
-    static final String[][] PHONES = {
-        {"SM-S928", "e3q", "SM8650", "Galaxy S24 Ultra"},
-        {"SM-S938", "pa3q", "SM8750", "Galaxy S25 Ultra"},
-    };
-
     private static final int SOC_BYTES = 256;
     private static final long GETPROP_WAIT_MS = 5_000;
     private static Phone cached;
@@ -44,28 +41,56 @@ final class RootedDevice {
     private RootedDevice() {
     }
 
-    /** Null when the mode is offered on the phone, else the reason for the screen. */
+    /** The port that takes the phone (the ports/ files of this build); null when there is none. */
+    static PortFile portOf(Phone phone) {
+        return PortCatalog.builtin().find(phone);
+    }
+
+    /** Null when the mode is offered on the phone (it has a port), else the reason for the screen. */
     static String whyNot(Phone phone) {
         if (phone == null) {
             return whyNot(new Phone(null, null, null));
         }
-        String[] sameModel = null;
-        for (String[] row : PHONES) {
-            if (phone.model.startsWith(row[0])) {
-                if (phone.device.equals(row[1]) && phone.soc.equals(row[2])) {
-                    return null;
-                }
-                if (sameModel == null) {
-                    sameModel = row;
+        PortCatalog catalog = PortCatalog.builtin();
+        if (catalog.find(phone) != null) {
+            return null;
+        }
+        PortFile sameModel = null;
+        String samePrefix = null;
+        for (PortFile p : catalog.ports) {
+            for (String prefix : p.modelPrefixes) {
+                if (sameModel == null && phone.model.startsWith(prefix)) {
+                    sameModel = p;
+                    samePrefix = prefix;
                 }
             }
         }
         if (sameModel != null) {
-            return "iOS 27 runs on the " + sameModel[3] + " (" + sameModel[1] + ", " + sameModel[2] + "); this "
-                    + sameModel[0] + " is " + orQuestion(phone.device) + ", " + orQuestion(phone.soc) + ".";
+            return "iOS 27 runs on the " + sameModel.name + " (" + sameModel.device + ", " + sameModel.soc + "); this "
+                    + samePrefix + " is " + orQuestion(phone.device) + ", " + orQuestion(phone.soc) + ".";
         }
-        return "Not supported on this phone yet: it is made for the Galaxy S24 Ultra and the Galaxy S25 Ultra, and this is "
-                + phone.describe() + ".";
+        return "Not supported on this phone yet: it is made for " + names(catalog) + ", and this is " + phone.describe() + ".";
+    }
+
+    /** "the A", "the A and the B", "the A, the B and the C". */
+    private static String names(PortCatalog catalog) {
+        List<String> names = new ArrayList<>();
+        for (PortFile p : catalog.ports) {
+            names.add("the " + p.name);
+        }
+        if (names.isEmpty()) {
+            return "no phone";
+        }
+        if (names.size() == 1) {
+            return names.get(0);
+        }
+        return String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.get(names.size() - 1);
+    }
+
+    /** A maintainer's "needs update" for the phone's port as a sentence for the screen; null when it has none or there is no port. */
+    static String whyHeld(Phone phone) {
+        PortFile port = portOf(phone);
+        return port == null || port.needsUpdate == null ? null : StartChoice.blockedText(port);
     }
 
     static boolean fits(Phone phone) {

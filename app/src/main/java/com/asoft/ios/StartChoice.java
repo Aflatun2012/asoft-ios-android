@@ -1,5 +1,10 @@
 package com.asoft.ios;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * iOS 27's start mode: with root (the rooted mode, RootedActivity) or without (the hosted start). The first Start asks on
  * every phone, whatever RootDetect sees (a root can be hidden from apps, so only asking su tells); the answer is kept
@@ -84,6 +89,9 @@ final class StartChoice {
 
     static final String TITLE = "Start iOS 27";
 
+    private static final String KEPT_PARAGRAPH =
+            "Your answer is kept for the next starts. To change it later, use the ⋯ menu of this panel.";
+
     static final String QUESTION =
             "With root (faster)\n"
             + "iOS runs directly on the phone's own kernel instead of inside this app, so it is clearly faster and smoother. "
@@ -96,7 +104,7 @@ final class StartChoice {
             + "Without root\n"
             + "iOS runs inside this app, next to Android. It is slower, but calls and notifications keep working.\n"
             + "\n"
-            + "Your answer is kept for the next starts. To change it later, use the ⋯ menu of this panel.";
+            + KEPT_PARAGRAPH;
 
     static final String WITH_ROOT = "With root";
     static final String WITHOUT_ROOT = "Without root";
@@ -118,6 +126,102 @@ final class StartChoice {
     static final String LATER = "Later";
 
     static final String NO_PORT_TITLE = "No rooted mode for this phone yet";
+    static final String REQUEST_PORT = "Request a port for this phone";
+    static final String REQUEST_UPDATE = "Request a port update";
+    static final String BLOCKED_TITLE = "The rooted mode is on hold for this phone";
+    static final String SDK_TITLE = "Untested Android version";
+    static final String TRY_ANYWAY = "Try anyway";
+
+    // -- what this phone's port says (PortFlags)
+
+    private static final String[][] ROW_WORDS = {
+        {"boot", "boot"}, {"touch", "touch"}, {"gpu3d", "3D graphics"}, {"audio", "sound"}, {"wifi", "Wi-Fi"},
+        {"calls", "calls"}, {"sms", "SMS"}, {"data", "mobile data"}, {"camera", "camera"}, {"return", "the way back"},
+    };
+
+    /** How the rows of a port's [status] read on screen: "gpu3d" is "3D graphics". Any other name stays as it is. */
+    static String rowWord(String row) {
+        for (String[] w : ROW_WORDS) {
+            if (w[0].equals(row)) {
+                return w[1];
+            }
+        }
+        return row;
+    }
+
+    private static String rowsHeading(String status) {
+        switch (status) {
+            case "no":
+                return "Not working";
+            case "partial":
+                return "Partly working";
+            default:
+                return "Not tried yet";
+        }
+    }
+
+    /** "boot, touch, calls (a note), sms (a note)": rows with the same note are one group, the note after it. */
+    private static String rowList(PortFlags f, List<String> rows) {
+        List<String> plain = new ArrayList<>();
+        Map<String, List<String>> noted = new LinkedHashMap<>();
+        for (String row : rows) {
+            String note = f.port.notes.get(row);
+            if (note == null) {
+                plain.add(rowWord(row));
+            } else {
+                noted.computeIfAbsent(note, k -> new ArrayList<>()).add(rowWord(row));
+            }
+        }
+        List<String> parts = new ArrayList<>();
+        if (!plain.isEmpty()) {
+            parts.add(String.join(", ", plain));
+        }
+        for (Map.Entry<String, List<String>> g : noted.entrySet()) {
+            parts.add(String.join(", ", g.getValue()) + " (" + g.getKey() + ")");
+        }
+        return String.join(", ", parts);
+    }
+
+    /** The Android version line of a port run on other versions: what it was run on and what this phone has. */
+    static String sdkText(PortFlags f) {
+        return "This phone's port was run on Android " + f.port.testedRange() + "; this phone has SDK " + f.sdk
+                + ". It may work, or the phone may restart (a temporary root is gone after a restart).";
+    }
+
+    /**
+     * What a person starting the rooted mode on this phone is told about its port, one paragraph: the tier when it is not
+     * "works", every row of [status] that is not ok (not working, partly working, not tried yet), and an Android version
+     * the port was not run on. Empty when there is nothing to tell.
+     */
+    static String portNote(PortFlags f) {
+        List<String> parts = new ArrayList<>();
+        if (!f.port.tier.equals("works")) {
+            parts.add("This phone's port (" + f.port.name + ") is marked " + f.port.tier + ".");
+        }
+        for (Map.Entry<String, List<String>> r : f.rows.entrySet()) {
+            parts.add(rowsHeading(r.getKey()) + ": " + rowList(f, r.getValue()) + ".");
+        }
+        if (f.sdkOutside) {
+            parts.add(sdkText(f));
+        }
+        return String.join(" ", parts);
+    }
+
+    /** The first Start's question with this phone's port note before the paragraph about keeping the answer. */
+    static String question(PortFlags f) {
+        String note = f == null || f.blocked() ? "" : portNote(f);
+        if (note.isEmpty()) {
+            return QUESTION;
+        }
+        return QUESTION.replace(KEPT_PARAGRAPH, note + "\n\n" + KEPT_PARAGRAPH);
+    }
+
+    /** The screen text for a port its maintainer marked as needing an update: nothing starts until it is updated. */
+    static String blockedText(PortFile port) {
+        return "The maintainer of this phone's port (" + port.maintainer + ") marked it as not working with the current version: "
+                + port.needsUpdate + "\n\nThe rooted mode does not start here until the port is updated. A port update "
+                + "request shows you what it would send before anything leaves the phone.";
+    }
 
     private static final String BUSY = "the rooted mode is busy";
 

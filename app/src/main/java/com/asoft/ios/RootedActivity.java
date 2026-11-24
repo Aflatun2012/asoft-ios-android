@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -89,7 +90,8 @@ public class RootedActivity extends Activity {
         render(RootedJob.state());
         RootedJob.State s = RootedJob.state();
         // root was allowed here before: its manager remembers, so what is staged is read without a page of asking
-        if (RootedDevice.fits(RootedDevice.here()) && prefs.warningsRead() >= versionCode && prefs.grantedBefore()
+        if (RootedDevice.fits(RootedDevice.here()) && RootedDevice.whyHeld(RootedDevice.here()) == null
+                && prefs.warningsRead() >= versionCode && prefs.grantedBefore()
                 && s.status == null && !s.busy() && s.message == null) {
             RootedJob.check(this);
         }
@@ -236,8 +238,11 @@ public class RootedActivity extends Activity {
         box.removeAllViews();
         header();
         String unsupported = RootedDevice.whyNot(RootedDevice.here());
+        PortFile port = RootedDevice.portOf(RootedDevice.here());
         if (unsupported != null) {
             unsupportedPage(unsupported);
+        } else if (port.needsUpdate != null) {
+            heldPage(port);
         } else if (s.openLog != null) {
             logPage(s);
         } else if (warningsAgain || prefs.warningsRead() < versionCode) {
@@ -258,7 +263,8 @@ public class RootedActivity extends Activity {
      * once by itself and the question follows it. Otherwise the page stays and says what is missing.
      */
     private void startStep(RootedJob.State s) {
-        if (!startWanted || RootedDevice.whyNot(RootedDevice.here()) != null || s.openLog != null || warningsAgain
+        if (!startWanted || RootedDevice.whyNot(RootedDevice.here()) != null || RootedDevice.whyHeld(RootedDevice.here()) != null
+                || s.openLog != null || warningsAgain
                 || prefs.warningsRead() < versionCode) {
             return;
         }
@@ -359,6 +365,14 @@ public class RootedActivity extends Activity {
         note(why, Ui.DIM);
         note("The rooted mode needs the runtime's profile of the phone: the clocks, the panel, the touch and the heat limits are "
                 + "different on every model. Nothing was changed on this phone.", Ui.DIM);
+        actions(Ui.capsule(this, StartChoice.REQUEST_PORT, false, v -> PortRequestFlow.forNewPort(this)));
+    }
+
+    /** A port its maintainer marked as needing an update: the reason, and the request for the update; nothing starts. */
+    private void heldPage(PortFile port) {
+        banner(0xff241b0b, Ui.ORANGE, StartChoice.BLOCKED_TITLE + ".");
+        note(StartChoice.blockedText(port), Ui.DIM);
+        actions(Ui.capsule(this, StartChoice.REQUEST_UPDATE, false, v -> PortRequestFlow.forUpdate(this, port, port.needsUpdate)));
     }
 
     private static final String[][] WARNINGS = {
@@ -483,6 +497,10 @@ public class RootedActivity extends Activity {
         RootedDevice.Phone ph = RootedDevice.here();
         row(g, "Phone", "", ph.model + " (" + ph.soc + ")", null);
         row(g, "Root", "", "Allowed", null);
+        PortFile port = RootedDevice.portOf(ph);
+        if (port != null) {
+            row(g, "Port", StartChoice.portNote(PortFlags.of(port, Build.VERSION.SDK_INT)), port.name + ", " + port.tier, null);
+        }
         row(g, "iOS image set", ck.image == null ? "The image set is the one the iOS 27 panel's setup made. "
                 + "Not ready: run that setup first." : "", ck.image == null ? "Not ready"
                 : "iOS " + ck.image.version + " (" + ck.image.build + ")" + (ck.image.bytes > 0 ? ", " + bytes(ck.image.bytes) : ""), null);
@@ -624,14 +642,22 @@ public class RootedActivity extends Activity {
                     .show();
             return;
         }
+        PortFile port = RootedDevice.portOf(RootedDevice.here());
+        PortFlags flags = port == null ? null : PortFlags.of(port, Build.VERSION.SDK_INT);
+        String portNote = flags == null ? "" : StartChoice.portNote(flags);
         AlertDialog.Builder start = new AlertDialog.Builder(this)
                 .setTitle("Start iOS 27?")
                 .setMessage("Android's framework stops now. Calls, SMS, alarms and notifications stop with it, emergency calls "
                         + "included, and Android's apps close without saving.\n\n"
                         + "The display shows the boot screen for a minute or more (dark if it cannot be drawn). The way back: press "
                         + "both volume keys together for 3 seconds; if Android cannot be brought back in place, the phone restarts.\n\n"
-                        + "Experimental. The phone gets hot. Tested on the Galaxy S25 Ultra only.")
+                        + "Experimental. The phone gets hot. Tested on the Galaxy S25 Ultra only."
+                        + (portNote.isEmpty() ? "" : "\n\n" + portNote))
                 .setNegativeButton("Cancel", null);
+        if (flags != null && flags.sdkOutside) {
+            start.setNeutralButton(StartChoice.REQUEST_UPDATE,
+                    (d, w) -> PortRequestFlow.forUpdate(this, flags.port, StartChoice.sdkText(flags)));
+        }
         if (RootedDev.on(this)) {
             // a first switch test: unchecked every time, so that it never sticks to a later start
             final CheckBox back = new CheckBox(this);

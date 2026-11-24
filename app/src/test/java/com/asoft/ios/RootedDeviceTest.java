@@ -18,10 +18,33 @@ public class RootedDeviceTest {
     }
 
     @Test
-    public void tableAsGiven() {
-        assertEquals(2, RootedDevice.PHONES.length);
-        assertEquals(Arrays.asList("SM-S928", "e3q", "SM8650", "Galaxy S24 Ultra"), Arrays.asList(RootedDevice.PHONES[0]));
-        assertEquals(Arrays.asList("SM-S938", "pa3q", "SM8750", "Galaxy S25 Ultra"), Arrays.asList(RootedDevice.PHONES[1]));
+    public void thePortsAreTheTwoPhonesThatWereInTheTable() {
+        PortCatalog ports = PortCatalog.builtin();
+        assertEquals(ports.problems.toString(), 0, ports.problems.size());
+        assertEquals(2, ports.ports.size());
+        PortFile s24 = ports.ports.get(0);
+        PortFile s25 = ports.ports.get(1);
+        assertEquals(Arrays.asList("Galaxy S24 Ultra", "SM-S928", "e3q", "SM8650"),
+                Arrays.asList(s24.name, s24.modelPrefixes.get(0), s24.device, s24.soc));
+        assertEquals(Arrays.asList("Galaxy S25 Ultra", "SM-S938", "pa3q", "SM8750"),
+                Arrays.asList(s25.name, s25.modelPrefixes.get(0), s25.device, s25.soc));
+        assertEquals(Arrays.asList("SM-S928 e3q SM8650", "SM-S938 pa3q SM8750"), ports.devicesBlock());
+    }
+
+    @Test
+    public void thePortOfAPhone() {
+        assertEquals("Galaxy S25 Ultra", RootedDevice.portOf(phone("SM-S938B", "pa3q", "SM8750")).name);
+        assertEquals("Galaxy S24 Ultra", RootedDevice.portOf(phone("SM-S928U1", "e3q", "SM8650")).name);
+        assertNull(RootedDevice.portOf(phone("SM-S938B", "pa3q", "SM8650")));
+        assertNull(RootedDevice.portOf(phone("Pixel 8", "shiba", "Tensor G3")));
+        assertNull(RootedDevice.portOf(null));
+    }
+
+    @Test
+    public void aPortThatNeedsAnUpdateIsHeldNotUnsupported() {
+        // the shipped ports are not held: the phones start
+        assertNull(RootedDevice.whyHeld(phone("SM-S938B", "pa3q", "SM8750")));
+        assertNull(RootedDevice.whyHeld(phone("Pixel 8", "shiba", "Tensor G3")));
     }
 
     @Test
