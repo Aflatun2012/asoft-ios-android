@@ -1045,6 +1045,15 @@ final class CrashText {
 
     /** As above, with any logs (@blocks) folded away under the facts. */
     static String body(LinkedHashMap<String, String> facts, String what, String cause, List<Block> blocks, boolean shortened) {
+        return body(facts, what, cause, blocks, shortened, null);
+    }
+
+    /**
+     * As above, with @packed (null: none) folded away under the logs: the logs at more length than the link has room for as
+     * text, in a ReportPack block (packLogs), so that nothing waits on the clipboard.
+     */
+    static String body(LinkedHashMap<String, String> facts, String what, String cause, List<Block> blocks, boolean shortened,
+            Packed packed) {
         StringBuilder b = new StringBuilder();
         b.append("**What were you doing, and what went wrong?** (one short sentence helps most)\n\n\n\n");
         b.append("**What happened:** ").append(what).append("\n\n");
@@ -1058,11 +1067,100 @@ final class CrashText {
         for (Block k : blocks) {
             block(b, k.summary, k.lines);
         }
+        if (packed != null) {
+            b.append("<details><summary>").append(PACKED_SUMMARY).append("</summary>\n\n");
+            if (!packed.notes.isEmpty()) {
+                b.append("Left out of the block: ").append(String.join("; ", packed.notes)).append(".\n\n");
+            }
+            b.append("```\n");
+            for (String l : packed.lines) {
+                b.append(l).append('\n');
+            }
+            b.append("```\n\n</details>\n\n");
+        }
         if (shortened) {
-            b.append("_The logs were shortened to fit the link; the app copied the full report to the clipboard: paste it below._\n\n");
+            b.append(packed != null ? "_The logs were shortened to fit the link; the packed block holds more of them._\n\n"
+                    : "_The logs were shortened to fit the link._\n\n");
         }
         b.append("_Written by ASoftware's crash report; nothing was sent by itself._\n");
         return b.toString();
+    }
+
+    /** The packed block's kind: the logs of a report. */
+    static final String LOG_PREFIX = "asoft-log-1:";
+    /** The fold's title over the packed block (it names the prefix without its colon: ReportPack.decode skips it). */
+    static final String PACKED_SUMMARY = "The logs at more length, packed (asoft-log-1; tools/report-decode.py unpacks them)";
+    /** The packed block's room in the link as GitHub's sign-in carries it (ReportPack.MAX_SIGN_IN): the rest is the text's. */
+    static final int PACK_ROOM = 3500;
+
+    /** A report's logs in one ReportPack block: its lines as they go into the issue, and what was left out of it. */
+    static final class Packed {
+        final List<String> lines;
+        final List<String> notes;
+
+        Packed(List<String> lines, List<String> notes) {
+            this.lines = lines;
+            this.notes = notes;
+        }
+
+        /** The lines the block unpacks to (ReportPack.decode). */
+        List<String> unpacked() {
+            return ReportPack.decode(LOG_PREFIX, String.join("\n", lines));
+        }
+    }
+
+    /**
+     * @blocks as one ReportPack block of at most @room characters of the sign-in link: each log under a "## <its summary>"
+     * line, whole if that fits; then without the engine's statistics lines; then each log's newest 70 %, 49 %, and so on
+     * (a reims fatal line always stays). Null when the logs have no lines.
+     */
+    static Packed packLogs(List<Block> blocks, int room) {
+        int total = 0;
+        for (Block k : blocks) {
+            total += k.lines.size();
+        }
+        if (total == 0) {
+            return null;
+        }
+        ReportPack.Fitted<List<String>> f = ReportPack.fit(45, room, (level, notes) -> {
+            List<String> all = new ArrayList<>();
+            boolean samplesOut = false;
+            for (Block k : blocks) {
+                List<String> ls = k.lines;
+                if (level >= 1) {
+                    List<String> kept = new ArrayList<>(ls.size());
+                    for (String l : ls) {
+                        if (!l.contains(SAMPLE)) {
+                            kept.add(l);
+                        }
+                    }
+                    samplesOut |= kept.size() != ls.size();
+                    ls = kept;
+                }
+                if (level >= 2 && !ls.isEmpty()) {
+                    int keep = (int) Math.max(1, Math.ceil(ls.size() * Math.pow(0.7, level - 1)));
+                    if (keep < ls.size()) {
+                        List<String> kept = new ArrayList<>(keep + 1);
+                        for (String l : ls.subList(0, ls.size() - keep)) {
+                            if (l.contains(FATAL)) {
+                                kept.add(l);
+                            }
+                        }
+                        kept.addAll(ls.subList(ls.size() - keep, ls.size()));
+                        notes.add(k.summary + ": all but its newest " + keep + " of " + ls.size() + " lines");
+                        ls = kept;
+                    }
+                }
+                all.add("## " + k.summary);
+                all.addAll(ls);
+            }
+            if (samplesOut) {
+                notes.add(0, "the engine's statistics lines");
+            }
+            List<String> wrapped = ReportPack.wrap(ReportPack.encode(LOG_PREFIX, all), ReportPack.WIDTH);
+            return new ReportPack.Built<>(String.join("\n", wrapped), wrapped);
+        });
+        return new Packed(f.value, f.notes);
     }
 
     /** What one line adds to the issue's link. */
@@ -1198,7 +1296,13 @@ final class CrashText {
      */
     static String fitBody(String repo, String title, LinkedHashMap<String, String> facts, String what, String cause,
             List<Block> blocks, int maxUrl) {
-        // the engine's statistics lines are bulk, not cause: only the clipboard's full report keeps them
+        return fitBody(repo, title, facts, what, cause, blocks, maxUrl, null);
+    }
+
+    /** As above, with @packed (null: none) under the logs; @maxUrl counts it too. */
+    static String fitBody(String repo, String title, LinkedHashMap<String, String> facts, String what, String cause,
+            List<Block> blocks, int maxUrl, Packed packed) {
+        // the engine's statistics lines are bulk, not cause: as text they go first (a packed block keeps them while it can)
         boolean thinned = false;
         List<Block> kept = new ArrayList<>(blocks.size());
         for (Block k : blocks) {
@@ -1220,7 +1324,7 @@ final class CrashText {
             kept.add(ls.size() == k.lines.size() ? k : k.with(ls));
         }
         blocks = kept;
-        String full = body(facts, what, cause, blocks, thinned);
+        String full = body(facts, what, cause, blocks, thinned, packed);
         if (issueUrl(repo, title, full).length() <= maxUrl) {
             return full;
         }
@@ -1228,10 +1332,10 @@ final class CrashText {
         for (Block k : blocks) {
             none.add(k.with(Collections.<String>emptyList()));
         }
-        int base = issueUrl(repo, title, body(facts, what, cause, none, true)).length();
+        int base = issueUrl(repo, title, body(facts, what, cause, none, true, packed)).length();
         if (base > maxUrl) {
             String c = cause != null && cause.length() > 1000 ? cause.substring(0, 1000) + "…" : cause;
-            return body(facts, what, c, none, true);
+            return body(facts, what, c, none, true, packed);
         }
         int room = maxUrl - base, n = blocks.size();
         int[] need = new int[n], share = new int[n];
@@ -1275,7 +1379,7 @@ final class CrashText {
             fit.add(blocks.get(i).with(fitStderr(blocks.get(i).lines, share[i])));
         }
         while (true) {
-            String b = body(facts, what, cause, fit, true);
+            String b = body(facts, what, cause, fit, true, packed);
             int biggest = -1;
             for (int i = 0; i < n; i++) {
                 if (!fit.get(i).lines.isEmpty() && (biggest < 0 || fit.get(i).lines.size() > fit.get(biggest).lines.size())) {
@@ -1289,5 +1393,54 @@ final class CrashText {
             List<String> l = fit.get(biggest).lines;
             fit.set(biggest, fit.get(biggest).with(l.subList(1, l.size())));
         }
+    }
+
+    /** fitBodyPacked() below for a guest's two logs (QEMU's stderr and the app's log). */
+    static String fitBodyPacked(String repo, String title, LinkedHashMap<String, String> facts, String what, String cause,
+            List<String> stderr, List<String> app, int maxSignIn) {
+        return fitBodyPacked(repo, title, facts, what, cause, guestBlocks(stderr, app), maxSignIn);
+    }
+
+    /**
+     * The report for the issue's link with nothing left for the clipboard: the logs' newest lines as text (fitBody), and
+     * under them the logs at more length in one packed block (packLogs, at most PACK_ROOM). Measured as GitHub's sign-in
+     * carries the link (ReportPack.signInLength, at most @maxSignIn): a percent-encoded character of the text grows from 3
+     * to 5 there and the block's letters do not, so the text first gets 3/5 of what the block leaves, then what the
+     * measured link still leaves, a few times over.
+     */
+    static String fitBodyPacked(String repo, String title, LinkedHashMap<String, String> facts, String what, String cause,
+            List<Block> blocks, int maxSignIn) {
+        // a report whose logs fit whole as text needs no block
+        String whole = body(facts, what, cause, blocks, false);
+        if (whole.equals(fitBody(repo, title, facts, what, cause, blocks, Integer.MAX_VALUE))
+                && ReportPack.signInLength(issueUrl(repo, title, whole)) <= maxSignIn) {
+            return whole;
+        }
+        Packed packed = packLogs(blocks, PACK_ROOM);
+        if (packed == null) {
+            return fitBody(repo, title, facts, what, cause, blocks, maxSignIn * 3 / 5);
+        }
+        String frame = issueUrl(repo, title, body(new LinkedHashMap<String, String>(), "", "",
+                Collections.<Block>emptyList(), false, packed));
+        int maxUrl = frame.length() + Math.max(0, maxSignIn - ReportPack.signInLength(frame)) * 3 / 5;
+        String best = fitBody(repo, title, facts, what, cause, blocks, maxUrl, packed);
+        int len = ReportPack.signInLength(issueUrl(repo, title, best));
+        for (int i = 0; i < 6 && len > maxSignIn; i++) {
+            // (the 3/5 keeps it within; only a guard)
+            maxUrl -= len - maxSignIn;
+            best = fitBody(repo, title, facts, what, cause, blocks, maxUrl, packed);
+            len = ReportPack.signInLength(issueUrl(repo, title, best));
+        }
+        for (int i = 0; i < 6 && maxSignIn - len >= 30; i++) {
+            maxUrl += (maxSignIn - len) * 3 / 5;
+            String more = fitBody(repo, title, facts, what, cause, blocks, maxUrl, packed);
+            int l = ReportPack.signInLength(issueUrl(repo, title, more));
+            if (l > maxSignIn || more.equals(best)) {
+                break;
+            }
+            best = more;
+            len = l;
+        }
+        return best;
     }
 }

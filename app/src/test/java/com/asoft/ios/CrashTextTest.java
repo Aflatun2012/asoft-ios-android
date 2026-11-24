@@ -788,4 +788,110 @@ public class CrashTextTest {
         assertFalse(CrashText.memoryKill(CrashText.EXIT_CRASH_NATIVE, 9));
         assertFalse(CrashText.memoryKill(CrashText.EXIT_USER_REQUESTED, 9));
     }
+
+    // -- the logs packed into the link (no clipboard)
+
+    private static final String REPO = "alpersamur3/asoft-ios-android";
+    private static final String TITLE_552 = "iOS 26: renderCommandEncoderWithDescriptor:: BGR10_XR (552)";
+
+    private static LinkedHashMap<String, String> phoneFacts() {
+        LinkedHashMap<String, String> facts = new LinkedHashMap<>();
+        facts.put("App", "0.1.8-dev (4)");
+        facts.put("Phone", "samsung SM-S938B, SoC SM8750, Android 16 (SDK 36)");
+        facts.put("Memory", "11.2 GB, 4.1 GB available");
+        return facts;
+    }
+
+    private static int signIn(String body) {
+        return ReportPack.signInLength(CrashText.issueUrl(REPO, TITLE_552, body));
+    }
+
+    /** The text of @body without its packed fold. */
+    private static String text(String body) {
+        int i = body.indexOf("<details><summary>" + CrashText.PACKED_SUMMARY);
+        return i < 0 ? body : body.substring(0, i);
+    }
+
+    @Test
+    public void aLongReportPacksItsLogsIntoTheLinkAndLeavesNothingForTheClipboard() {
+        List<String> err = new ArrayList<>();
+        for (int i = 0; i < 500; i++) {
+            err.add("reims[info] a long line of QEMU's output number " + i + " with some more words to make it longer");
+            if (i % 50 == 0) {
+                err.add(SAMPLE_LINE + i);
+            }
+        }
+        List<String> app = new ArrayList<>();
+        for (int i = 0; i < 150; i++) {
+            app.add("11-10 12:00:00 app line " + i);
+        }
+        String b = CrashText.fitBodyPacked(REPO, TITLE_552, phoneFacts(), "iOS 26 crashed", FATAL_552, err, app,
+                ReportPack.MAX_SIGN_IN);
+        int len = signIn(b);
+        assertTrue(len + " > " + ReportPack.MAX_SIGN_IN, len <= ReportPack.MAX_SIGN_IN);
+        assertTrue(len + " leaves much of the link unused", len > ReportPack.MAX_SIGN_IN - 400);
+        assertFalse(b, b.toLowerCase(java.util.Locale.ROOT).contains("clipboard"));
+        assertFalse(b, b.contains("paste"));
+        assertTrue(b, b.contains("_The logs were shortened to fit the link; the packed block holds more of them._"));
+        assertTrue(b, b.contains(CrashText.LOG_PREFIX));
+        // the text keeps the newest lines; the block holds far more of them, the statistics lines too
+        String t = text(b);
+        assertTrue(t, t.contains("number 499 with"));
+        assertFalse(t, t.contains("number 300 with"));
+        List<String> packed = ReportPack.decode(CrashText.LOG_PREFIX, b);
+        assertEquals("## QEMU's output (stderr), its last lines", packed.get(0));
+        assertTrue(packed.contains("## The app's log of this run"));
+        assertTrue(packed.contains(err.get(err.size() - 1)));
+        assertTrue(packed.contains("reims[info] a long line of QEMU's output number 0 with some more words to make it longer"));
+        assertTrue(packed.contains(SAMPLE_LINE + 450));
+        assertTrue(packed.contains("11-10 12:00:00 app line 0"));
+        assertFalse(b, b.contains("Left out of the block"));
+    }
+
+    @Test
+    public void aShortReportGoesWholeWithoutABlock() {
+        List<String> err = Arrays.asList("reims[info] one", "reims[info] two", FATAL_552);
+        String b = CrashText.fitBodyPacked(REPO, TITLE_552, phoneFacts(), "iOS 26 crashed", FATAL_552, err,
+                Arrays.asList("app 1", "app 2"), ReportPack.MAX_SIGN_IN);
+        assertFalse(b, b.contains(CrashText.LOG_PREFIX));
+        assertFalse(b, b.contains("_The logs were shortened"));
+        assertTrue(b, b.contains("reims[info] two"));
+        assertTrue(b, b.contains("app 2"));
+    }
+
+    @Test
+    public void logsThatDoNotPackWholeKeepTheirNewestLinesAndTheFatalLineAndSaySo() {
+        // lines that hardly compress: the block has to leave the oldest ones out
+        java.util.Random rnd = new java.util.Random(7);
+        List<String> err = new ArrayList<>();
+        err.add(FATAL_552);
+        for (int i = 0; i < 4000; i++) {
+            err.add("reims[info] " + i + " " + Long.toHexString(rnd.nextLong()) + Long.toHexString(rnd.nextLong()));
+        }
+        List<String> app = new ArrayList<>();
+        for (int i = 0; i < 2000; i++) {
+            app.add("app " + i + " " + Long.toHexString(rnd.nextLong()));
+        }
+        String b = CrashText.fitBodyPacked(REPO, TITLE_552, phoneFacts(), "iOS 26 crashed", FATAL_552, err, app,
+                ReportPack.MAX_SIGN_IN);
+        assertTrue(signIn(b) + "", signIn(b) <= ReportPack.MAX_SIGN_IN);
+        assertTrue(b, b.contains("Left out of the block: QEMU's output (stderr), its last lines: all but its newest "));
+        List<String> packed = ReportPack.decode(CrashText.LOG_PREFIX, b);
+        assertTrue(packed.contains(FATAL_552));
+        assertTrue(packed.contains(err.get(err.size() - 1)));
+        assertTrue(packed.contains(app.get(app.size() - 1)));
+        assertFalse(packed.contains(err.get(1)));
+        // the block is not larger than its room
+        CrashText.Packed p = CrashText.packLogs(Arrays.asList(new CrashText.Block("a", err, 2)), CrashText.PACK_ROOM);
+        assertTrue(ReportPack.signInLength(String.join("\n", p.lines)) <= CrashText.PACK_ROOM);
+        assertEquals(p.unpacked().get(0), "## a");
+    }
+
+    @Test
+    public void theBlocksTitleIsNotReadAsABlock() {
+        // ReportPack.decode reads the letters after the prefix; the fold's title names it without its colon
+        assertFalse(CrashText.PACKED_SUMMARY.contains(CrashText.LOG_PREFIX));
+        assertTrue(CrashText.PACKED_SUMMARY.contains("asoft-log-1"));
+        assertEquals(null, CrashText.packLogs(Arrays.asList(new CrashText.Block("a", new ArrayList<String>(), 1)), 100));
+    }
 }

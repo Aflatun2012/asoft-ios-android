@@ -74,7 +74,9 @@ final class CrashReport {
      * The issue link's length. Signed out, GitHub sends the link to its sign-in page as return_to, encoded once
      * more, and drops it when that gets too long (measured 2026-11-10: kept up to a 7,695-character redirect,
      * dropped at ~7,970), so the user would sign in and land on GitHub's home page. Encoded once more a link
-     * grows at most 5/3 (%XX becomes %25XX): 4,500 stays under that. What does not fit waits on the clipboard.
+     * grows at most 5/3 (%XX becomes %25XX): 4,500 stays under that. The works report keeps to it; a crash report
+     * measures the link as the sign-in page carries it (ReportPack.MAX_SIGN_IN) and packs what its text has no room for
+     * (CrashText.fitBodyPacked), so nothing waits on the clipboard.
      */
     static final int MAX_URL = 4500;
     /** Records kept, of every kind together, and the size of one (a QEMU's stderr can run to tens of MB). */
@@ -839,7 +841,8 @@ final class CrashReport {
 
     /**
      * The issue's body for @r, scrubbed: the fatal line (else the cause), the facts, and the logs. @forUrl:
-     * shortened to fit GitHub's link (CrashText.fitBody), else whole, for the clipboard.
+     * for GitHub's link (CrashText.fitBodyPacked: the newest lines as text, more in a packed block), else whole, for
+     * the screen that shows it and Copy.
      */
     static String report(Context c, Record r, boolean forUrl) {
         Map<String, String> pre = prefixes(c);
@@ -869,10 +872,10 @@ final class CrashReport {
             List<String> err = scrubAll(r.stderr, pre), app = scrubAll(r.app, pre);
             if (hosted) {
                 List<CrashText.Block> blocks = CrashText.hostedBlocks(err, app);
-                return forUrl ? CrashText.fitBody(REPO, reportTitle(r), facts, what, cause, blocks, MAX_URL)
+                return forUrl ? CrashText.fitBodyPacked(REPO, reportTitle(r), facts, what, cause, blocks, ReportPack.MAX_SIGN_IN)
                         : CrashText.body(facts, what, cause, blocks, false);
             }
-            return forUrl ? CrashText.fitBody(REPO, reportTitle(r), facts, what, cause, err, app, MAX_URL)
+            return forUrl ? CrashText.fitBodyPacked(REPO, reportTitle(r), facts, what, cause, err, app, ReportPack.MAX_SIGN_IN)
                     : CrashText.body(facts, what, cause, err, app, false);
         }
         for (Map.Entry<String, String> f : r.facts.entrySet()) {
@@ -888,7 +891,7 @@ final class CrashReport {
             blocks.add(new CrashText.Block(label(n), scrubAll(s.getValue(), pre), weight));
         }
         String what = CrashText.scrub(r.summary(), pre), cause = CrashText.scrub(r.cause, pre);
-        return forUrl ? CrashText.fitBody(REPO, reportTitle(r), facts, what, cause, blocks, MAX_URL)
+        return forUrl ? CrashText.fitBodyPacked(REPO, reportTitle(r), facts, what, cause, blocks, ReportPack.MAX_SIGN_IN)
                 : CrashText.body(facts, what, cause, blocks, false);
     }
 
@@ -909,14 +912,14 @@ final class CrashReport {
     }
 
     /**
-     * "Report on GitHub": the new issue page with @r filled in (what fits the link), the whole report on the
-     * clipboard for what did not. The user reads it there and submits it, or not. Off the UI thread: it scrubs.
+     * "Report on GitHub": the new issue page with @r filled in, its logs packed where the text has no room (nothing
+     * is put on the clipboard: an issue sent without pasting it lacked the logs). The user reads it there and submits
+     * it, or not. Off the UI thread: it scrubs.
      */
     static void openIssue(Activity a, Record r) {
         once(a, CrashText.reportKey(today(), r.kind, r.cause), () -> new Thread(() -> {
-            String title = reportTitle(r), all = title + "\n\n" + report(a, r, false);
-            String url = CrashText.issueUrl(REPO, title, report(a, r, true));
-            a.runOnUiThread(() -> issueNow(a, all, url));
+            String url = CrashText.issueUrl(REPO, reportTitle(r), report(a, r, true));
+            a.runOnUiThread(() -> issueNow(a, url));
         }, "report-issue").start());
     }
 
@@ -962,9 +965,9 @@ final class CrashReport {
                 clean.add(b.with(scrubAll(b.lines, pre)));
             }
             String w = CrashText.scrub(what, pre), cs = CrashText.scrub(cause, pre);
-            String all = title + "\n\n" + CrashText.body(facts, w, cs, clean, false);
-            String url = CrashText.issueUrl(REPO, title, CrashText.fitBody(REPO, title, facts, w, cs, clean, MAX_URL));
-            a.runOnUiThread(() -> issueNow(a, all, url));
+            String url = CrashText.issueUrl(REPO, title,
+                    CrashText.fitBodyPacked(REPO, title, facts, w, cs, clean, ReportPack.MAX_SIGN_IN));
+            a.runOnUiThread(() -> issueNow(a, url));
         }, "report-issue").start();
     }
 
@@ -979,13 +982,10 @@ final class CrashReport {
                 new ArrayList<CrashText.Block>(), false)));
     }
 
-    private static void issueNow(Activity a, String all, String url) {
+    private static void issueNow(Activity a, String url) {
         if (a.isFinishing() || a.isDestroyed()) {
             return;
         }
-        // the link holds what fits; the whole report waits on the clipboard
-        copy(a, all);
-        Toast.makeText(a, "Opening GitHub. The whole log is also on the clipboard, if the issue needs it.", Toast.LENGTH_LONG).show();
         open(a, url);
     }
 
@@ -1106,10 +1106,8 @@ final class CrashReport {
         new AlertDialog.Builder(a)
                 .setTitle("Report: " + r.summary())
                 .setView(sv)
-                .setPositiveButton("Open on GitHub", (dl, w) -> once(a, CrashText.reportKey(today(), r.kind, r.cause), () -> {
-                    copy(a, all);
-                    open(a, CrashText.issueUrl(REPO, title, report(a, r, true)));
-                }))
+                .setPositiveButton("Open on GitHub", (dl, w) -> once(a, CrashText.reportKey(today(), r.kind, r.cause),
+                        () -> open(a, CrashText.issueUrl(REPO, title, report(a, r, true)))))
                 .setNeutralButton("Copy", (dl, w) -> {
                     copy(a, all);
                     Toast.makeText(a, "Copied", Toast.LENGTH_SHORT).show();
