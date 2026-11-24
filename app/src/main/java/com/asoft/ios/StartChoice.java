@@ -201,10 +201,35 @@ final class StartChoice {
         for (Map.Entry<String, List<String>> r : f.rows.entrySet()) {
             parts.add(rowsHeading(r.getKey()) + ": " + rowList(f, r.getValue()) + ".");
         }
+        if (f.warn != null) {
+            parts.add("Warning from the maintainer: " + f.warn);
+        }
         if (f.sdkOutside) {
             parts.add(sdkText(f));
         }
         return String.join(" ", parts);
+    }
+
+    static final String WARN_TITLE = "A warning for this phone's port";
+    static final String PORT_CHECK_TITLE = "Checking this phone's port";
+    static final String PORT_CHECK_TEXT = "Reading the maintainer's flags from GitHub: a few seconds at most. When they cannot "
+            + "be read, the flags in this app count.";
+
+    /** The title of the dialog for a warning: the Android version alone, or the maintainer's warning (with or without it). */
+    static String warnTitle(PortFlags f) {
+        return f.warn == null ? SDK_TITLE : WARN_TITLE;
+    }
+
+    /** What a warning says: the maintainer's, then the Android version's. */
+    static String warnText(PortFlags f) {
+        List<String> parts = new ArrayList<>();
+        if (f.warn != null) {
+            parts.add("The maintainer of this phone's port (" + f.port.maintainer + ") warns: " + f.warn);
+        }
+        if (f.sdkOutside) {
+            parts.add(sdkText(f));
+        }
+        return String.join("\n\n", parts);
     }
 
     /** The first Start's question with this phone's port note before the paragraph about keeping the answer. */
@@ -221,6 +246,14 @@ final class StartChoice {
         return "The maintainer of this phone's port (" + port.maintainer + ") marked it as not working with the current version: "
                 + port.needsUpdate + "\n\nThe rooted mode does not start here until the port is updated. A port update "
                 + "request shows you what it would send before anything leaves the phone.";
+    }
+
+    /** The same for the flags of a phone: the reason may be the one in the flags file on GitHub, and then it says so. */
+    static String blockedText(PortFlags f) {
+        String text = "The maintainer of this phone's port (" + f.port.maintainer + ") marked it as not working with the current "
+                + "version: " + f.needsUpdate + "\n\nThe rooted mode does not start here until the port is updated. A port "
+                + "update request shows you what it would send before anything leaves the phone.";
+        return f.needsUpdateFromGithub ? text + "\n\n(This flag is from ports/flags.json on GitHub, read just now.)" : text;
     }
 
     private static final String BUSY = "the rooted mode is busy";

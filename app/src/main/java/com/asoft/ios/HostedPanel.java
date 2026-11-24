@@ -486,10 +486,9 @@ final class HostedPanel extends LinearLayout {
 
     /** The first Start: with root (RootedActivity) or without (the hosted start); without root is kept at once. */
     private void chooseMode() {
-        PortFile port = RootedDevice.portOf(RootedDevice.here());
         new AlertDialog.Builder(activity)
                 .setTitle(StartChoice.TITLE)
-                .setMessage(StartChoice.question(port == null ? null : PortFlags.of(port, Build.VERSION.SDK_INT)))
+                .setMessage(StartChoice.question(RootedDevice.flagsHere()))
                 .setPositiveButton(StartChoice.WITH_ROOT, (d, w) -> startWithRoot(StartChoice.Origin.QUESTION))
                 .setNegativeButton(StartChoice.WITHOUT_ROOT, (d, w) -> {
                     keep(StartChoice.Mode.ROOTLESS);
@@ -512,14 +511,34 @@ final class HostedPanel extends LinearLayout {
             fallBackDialog(StartChoice.NO_PORT_TITLE, StartChoice.noPortText(noPort, from), from, false, true);
             return;
         }
-        // what the port says: held by its maintainer (no start), or run on other Android versions (a warning)
-        PortFlags flags = PortFlags.of(RootedDevice.portOf(phone), Build.VERSION.SDK_INT);
+        // the maintainer's flags file on GitHub (it can only warn or stop), read now; unreadable: the port file's own flags count
+        final PortFile port = RootedDevice.portOf(phone);
+        final AlertDialog checking = new AlertDialog.Builder(activity).setTitle(StartChoice.PORT_CHECK_TITLE)
+                .setMessage(StartChoice.PORT_CHECK_TEXT).setCancelable(false).create();
+        checking.setCanceledOnTouchOutside(false);
+        checking.show();
+        new Thread(() -> {
+            PortRemote.Flags remote = PortRemote.fetch();
+            activity.runOnUiThread(() -> {
+                if (checking.isShowing()) {
+                    checking.dismiss();
+                }
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                withFlags(PortFlags.of(port, Build.VERSION.SDK_INT, PortRemote.flagOf(remote, port)), from);
+            });
+        }, "port-flags").start();
+    }
+
+    /** What the port says: held by its maintainer (no start), or a warning (an Android version it was not run on, or the maintainer's). */
+    private void withFlags(PortFlags flags, StartChoice.Origin from) {
         if (flags.blocked()) {
-            portDialog(StartChoice.BLOCKED_TITLE, StartChoice.blockedText(flags.port), flags, from, false);
+            portDialog(StartChoice.BLOCKED_TITLE, StartChoice.blockedText(flags), flags, from, false);
             return;
         }
-        if (flags.sdkOutside) {
-            portDialog(StartChoice.SDK_TITLE, StartChoice.sdkText(flags), flags, from, true);
+        if (flags.warns()) {
+            portDialog(StartChoice.warnTitle(flags), StartChoice.warnText(flags), flags, from, true);
             return;
         }
         askRoot(from);
@@ -531,7 +550,7 @@ final class HostedPanel extends LinearLayout {
      */
     private void portDialog(String title, String text, PortFlags flags, StartChoice.Origin from, boolean tryAnyway) {
         AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(title).setMessage(text);
-        String why = flags.blocked() ? flags.needsUpdate : StartChoice.sdkText(flags);
+        String why = flags.blocked() ? flags.needsUpdate : StartChoice.warnText(flags);
         if (tryAnyway) {
             b.setPositiveButton(StartChoice.TRY_ANYWAY, (d, w) -> askRoot(from));
             b.setNegativeButton(StartChoice.REQUEST_UPDATE, (d, w) -> PortRequestFlow.forUpdate(activity, flags.port, why));

@@ -87,10 +87,27 @@ final class RootedDevice {
         return String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.get(names.size() - 1);
     }
 
-    /** A maintainer's "needs update" for the phone's port as a sentence for the screen; null when it has none or there is no port. */
-    static String whyHeld(Phone phone) {
+    /**
+     * The flags of the phone's port at Android SDK level @sdk: the port file's own and, when this run of the app has read it
+     * (PortRemote.last), what the maintainer's flags file on GitHub says; null when the phone has no port.
+     */
+    static PortFlags flagsFor(Phone phone, int sdk) {
         PortFile port = portOf(phone);
-        return port == null || port.needsUpdate == null ? null : StartChoice.blockedText(port);
+        return port == null ? null : PortFlags.of(port, sdk, PortRemote.flagOf(PortRemote.last(), port));
+    }
+
+    /** The flags of this phone's port (see flagsFor); null when it has none. */
+    static PortFlags flagsHere() {
+        return flagsFor(here(), Build.VERSION.SDK_INT);
+    }
+
+    /**
+     * A maintainer's "needs update" for the phone's port (in its file, or in the flags file on GitHub when this run read it) as
+     * a sentence for the screen; null when it has none or there is no port.
+     */
+    static String whyHeld(Phone phone) {
+        PortFlags f = flagsFor(phone, 0);
+        return f == null || !f.blocked() ? null : StartChoice.blockedText(f);
     }
 
     static boolean fits(Phone phone) {

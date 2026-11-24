@@ -8,6 +8,7 @@ no path to write to.
 ports/
   schema/port-1.toml                   the format of a port file; the app and its tests read it
   device/<maker>/<device>/port.toml    one phone: samsung/pa3q (Galaxy S25 Ultra), samsung/e3q (Galaxy S24 Ultra)
+  flags.json                           the maintainer's warnings and stops, read from GitHub at Start (below)
 ```
 
 What reads these files:
@@ -25,3 +26,20 @@ name equal to `device`. `tools/port-request/decode.py` turns such an issue back 
 Everything in `[status]` that nobody ran is `untested`.
 
 A file with a mistake takes only its own phone away; the tests name the line.
+
+## flags.json: warn or stop a port without a new app
+
+When a port breaks with a new Android or a new app, a new APK is slow. `flags.json` on the `main` branch is read by the app
+when a rooted Start is asked for (one plain GET of this file, a few seconds at most, no data about the phone or the person):
+
+```json
+{ "format": 1, "ports": { "samsung/pa3q": { "block": "the return fails after the June update", "warn": "sound may stop" } } }
+```
+
+- The key is the port's folder under `device/`. `block` stops the rooted mode on that phone: the person sees the reason and
+  "Request a port update". `warn` shows a warning with "Try anyway".
+- It can only restrict. It cannot start a phone that has no port, cannot clear a `needs_update` that the port file has, and
+  every other key is ignored. A text is one short line (300 characters).
+- When it cannot be read (no network, a file that is not format 1) the flags of the port files in the app are what counts, and
+  an earlier answer is not kept.
+- Once the cause is fixed, take the entry out; when the fix is in a port file, put `needs_update` away in the same change.

@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -33,6 +32,11 @@ public class RootedActivity extends Activity {
 
     /** Set by HostedPanel's "With root": run a fresh check and, when the state page offers Start iOS 27, ask it once. */
     static final String EXTRA_START = "com.asoft.ios.extra.ROOTED_START";
+    /**
+     * Debug builds only, from adb (the activity is exported there): open "Request a port for this phone" on a phone that has
+     * a port, so that the request can be tried on it. A release build ignores it.
+     */
+    static final String EXTRA_PORT_REQUEST = "com.asoft.ios.extra.PORT_REQUEST_TRY";
 
     private LinearLayout box;
     private RootedPrefs prefs;
@@ -75,6 +79,10 @@ public class RootedActivity extends Activity {
         box.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 32));
         scroll.addView(box);
         setContentView(scroll);
+        if (saved == null && getIntent().getBooleanExtra(EXTRA_PORT_REQUEST, false)
+                && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            scroll.post(() -> PortRequestFlow.forNewPort(this));
+        }
     }
 
     @Override
@@ -238,11 +246,11 @@ public class RootedActivity extends Activity {
         box.removeAllViews();
         header();
         String unsupported = RootedDevice.whyNot(RootedDevice.here());
-        PortFile port = RootedDevice.portOf(RootedDevice.here());
+        PortFlags flags = RootedDevice.flagsHere();
         if (unsupported != null) {
             unsupportedPage(unsupported);
-        } else if (port.needsUpdate != null) {
-            heldPage(port);
+        } else if (flags.blocked()) {
+            heldPage(flags);
         } else if (s.openLog != null) {
             logPage(s);
         } else if (warningsAgain || prefs.warningsRead() < versionCode) {
@@ -369,10 +377,10 @@ public class RootedActivity extends Activity {
     }
 
     /** A port its maintainer marked as needing an update: the reason, and the request for the update; nothing starts. */
-    private void heldPage(PortFile port) {
+    private void heldPage(PortFlags flags) {
         banner(0xff241b0b, Ui.ORANGE, StartChoice.BLOCKED_TITLE + ".");
-        note(StartChoice.blockedText(port), Ui.DIM);
-        actions(Ui.capsule(this, StartChoice.REQUEST_UPDATE, false, v -> PortRequestFlow.forUpdate(this, port, port.needsUpdate)));
+        note(StartChoice.blockedText(flags), Ui.DIM);
+        actions(Ui.capsule(this, StartChoice.REQUEST_UPDATE, false, v -> PortRequestFlow.forUpdate(this, flags.port, flags.needsUpdate)));
     }
 
     private static final String[][] WARNINGS = {
@@ -497,9 +505,9 @@ public class RootedActivity extends Activity {
         RootedDevice.Phone ph = RootedDevice.here();
         row(g, "Phone", "", ph.model + " (" + ph.soc + ")", null);
         row(g, "Root", "", "Allowed", null);
-        PortFile port = RootedDevice.portOf(ph);
-        if (port != null) {
-            row(g, "Port", StartChoice.portNote(PortFlags.of(port, Build.VERSION.SDK_INT)), port.name + ", " + port.tier, null);
+        PortFlags portFlags = RootedDevice.flagsHere();
+        if (portFlags != null) {
+            row(g, "Port", StartChoice.portNote(portFlags), portFlags.port.name + ", " + portFlags.port.tier, null);
         }
         row(g, "iOS image set", ck.image == null ? "The image set is the one the iOS 27 panel's setup made. "
                 + "Not ready: run that setup first." : "", ck.image == null ? "Not ready"
@@ -642,8 +650,7 @@ public class RootedActivity extends Activity {
                     .show();
             return;
         }
-        PortFile port = RootedDevice.portOf(RootedDevice.here());
-        PortFlags flags = port == null ? null : PortFlags.of(port, Build.VERSION.SDK_INT);
+        PortFlags flags = RootedDevice.flagsHere();
         String portNote = flags == null ? "" : StartChoice.portNote(flags);
         AlertDialog.Builder start = new AlertDialog.Builder(this)
                 .setTitle("Start iOS 27?")
@@ -654,9 +661,9 @@ public class RootedActivity extends Activity {
                         + "Experimental. The phone gets hot. Tested on the Galaxy S25 Ultra only."
                         + (portNote.isEmpty() ? "" : "\n\n" + portNote))
                 .setNegativeButton("Cancel", null);
-        if (flags != null && flags.sdkOutside) {
+        if (flags != null && flags.warns()) {
             start.setNeutralButton(StartChoice.REQUEST_UPDATE,
-                    (d, w) -> PortRequestFlow.forUpdate(this, flags.port, StartChoice.sdkText(flags)));
+                    (d, w) -> PortRequestFlow.forUpdate(this, flags.port, StartChoice.warnText(flags)));
         }
         if (RootedDev.on(this)) {
             // a first switch test: unchecked every time, so that it never sticks to a later start
