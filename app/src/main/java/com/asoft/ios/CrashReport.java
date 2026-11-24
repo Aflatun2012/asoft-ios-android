@@ -56,7 +56,8 @@ import java.util.TreeSet;
  * place (files/run/records, the newest MAX_KEPT kept, each at most MAX_BYTES; Installer.remove leaves them):
  *   guest  a QEMU that ended by itself (reims gave up on a GPU format, a panic, Android's memory killer): QEMU's
  *          stderr, which says why and which the next start overwrites, with the run's app log (captureAsync).
- *          A notification says so, and the screens offer "Report this crash" until that system starts again.
+ *          A notification says so, and the screens offer "Report this crash" until that system starts again. iOS 27's
+ *          xnuhost (the hosted mode, HostedService) has the same kind: its log in place of the stderr (captureHosted).
  *   setup  a setup step or an import that failed (SetupRecord): the helper VM's console and stderr, how it ended.
  *   app    the app's own process that died (AppExit): a Java crash's stack trace, or Android's reason for
  *          closing the app while a guest or a setup ran.
@@ -375,6 +376,51 @@ final class CrashReport {
         notify(c, id, guest, crash, cause);
     }
 
+    /**
+     * The record of iOS 27's end (HostedService's run thread, before the service lets go: the next start moves xnuhost's log
+     * aside, and none can come before): xnuhost's log in place of QEMU's stderr, the app log of the run from @appLogOffset,
+     * and HostedCrash's header. As for a QEMU guest: a crash marks the works report's kept run, and the notice and the panel's
+     * "Report this crash" show it until iOS 27 starts again. Nothing for a stop that was asked for.
+     */
+    static void captureHosted(Context c, HostedCrash.End e, File log, String engine, long appLogOffset) {
+        if (!HostedCrash.recorded(e)) {
+            return;
+        }
+        List<String> ev;
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(log), StandardCharsets.UTF_8))) {
+            ev = CrashText.evidence(in, HostedCrash.TAIL, HostedCrash.MAX_KEPT, HostedCrash::notable, HostedCrash.KIND);
+        } catch (IOException ex) {
+            ev = new ArrayList<>(Collections.singletonList("(" + log.getName() + " could not be read: " + ex.getMessage() + ")"));
+        }
+        List<String> app = appLog(c, appLogOffset, -1, 150);
+        String fatal = HostedCrash.fatalLine(ev);
+        String cause = HostedCrash.cause(e, fatal, HostedCrash.stopLine(ev));
+        HostedCrash.Phone p = new HostedCrash.Phone();
+        p.app = appVersion(c);
+        p.engine = engine(c, engine);
+        p.phone = phone();
+        p.phantom = phantomLimit(c);
+        p.memory = memory(c);
+        p.thermal = thermal(c);
+        int os = HostedService.OS;
+        LinkedHashMap<String, String> h = HostedCrash.header(os, e, cause, fatal, p);
+        LinkedHashMap<String, List<String>> s = new LinkedHashMap<>();
+        s.put(CrashText.XNUHOST_LOG, ev);
+        s.put(CrashText.RUN_APPLOG, app);
+        String id = write(c, GUEST, "xnuhost", e.endedMs, h, s, "last-crash.txt", false);
+        if (id == null) {
+            return;
+        }
+        boolean crash = HostedCrash.crash(e);
+        if (crash) {
+            WorksReport.crashed(c, os);
+        }
+        String said = "crash: " + HostedCrash.GUEST + " xnuhost " + h.get("status") + ": " + cause;
+        AppLog.note(c, said.length() > 300 ? said.substring(0, 300) : said);
+        prefs(c).edit().putString("pending." + os, id).putInt("notified", os).commit();
+        notify(c, id, HostedCrash.GUEST, crash, cause);
+    }
+
     /** "12 min 4 s" */
     static String duration(long ms) {
         long s = Math.max(0, ms / 1000);
@@ -643,6 +689,9 @@ final class CrashReport {
         r.facts.putAll(p.header);
         r.sections.putAll(p.sections);
         List<String> err = p.sections.get(CrashText.QEMU_STDERR), app = p.sections.get(CrashText.RUN_APPLOG);
+        if (err == null) {
+            err = p.sections.get(CrashText.XNUHOST_LOG);       // iOS 27's record: the engine's log in the same place
+        }
         r.stderr = err == null ? new ArrayList<>() : err;
         r.app = app == null ? new ArrayList<>() : app;
         r.id = r.fact("id");
@@ -702,7 +751,8 @@ final class CrashReport {
 
     /** The pending notices of every system in one string, for a screen to see that one came or went. */
     static String pendingKey(Context c) {
-        return pendingId(c, Guest.IOS26) + " " + pendingId(c, Guest.WATCH) + " " + pendingId(c, Guest.IOS16);
+        return pendingId(c, Guest.IOS26) + " " + pendingId(c, Guest.WATCH) + " " + pendingId(c, Guest.IOS16) + " "
+                + pendingId(c, HostedService.OS);
     }
 
     /** @os's newest record while its notice stands (until @os is started again), else null. */
@@ -804,11 +854,24 @@ final class CrashReport {
             facts.put("Phone", r.fact("phone"));
             facts.put("Memory", r.fact("memory"));
             facts.put("Thermal", r.fact("thermal"));
+            // iOS 27's own (HostedCrash.header); a QEMU guest's record has none of them
+            boolean hosted = r.sections.containsKey(CrashText.XNUHOST_LOG);
+            if (hosted) {
+                facts.put("Child process limit", r.fact("limit"));
+                facts.put("First picture", r.fact("first_picture"));
+                facts.put("Lowest MemAvailable", r.fact("lowest_memavailable"));
+            }
             for (Map.Entry<String, String> f : facts.entrySet()) {
                 f.setValue(CrashText.scrub(f.getValue(), pre));
             }
-            String what = r.guest + (r.crash ? " crashed" : " stopped by itself") + " after " + r.uptime + "; QEMU ended with " + r.status;
+            String what = r.guest + (r.crash ? " crashed" : " stopped by itself") + " after " + r.uptime + "; "
+                    + (hosted ? "xnuhost" : "QEMU") + " ended with " + r.status;
             List<String> err = scrubAll(r.stderr, pre), app = scrubAll(r.app, pre);
+            if (hosted) {
+                List<CrashText.Block> blocks = CrashText.hostedBlocks(err, app);
+                return forUrl ? CrashText.fitBody(REPO, reportTitle(r), facts, what, cause, blocks, MAX_URL)
+                        : CrashText.body(facts, what, cause, blocks, false);
+            }
             return forUrl ? CrashText.fitBody(REPO, reportTitle(r), facts, what, cause, err, app, MAX_URL)
                     : CrashText.body(facts, what, cause, err, app, false);
         }

@@ -28,7 +28,8 @@ import java.util.Locale;
  * is; while the mode runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files
  * itself while its window shows, so MainActivity only adds it. A line under the state says how much room iOS 27's Data store
  * takes and how much the phone has left (HostedData), and the "⋯" corner of the head row erases the iPhone: the Data store goes, so
- * iOS 27 starts as new, while its image set stays.
+ * iOS 27 starts as new, while its image set stays. As under the other systems, "Report this crash" shows while an end of its own
+ * stands (CrashReport.captureHosted) and the works report's line while its offer does (WorksReport).
  */
 final class HostedPanel extends LinearLayout {
     private static final long POLL_MS = 1500;
@@ -56,6 +57,10 @@ final class HostedPanel extends LinearLayout {
     /** The Data store is being erased (off the UI thread): the button and the menu leave it alone. */
     private boolean erasing;
     private static final HostedData.Sizer SIZER = PhoneSetup::allocated;
+    /** The two lines the other systems' panels have: "Report this crash" (CrashReport.pendingFor) and the works report's offer. */
+    private final TextView report, works;
+    /** The record "Report this crash" opens, null when none stands. */
+    private CrashReport.Record crash;
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
@@ -139,6 +144,13 @@ final class HostedPanel extends LinearLayout {
         dtl.rightMargin = dp(8);
         detail.setLayoutParams(dtl);
 
+        // as under the other systems: an end of iOS 27's own until it starts again, and the works report's offer
+        report = Ui.link(a, "Report this crash", Ui.RED, v -> CrashReport.show(a, crash));
+        report.setTextSize(13.5f);
+        report.setPadding(0, dp(8), dp(8), dp(2));
+        report.setVisibility(GONE);
+        col.addView(report, new LayoutParams(-2, -2));
+
         LinearLayout actions = new LinearLayout(a);
         actions.setOrientation(HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
@@ -148,7 +160,18 @@ final class HostedPanel extends LinearLayout {
         stop.setVisibility(GONE);
         actions.addView(stop, new LayoutParams(-2, -2));
         col.addView(actions, Ui.top(dp(14)));
+        works = Ui.link(a, "Works on this phone? Add it to the list of tested phones.", Ui.LINK,
+                v -> WorksReport.show(a, HostedService.OS, this::showWorks));
+        works.setTextSize(13.5f);
+        works.setPadding(0, dp(10), dp(8), dp(2));
+        works.setVisibility(GONE);
+        col.addView(works, new LayoutParams(-2, -2));
         apply(HostedService.state(), null);
+    }
+
+    /** The works report's line, while its offer for iOS 27 stands (WorksReport.refresh worked it out). */
+    private void showWorks() {
+        works.setVisibility(WorksReport.offered(HostedService.OS) ? VISIBLE : GONE);
     }
 
     private int dp(float v) {
@@ -187,7 +210,12 @@ final class HostedPanel extends LinearLayout {
         final File root = HostedRun.root(activity);
         final boolean engine = HostedRun.engineFile(activity).isFile();
         final File dataDir = HostedRun.data(root);
+        final CrashReport.Record had = crash;
         new Thread(() -> {
+            // the record is read again only when the notice changed (it is up to 200 KB)
+            String pending = CrashReport.pendingId(activity, HostedService.OS);
+            CrashReport.Record rec = pending == null ? null : had != null && pending.equals(had.id) ? had
+                    : CrashReport.pendingFor(activity, HostedService.OS);
             HostedImage.Check image = HostedImage.check(HostedRun.image(root));
             boolean filesIn = PhoneSetupHosted.installed(activity);
             String state = HostedService.state();
@@ -205,7 +233,11 @@ final class HostedPanel extends LinearLayout {
                 dataBytes = data;
                 dataThere = there;
                 freeBytes = free;
+                crash = rec;
+                report.setVisibility(rec == null ? GONE : VISIBLE);
                 apply(state, image, engine, filesIn);
+                // worked out off the UI thread at most once a minute (at once after a change), else the kept answer at once
+                WorksReport.refresh(activity, this::showWorks);
             });
         }, "hosted-panel").start();
     }

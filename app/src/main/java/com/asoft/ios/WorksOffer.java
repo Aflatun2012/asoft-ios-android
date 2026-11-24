@@ -20,7 +20,7 @@ final class WorksOffer {
      * @param listAtMs     when the list was fetched (wall clock), 0 = never
      * @param list         the parsed list, null = none (or a bad file)
      * @param soc          the phone's SoC ("" = unknown)
-     * @param gpu          the GPU name of the last GPU check ("" = unknown; iOS 16 does not need it)
+     * @param gpu          the GPU name of the last GPU check ("" = unknown; iOS 16 and iOS 27 do not need it: TestedPhones.gpuKey)
      * @param run          the guest's kept run, null = none
      * @param dismissedApp the app version the user said "Not now" on for this guest ("" = never)
      * @param openedApp    the app version the user opened the report on for this guest ("" = never)
@@ -32,7 +32,7 @@ final class WorksOffer {
         if (list == null || listAtMs <= 0 || age < 0 || age > LIST_MAX_AGE_MS) {
             return false;
         }
-        if (soc.isEmpty() || !TestedPhones.IOS16.equals(guest) && gpu.isEmpty()) {
+        if (soc.isEmpty() || TestedPhones.gpuKey(guest) && gpu.isEmpty()) {
             return false;
         }
         // only a "works" row silences it: a phone of a family listed as failing that demonstrably runs is the report we want most

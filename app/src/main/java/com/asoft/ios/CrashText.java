@@ -66,7 +66,16 @@ final class CrashText {
      * from minutes before is often what explains the end, and it would be far outside any tail.
      */
     static List<String> evidence(BufferedReader stderr, int tail, int maxKept) throws IOException {
-        Evidence e = new Evidence(tail, maxKept);
+        return evidence(stderr, tail, maxKept, CrashText::notable, "reims/panic");
+    }
+
+    /**
+     * As above for another engine's log (iOS 27's xnuhost, HostedCrash): the lines kept from before the tail are those
+     * @notable picks; @kind names them in the heading over them ("reims/panic lines before the last 200 lines").
+     */
+    static List<String> evidence(BufferedReader stderr, int tail, int maxKept, java.util.function.Predicate<String> notable,
+            String kind) throws IOException {
+        Evidence e = new Evidence(tail, maxKept, notable, kind);
         char[] buf = new char[1 << 16];
         StringBuilder line = new StringBuilder();
         boolean cut = false, any = false;
@@ -105,10 +114,14 @@ final class CrashText {
         boolean leftOutCapped;
         /** The line before was a "panicked at …:" one: this one is its message (newer Rust prints it on its own line). */
         boolean panicMessage;
+        final java.util.function.Predicate<String> notable;
+        final String kind;
 
-        Evidence(int tail, int maxKept) {
+        Evidence(int tail, int maxKept, java.util.function.Predicate<String> notable, String kind) {
             this.tail = Math.max(0, tail);
             this.maxKept = maxKept;
+            this.notable = notable;
+            this.kind = kind;
             ring = new ArrayDeque<>(this.tail + 1);
         }
 
@@ -123,7 +136,7 @@ final class CrashText {
         void gone(String l) {
             boolean message = panicMessage;
             panicMessage = l.contains("panicked at") && l.trim().endsWith(":");
-            if (!notable(l) && !(message && !l.trim().isEmpty())) {
+            if (!notable.test(l) && !(message && !l.trim().isEmpty())) {
                 return;
             }
             int[] count = kept.get(l);
@@ -141,7 +154,7 @@ final class CrashText {
         List<String> lines() {
             List<String> out = new ArrayList<>(kept.size() + ring.size() + 3);
             if (!kept.isEmpty()) {
-                out.add("--- reims/panic lines before the last " + tail + " lines ---");
+                out.add("--- " + kind + " lines before the last " + tail + " lines ---");
                 for (Map.Entry<String, int[]> k : kept.entrySet()) {
                     int count = k.getValue()[0];
                     out.add(count > 1 ? k.getKey() + " (×" + count + ")" : k.getKey());
@@ -370,6 +383,8 @@ final class CrashText {
     /** The guest records before 0.1.5: their two sections' headers, and the names they stand for. */
     static final String OLD_STDERR = "== qemu stderr ==", OLD_APPLOG = "== app log of this run ==";
     static final String QEMU_STDERR = "qemu stderr", RUN_APPLOG = "app log of this run";
+    /** iOS 27's guest record (HostedCrash): xnuhost's log, where a QEMU guest's has QEMU's stderr. */
+    static final String XNUHOST_LOG = "xnuhost log";
 
     static String sectionHeader(String name) {
         return "== asoft: " + name + " ==";
@@ -1007,6 +1022,14 @@ final class CrashText {
     private static List<Block> guestBlocks(List<String> stderrLines, List<String> appLines) {
         List<Block> b = new ArrayList<>();
         b.add(new Block("QEMU's output (stderr), its last lines", stderrLines, 2));
+        b.add(new Block("The app's log of this run", appLines, 1));
+        return b;
+    }
+
+    /** iOS 27's two logs (HostedCrash): xnuhost's log with twice the app log's room, as QEMU's stderr has it. */
+    static List<Block> hostedBlocks(List<String> logLines, List<String> appLines) {
+        List<Block> b = new ArrayList<>();
+        b.add(new Block("xnuhost's log, its last lines", logLines, 2));
         b.add(new Block("The app's log of this run", appLines, 1));
         return b;
     }
