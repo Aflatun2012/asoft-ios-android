@@ -30,6 +30,8 @@ final class RootedBootFrame {
     private static final long DRAWS_GRACE_MS = 1500;
     private static final long BACK_GRACE_MS = 20000;
     private static final String NATIVE_MARK = "oneios-display: display projection set to the active mode";
+    private static final String STEP_MARK = "=== [";
+    private static final String STEP_TAIL = "/5] ";
 
     /** The command line. Immutable. */
     static final class Order {
@@ -37,12 +39,15 @@ final class RootedBootFrame {
         final String stage;
         final long boundSeconds;
         final boolean alone;
+        /** The return's own screen: it follows the return's log, not a boot. */
+        final boolean back;
 
-        private Order(String apk, String stage, long boundSeconds, boolean alone) {
+        private Order(String apk, String stage, long boundSeconds, boolean alone, boolean back) {
             this.apk = apk;
             this.stage = stage;
             this.boundSeconds = boundSeconds;
             this.alone = alone;
+            this.back = back;
         }
     }
 
@@ -61,7 +66,8 @@ final class RootedBootFrame {
             bound = parseBound(args[2]);
         }
         boolean alone = args.length >= 4 && "alone".equals(args[3]);
-        return new Order(apk, stage, bound, alone);
+        boolean back = args.length >= 4 && "back".equals(args[3]);
+        return new Order(apk, stage, bound, alone, back);
     }
 
     /**
@@ -175,20 +181,57 @@ final class RootedBootFrame {
         final boolean warn;
         final int bar;
         final long seconds;
+        /** The way-back hint (both volume keys) is shown. */
+        final boolean hint;
 
-        private Picture(String title, String line, boolean warn, int bar, long seconds) {
+        private Picture(String title, String line, boolean warn, int bar, long seconds, boolean hint) {
             this.title = title;
             this.line = line;
             this.warn = warn;
             this.bar = bar;
             this.seconds = seconds;
+            this.hint = hint;
         }
 
         /** Two pictures with equal keys look the same (the seconds count in steps of 5). */
         String key() {
             // Each text is written with its length in front, so no two different pictures can share a key.
-            return title.length() + ":" + title + line.length() + ":" + line + (warn ? "W" : "N") + bar + ","
-                    + (seconds / 5);
+            return title.length() + ":" + title + line.length() + ":" + line + (warn ? "W" : "N") + (hint ? "H" : "-")
+                    + bar + "," + (seconds / 5);
+        }
+    }
+
+    /**
+     * The step number of a step line of the return's log ({@code === [<digit>/5] <title> ===}, with or without the
+     * time in front of it), else 0.
+     */
+    static int returnStep(String line) {
+        if (line == null) {
+            return 0;
+        }
+        int at = line.indexOf(STEP_MARK);
+        if (at < 0 || line.length() < at + STEP_MARK.length() + 3) {
+            return 0;
+        }
+        char digit = line.charAt(at + STEP_MARK.length());
+        if (digit < '1' || digit > '9' || !line.startsWith(STEP_TAIL, at + STEP_MARK.length() + 1)) {
+            return 0;
+        }
+        return digit - '0';
+    }
+
+    /** The return's screen's line for a step of the return; 0 is before its first step line was read. */
+    static String returnCaption(int step) {
+        switch (step) {
+            case 0:
+            case 1:
+                return "Ending iOS";
+            case 2:
+                return "Making sure nothing of iOS is left running";
+            case 3:
+                return "Starting Android's display again";
+            default:
+                return "Starting Android";
         }
     }
 
@@ -197,8 +240,10 @@ final class RootedBootFrame {
         private final long startMs;
         private final boolean alone;
         private final long boundMs;
+        private final boolean returning;
 
         private int stage;
+        private int returnStep;
         private final RootedBootStage.Reading kept = new RootedBootStage.Reading();
         private boolean back;
         private long backSinceMs;
@@ -206,23 +251,37 @@ final class RootedBootFrame {
         private long drawingSinceMs;
         private boolean nativePanel;
 
+        private Watch(long startMs, boolean alone, long boundMs, boolean returning) {
+            this.startMs = startMs;
+            this.alone = alone;
+            this.boundMs = boundMs;
+            this.returning = returning;
+        }
+
         /** A session is watched. */
         Watch(long startMs) {
-            this.startMs = startMs;
-            this.alone = false;
-            this.boundMs = 0;
+            this(startMs, false, 0, false);
         }
 
         /** "alone": the stages by the clock. */
         Watch(long startMs, long boundMs) {
-            this.startMs = startMs;
-            this.alone = true;
-            this.boundMs = boundMs;
+            this(startMs, true, boundMs, false);
         }
 
-        /** Takes new lines of the engine's log. */
+        /** The return's own screen: it follows the step lines of the return's log and never leaves by itself. */
+        static Watch forReturn(long startMs) {
+            return new Watch(startMs, false, 0, true);
+        }
+
+        /** Takes new lines of the engine's log (of the return's log for the return's screen). */
         void lines(List<String> newLogLines) {
             if (alone || newLogLines == null || newLogLines.isEmpty()) {
+                return;
+            }
+            if (returning) {
+                for (String line : newLogLines) {
+                    returnStep = Math.max(returnStep, returnStep(line));
+                }
                 return;
             }
             RootedBootStage.Reading r = RootedBootStage.follow(newLogLines, stage);
@@ -249,7 +308,7 @@ final class RootedBootFrame {
 
         /** Takes what the session's other files say at {@code nowMs}. */
         void look(long nowMs, String stateWord, String displayLogEnd, boolean ready) {
-            if (alone) {
+            if (alone || returning) {
                 return;
             }
             String state = stateWord == null ? "" : stateWord;
@@ -258,7 +317,9 @@ final class RootedBootFrame {
                 back = true;
                 backSinceMs = nowMs;
             }
-            if (!drawing && RootedBootStage.helperHasPicture(display, ready)) {
+            // The engine's ready sign: iOS's compositor has shown a frame of its own. Before it the display helper
+            // shows the console's frame (black), which this screen covers.
+            if (!drawing && ready) {
                 drawing = true;
                 drawingSinceMs = nowMs;
             }
@@ -274,7 +335,7 @@ final class RootedBootFrame {
 
         /** Null to stay; else why the boot screen leaves. */
         String leave(long nowMs) {
-            if (alone) {
+            if (alone || returning) {
                 return null;
             }
             if (drawing && nowMs - drawingSinceMs > DRAWS_GRACE_MS) {
@@ -288,6 +349,11 @@ final class RootedBootFrame {
 
         /** What the screen shows at {@code nowMs}. */
         Picture picture(long nowMs) {
+            long seconds = Math.max(0, (nowMs - startMs) / 1000);
+            if (returning) {
+                int bar = Math.min(RootedBootStage.TOP, Math.max(1, returnStep) * 2);
+                return new Picture(TITLE_BACK, returnCaption(returnStep), false, bar, seconds, false);
+            }
             int shownStage = stage;
             String ending = kept.howEnded();
             boolean goingBack = back;
@@ -307,8 +373,7 @@ final class RootedBootFrame {
             }
             boolean warn = goingBack || !ending.isEmpty();
             int bar = goingBack ? 0 : shownStage;
-            long seconds = Math.max(0, (nowMs - startMs) / 1000);
-            return new Picture(goingBack ? TITLE_BACK : TITLE, line, warn, bar, seconds);
+            return new Picture(goingBack ? TITLE_BACK : TITLE, line, warn, bar, seconds, !goingBack);
         }
     }
 

@@ -332,17 +332,6 @@ public class RootedBootStageTest {
     }
 
     @Test
-    public void helperHasPictureAllCases() {
-        assertTrue(RootedBootStage.helperHasPicture("a\noneios-display: first frame posted\nb", false));
-        assertTrue(RootedBootStage.helperHasPicture("oneios-display: first frame shown from its own buffer", false));
-        assertFalse(RootedBootStage.helperHasPicture("oneios-display: layer up", false));
-        assertTrue(RootedBootStage.helperHasPicture("oneios-display: layer up", true));
-        assertFalse(RootedBootStage.helperHasPicture("oneios-display: display projection set to the active mode", true));
-        assertFalse(RootedBootStage.helperHasPicture("", true));
-        assertFalse(RootedBootStage.helperHasPicture(null, true));
-    }
-
-    @Test
     public void captions() {
         assertEquals("Reading the kernel", RootedBootStage.caption(1));
         assertEquals("Starting the kernel", RootedBootStage.caption(2));

@@ -408,7 +408,6 @@ final class RootedBootStage {
         String howEnded();    // one line; "" while nothing ended
     }
     static Reading follow(java.util.List<String> newLines, int stageSoFar);
-    static boolean helperHasPicture(String displayLogTail, boolean ready);
     static String caption(int stage);
 
     /** What the boot screen shows when it runs by itself, with no session to read. Immutable. */
@@ -440,9 +439,8 @@ Rules for `follow`:
    `iOS ended: <cause>`, followed by ` (engine exit code <n>)` when there is an exit code; an exit code:
    `The engine ended with exit code <n>`, followed by `: <last fault>` when there is one; else "".
 
-`helperHasPicture(displayLogTail, ready)`: true when the text contains `oneios-display: first frame posted` or
-`oneios-display: first frame shown from its own buffer`, or when `ready` is true and it contains
-`oneios-display: layer up`.
+(`helperHasPicture` was removed on 2026-11-24: the boot screen now leaves at the engine's ready sign, not at the
+display helper's first frame, which is the guest's black console frame.)
 
 `caption(stage)`, fixed texts: 1 `Reading the kernel`; 2 `Starting the kernel`; 3 `The kernel is running`;
 4 `iOS's system volume is mounted`; 5 `Making iOS's data: the first start takes a few minutes`; 6 `Starting launchd`;
@@ -458,7 +456,7 @@ Tests: a whole boot line by line reaching every stage in order; lines out of ord
 second boot after stage 9 (back to 1, texts emptied); with and without time stamps (`[    1.234] `, `[12.345] `; a
 malformed stamp is not removed); a panic line and a second one (the first stays); cause with and without the tail;
 `exit 3` exact and `exit 3 now` (not an exit code); error lines; `backboardd[` and `SpringBoard[` inside a line that
-also starts with a stage marker; every branch of `howEnded()`; `helperHasPicture` for all four cases; every caption;
+also starts with a stage marker; every branch of `howEnded()`; every caption;
 `sample` at the start, in every slot, at and after the bound, with a zero and a negative bound and negative elapsed.
 
 ## 7. `RootedLogs`: the logs of the last sessions, as the root script gives them

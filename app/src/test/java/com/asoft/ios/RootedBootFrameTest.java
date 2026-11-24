@@ -69,6 +69,7 @@ public class RootedBootFrameTest {
         assertEquals("/stage", o.stage);
         assertEquals(1800, o.boundSeconds);
         assertFalse(o.alone);
+        assertFalse(o.back);
     }
 
     @Test
@@ -110,6 +111,20 @@ public class RootedBootFrameTest {
         RootedBootFrame.Order o = RootedBootFrame.order(new String[] {"a", "s", "bad", "alone"});
         assertEquals(1800, o.boundSeconds);
         assertTrue(o.alone);
+        assertFalse(o.back);
+    }
+
+    @Test
+    public void orderBack() {
+        RootedBootFrame.Order o = RootedBootFrame.order(new String[] {"a", "s", "300", "back"});
+        assertTrue(o.back);
+        assertFalse(o.alone);
+        assertEquals(300, o.boundSeconds);
+        assertFalse(RootedBootFrame.order(new String[] {"a", "s", "300", "Back"}).back);
+        assertFalse(RootedBootFrame.order(new String[] {"a", "s", "300", "back "}).back);
+        assertFalse(RootedBootFrame.order(new String[] {"a", "s", "300"}).back);
+        assertFalse(RootedBootFrame.order(new String[] {"a", "s", "300", null}).back);
+        assertFalse(RootedBootFrame.order(new String[] {"a", "s", "300", "alone"}).back);
     }
 
     // ----------------------------------------------------------------- take
@@ -448,21 +463,24 @@ public class RootedBootFrameTest {
     @Test
     public void leaveWhenIosDraws() {
         RootedBootFrame.Watch w = new RootedBootFrame.Watch(0);
-        w.look(5000, "running", "oneios-display: first frame posted", false);
+        // The display helper's first frames are iOS's console (black): the screen stays over them.
+        w.look(1000, "running", "oneios-display: layer up\noneios-display: first frame posted\n"
+                + "oneios-display: first frame shown from its own buffer 0\n", false);
+        assertNull(w.leave(100000));
+        // The engine's ready sign: iOS's compositor drew a frame of its own.
+        w.look(5000, "running", "", true);
         assertNull(w.leave(5000));
         assertNull(w.leave(6500));
         assertEquals("iOS draws", w.leave(6501));
         // The first sighting counts; later looks do not move it.
-        w.look(9000, "running", "oneios-display: first frame posted", false);
+        w.look(9000, "running", "", true);
         assertEquals("iOS draws", w.leave(6501));
     }
 
     @Test
-    public void layerUpCountsOnlyWhenReady() {
+    public void readyAloneIsEnough() {
         RootedBootFrame.Watch w = new RootedBootFrame.Watch(0);
-        w.look(0, "", "oneios-display: layer up", false);
-        assertNull(w.leave(100000));
-        w.look(10, "", "oneios-display: layer up", true);
+        w.look(10, "", "", true);
         assertEquals("iOS draws", w.leave(1511));
         assertNull(new RootedBootFrame.Watch(0).leave(100000));
     }
@@ -481,7 +499,7 @@ public class RootedBootFrameTest {
     @Test
     public void drawingWinsOverBack() {
         RootedBootFrame.Watch w = new RootedBootFrame.Watch(0);
-        w.look(0, "returning", "oneios-display: first frame shown from its own buffer", false);
+        w.look(0, "returning", "", true);
         assertEquals("iOS draws", w.leave(2000));
     }
 
@@ -535,12 +553,78 @@ public class RootedBootFrameTest {
         assertEquals(RootedBootStage.SAMPLE_NOTICE, notice.line);
         assertTrue(notice.warn);
         assertEquals(3, notice.bar);
+        assertTrue(notice.hint);
         RootedBootFrame.Picture back = w.picture(12500);
         assertEquals(RootedBootFrame.TITLE_BACK, back.title);
         assertEquals("", back.line);
         assertTrue(back.warn);
         assertEquals(0, back.bar);
         assertEquals(12, back.seconds);
+        assertFalse(back.hint);
+    }
+
+    // ------------------------------------------------------- the return's screen
+
+    @Test
+    public void returnStepLines() {
+        assertEquals(1, RootedBootFrame.returnStep("=== [1/5] end the session ==="));
+        assertEquals(2, RootedBootFrame.returnStep("2026-11-24 13:23:40 === [2/5] Proof 1: no trace of the session remains ==="));
+        assertEquals(5, RootedBootFrame.returnStep("x === [5/5] Proof 3: system_server ==="));
+        assertEquals(0, RootedBootFrame.returnStep("=== [0/5] x ==="));
+        assertEquals(0, RootedBootFrame.returnStep("=== [a/5] x ==="));
+        assertEquals(0, RootedBootFrame.returnStep("=== [2/4] x ==="));
+        assertEquals(0, RootedBootFrame.returnStep("=== [2/5]x"));
+        assertEquals(0, RootedBootFrame.returnStep("=== [2"));
+        assertEquals(0, RootedBootFrame.returnStep("=== ["));
+        assertEquals(0, RootedBootFrame.returnStep("=== start 2026-11-24 13:20:39 epoch 1 ==="));
+        assertEquals(0, RootedBootFrame.returnStep(""));
+        assertEquals(0, RootedBootFrame.returnStep(null));
+    }
+
+    @Test
+    public void returnScreenFollowsTheSteps() {
+        RootedBootFrame.Watch w = RootedBootFrame.Watch.forReturn(1000);
+        RootedBootFrame.Picture p = w.picture(1000);
+        assertEquals(RootedBootFrame.TITLE_BACK, p.title);
+        assertEquals("Ending iOS", p.line);
+        assertFalse(p.warn);
+        assertFalse(p.hint);
+        assertEquals(2, p.bar);
+        w.lines(Arrays.asList("say something", "2026-11-24 13:23:34 === [1/5] end the session ==="));
+        assertEquals("Ending iOS", w.picture(2000).line);
+        assertEquals(2, w.picture(2000).bar);
+        w.lines(Arrays.asList("2026-11-24 13:23:40 === [2/5] Proof 1: no trace of the session remains ==="));
+        assertEquals("Making sure nothing of iOS is left running", w.picture(7000).line);
+        assertEquals(4, w.picture(7000).bar);
+        assertEquals(6, w.picture(7000).seconds);
+        // A step is never taken back.
+        w.lines(Arrays.asList("=== [1/5] again ==="));
+        assertEquals(4, w.picture(7000).bar);
+        w.lines(Arrays.asList("=== [3/5] Proof 2: display and services ==="));
+        assertEquals("Starting Android's display again", w.picture(8000).line);
+        assertEquals(6, w.picture(8000).bar);
+        w.lines(Arrays.asList("=== [5/5] Proof 3: system_server ==="));
+        assertEquals("Starting Android", w.picture(9000).line);
+        assertEquals(RootedBootStage.TOP, w.picture(9000).bar);
+    }
+
+    @Test
+    public void returnScreenNeverLeavesByItself() {
+        RootedBootFrame.Watch w = RootedBootFrame.Watch.forReturn(0);
+        w.lines(Arrays.asList("xnuhost I xnuhost: session ABI 4", "guest panic(cpu 1 caller 0xabc): x"));
+        w.look(0, "returned", "oneios-display: first frame posted " + NATIVE, true);
+        assertNull(w.leave(1000000));
+        assertFalse(w.panelIsNative());
+        assertEquals("Ending iOS", w.picture(10).line);
+        assertFalse(w.picture(10).warn);
+    }
+
+    @Test
+    public void hintOnlyWhileIosIsAhead() {
+        RootedBootFrame.Watch w = new RootedBootFrame.Watch(0);
+        assertTrue(w.picture(0).hint);
+        w.look(1, "returning", "", false);
+        assertFalse(w.picture(2).hint);
     }
 
     @Test
@@ -569,6 +653,9 @@ public class RootedBootFrameTest {
         warn.look(0, "returning", "", false);
         RootedBootFrame.Watch plain = new RootedBootFrame.Watch(0);
         assertNotEquals(plain.picture(0).key(), warn.picture(0).key());
+        // Two pictures that differ only in the hint.
+        assertNotEquals(new RootedBootFrame.Watch(0, 13000).picture(12500).key(),
+                RootedBootFrame.Watch.forReturn(0).picture(12500).key());
     }
 
     // ----------------------------------------------------------------- fold
@@ -781,9 +868,9 @@ public class RootedBootFrameTest {
     public void timesGoingBackwards() {
         RootedBootFrame.Watch w = new RootedBootFrame.Watch(5000);
         assertEquals(0, w.picture(1000).seconds);
-        w.look(10000, "returning", "oneios-display: first frame posted", false);
+        w.look(10000, "returning", "", true);
         // Earlier looks and leaves do not move what was remembered, and nothing throws.
-        w.look(2000, "returned", "oneios-display: first frame posted", false);
+        w.look(2000, "returned", "", true);
         assertNull(w.leave(5000));
         assertNull(w.leave(11500));
         assertEquals("iOS draws", w.leave(11501));

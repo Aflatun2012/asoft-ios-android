@@ -441,8 +441,6 @@ final class RootedJob {
         update(s);
         RootedPrefs p = new RootedPrefs(app);
         p.setGranted(true);
-        int home = HomeLine.of(RootedDevice.fits(RootedDevice.here()), c);
-        p.setHome(home, HomeLine.detail(home, c));
         return c;
     }
 

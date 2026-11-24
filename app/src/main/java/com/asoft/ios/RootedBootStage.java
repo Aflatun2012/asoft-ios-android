@@ -4,9 +4,9 @@ import java.math.BigInteger;
 import java.util.List;
 
 /**
- * How far iOS's boot has got, read from the engine's log lines (R-8.2) and the display helper's log (R-8.3): the
- * stage, how the boot ended when it did, and the words for the boot screen. It is pure (no files, no Android, no
- * processes). Covered by {@code RootedBootStageTest}.
+ * How far iOS's boot has got, read from the engine's log lines (R-8.2): the stage, how the boot ended when it did,
+ * and the words for the boot screen. It is pure (no files, no Android, no processes). Covered by
+ * {@code RootedBootStageTest}.
  */
 final class RootedBootStage {
     private RootedBootStage() {}
@@ -29,9 +29,6 @@ final class RootedBootStage {
     private static final String MARK_DISPLAY_SERVER = "backboardd[";
     private static final String MARK_HOME_SCREEN = "SpringBoard[";
     private static final String SPRINGBOARD_CRASH = "crashed: SpringBoard.";
-    private static final String PICTURE_POSTED = "oneios-display: first frame posted";
-    private static final String PICTURE_OWN = "oneios-display: first frame shown from its own buffer";
-    private static final String LAYER_UP = "oneios-display: layer up";
 
     /** What was read. */
     static final class Reading {
@@ -80,15 +77,6 @@ final class RootedBootStage {
             }
         }
         return r;
-    }
-
-    /** True when the display helper's log tail shows that it has a picture (or, once ready, a layer). */
-    static boolean helperHasPicture(String displayLogTail, boolean ready) {
-        if (displayLogTail == null) {
-            return false;
-        }
-        return displayLogTail.contains(PICTURE_POSTED) || displayLogTail.contains(PICTURE_OWN)
-                || (ready && displayLogTail.contains(LAYER_UP));
     }
 
     /** The boot screen's line for a stage; stage 0 and anything out of range is the first thing that happens. */

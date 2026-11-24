@@ -840,9 +840,61 @@ end_bootscreen() {
   return 0
 }
 
-# restart_phone <word>: end the boot screen, then the shared steps of the procedure; never returns
+# start_backscreen: the return's screen (R-7.14a): the boot screen's program in its "back" form, over the panel from
+# step 1 until the display composer is restarted. Only while Android's framework is down. Never a reason to stop: one
+# line says why when it is not started.
+start_backscreen() {
+  sb_why=
+  sb_ap=$TR/system/bin/app_process
+  if [ "${ASOFT_BOOTSCREEN:-}" = 0 ]; then
+    sb_why="it is switched off (ASOFT_BOOTSCREEN=0)"
+  elif ! fw_down; then
+    sb_why="Android's framework is running"
+  elif [ -z "${BOOTCLASSPATH:-}" ]; then
+    sb_why="Android's runtime variables (BOOTCLASSPATH and the rest) are not set"
+  elif [ -z "$BB" ]; then
+    sb_why="there is no busybox for setsid"
+  elif [ ! -f "$STAGE/bin/boot.path" ] || ! is_roots "$STAGE/bin/boot.path"; then
+    sb_why="bin/boot.path is missing or not root's"
+  else
+    rd1 "$STAGE/bin/boot.path"
+    sb_apk=$(printf '%s' "$RD" | tr -d '\r')
+    if ! printf '%s\n' "$sb_apk" | grep -Eq '^[A-Za-z0-9._/=~+-]+$'; then
+      sb_why="bin/boot.path is not a plain path"
+    else
+      case $sb_apk in
+        *..*) sb_why="bin/boot.path has .. in it" ;;
+        /data/app/*/com.asoft.ios*/base.apk) ;;
+        *) sb_why="bin/boot.path is not this app's apk" ;;
+      esac
+    fi
+    if [ -z "$sb_why" ] && { [ -L "$TR$sb_apk" ] || [ ! -f "$TR$sb_apk" ]; }; then sb_why="the apk is not a regular file"; fi
+    if [ -z "$sb_why" ] && [ ! -x "$sb_ap" ]; then sb_why="app_process was not found"; fi
+  fi
+  if [ -n "$sb_why" ]; then
+    say "no screen during the return: $sb_why"
+    return 0
+  fi
+  rm -f "$CTL/backscreen.stop"
+  a_spawn bootscreen -v "CLASSPATH=$TR$sb_apk" -o "$CTL/backscreen.log" -- "$BB" setsid "$sb_ap" /system/bin com.asoft.ios.RootedBootScreen "$TR$sb_apk" "$STAGE" 300 back
+  printf '%s\n' "$SPAWN_PID" > "$CTL/backscreen.pid"
+  say "the return's screen started (pid hint $SPAWN_PID, log control/backscreen.log)"
+  return 0
+}
+
+# end_backscreen: the return's screen leaves, when it was started; always succeeds (R-7.14a)
+end_backscreen() {
+  [ -f "$CTL/backscreen.pid" ] || return 0
+  mark "$CTL/backscreen.stop"
+  kill_by_file "$CTL/backscreen.pid" RootedBootScreen
+  return 0
+}
+
+# restart_phone <word>: end the boot screen and the return's screen, then the shared steps of the procedure; never
+# returns
 restart_phone() {
   end_bootscreen
+  end_backscreen
   a_reboot "$1"
 }
 
@@ -1198,6 +1250,7 @@ kill_readers() {
 # step1: end the session (R-7.11 to R-7.18)
 step1() {
   step 1 "end the session" 90
+  start_backscreen
   # the key readers: the token goes first so each ends at its next event or round
   mark "$CTL/keys/session"
   kill_readers
@@ -1554,6 +1607,8 @@ proof_2() {
     failsafe "F-12: zygote or system_server came up before the return let them"
   fi
   boot_counters
+  # the return's screen goes before the display stack is restarted: surfaceflinger would drop its layer anyway
+  end_backscreen
   restart_composer
   restart_surfaceflinger
   restart_audio

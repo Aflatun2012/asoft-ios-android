@@ -28,14 +28,18 @@ window manager, the apps: the screen would go dark), starts the engine, and a di
 Between "Android's windows are gone" and "iOS draws" the user must not look at a black panel without a word. The boot
 screen fills that gap: a root process of its own that draws the project's logo, one line saying how far iOS's boot has
 got, and how to get back to Android. It needs only the display compositor (surfaceflinger), not the framework.
+The same program is the return's screen: from the start of the way back until the return restarts the display, the
+panel shows "Returning to Android" and the return's step instead of a dark panel.
 
 The root script starts it like this (fixed, the script exists):
 
-    CLASSPATH=<apk> app_process /system/bin com.asoft.ios.RootedBootScreen <apk> <stage> <seconds> [alone]
+    CLASSPATH=<apk> app_process /system/bin com.asoft.ios.RootedBootScreen <apk> <stage> <seconds> [alone|back]
 
 `<apk>` is the app's own APK (the class and the logo are in it), `<stage>` the root-only folder of the session's files,
 `<seconds>` the longest time it may stay. With the fourth word `alone` it is a development helper: no session exists, it
-walks through the stages by the clock and ends at the bound. Standard error goes to a log file that the script and the
+walks through the stages by the clock and ends at the bound. With the fourth word `back` it is the return's screen
+(R-7.14a): it follows the step lines the return writes to `<stage>/return.log` and leaves only at its own stop mark
+(`control/backscreen.stop`), when killed, or at the bound. Standard error goes to a log file that the script and the
 app read; the return script ends the process by its command line (`RootedBootScreen`) and by the stop mark below.
 
 It is optional by design: whatever fails here ends this process and nothing else. The session neither waits for it nor
@@ -94,8 +98,11 @@ final class RootedBootFrame {
         final String apk, stage;
         final long boundSeconds;
         final boolean alone;
+        final boolean back;     // the return's screen
     }
     static Order order(String[] args);                       // null when it cannot be used
+    static int returnStep(String line);                      // the step of a step line of the return's log, else 0
+    static String returnCaption(int step);
 
     static long take(java.io.File file, long from, java.util.List<String> into);
     static String end(java.io.File file);
@@ -108,6 +115,7 @@ final class RootedBootFrame {
         final boolean warn;     // the line is in the warning colour
         final int bar;          // 0 = no bar; 1 to RootedBootStage.TOP = that many parts of TOP are filled
         final long seconds;     // seconds since the start
+        final boolean hint;     // the way-back hint (HINT) is drawn
         String key();           // two pictures with equal keys look the same
     }
 
@@ -115,6 +123,7 @@ final class RootedBootFrame {
     static final class Watch {
         Watch(long startMs);                       // a session is watched
         Watch(long startMs, long boundMs);         // "alone": the stages by the clock
+        static Watch forReturn(long startMs);      // the return's screen
         void lines(java.util.List<String> newLogLines);
         void look(long nowMs, String stateWord, String displayLogEnd, boolean ready);
         boolean panelIsNative();
@@ -135,6 +144,7 @@ final class RootedBootFrame {
 3. `boundSeconds`: the third word as a decimal number, held between 10 and 7200; no third word or not a number: 1800.
    A number here is 1 to 18 ASCII digits and nothing else (a sign, a space, other digits, more digits: not a number).
 4. `alone`: there is a fourth word and it is exactly `alone`.
+5. `back`: there is a fourth word and it is exactly `back`.
 
 ### 1.2 Reading the stage's files
 `take(file, from, into)` gives the lines that were added to a growing log since position `from` and returns the
@@ -169,8 +179,9 @@ A watched session (`Watch(startMs)`):
 3. `look(nowMs, stateWord, displayLogEnd, ready)`:
    - "back" is true from the first look whose `stateWord` is exactly `returning`, `returned` or `failed`, and stays
      true; the time of that first look is remembered;
-   - when `RootedBootStage.helperHasPicture(displayLogEnd, ready)` is true for the first time, that time is
-     remembered (iOS draws);
+   - when `ready` is true for the first time, that time is remembered (iOS draws). The engine writes
+     `session/ready` at the first frame iOS's compositor shows of its own; before it the display helper shows the
+     guest's console frame, which is black, and this screen stays over it;
    - `panelIsNative()` is true from the first look whose `displayLogEnd` contains
      `oneios-display: display projection set to the active mode`, and stays true.
    Null words are "".
@@ -178,13 +189,25 @@ A watched session (`Watch(startMs)`):
    `back in Android` when more than 20,000 ms have passed since "back" was first seen; else null.
 5. `picture(nowMs)`: title `TITLE_BACK` when back, else `TITLE`. Line: when back, the ending text (it may be "");
    otherwise the ending text when there is one, else `RootedBootStage.caption(stage)`. `warn`: back, or there is an
-   ending text. `bar`: 0 when back, else the stage. `seconds`: `(nowMs - startMs) / 1000`, at least 0.
+   ending text. `bar`: 0 when back, else the stage. `seconds`: `(nowMs - startMs) / 1000`, at least 0. `hint`:
+   not back.
+
+The return's screen (`Watch.forReturn(startMs)`): `lines` takes lines of the return's log; the step is the largest
+`returnStep` of all lines taken so far (it never goes down; 0 before the first step line). `look` does nothing,
+`panelIsNative()` is false, `leave` is always null. `picture(nowMs)`: title `TITLE_BACK`, line
+`returnCaption(step)`, `warn` false, `bar` the smaller of `RootedBootStage.TOP` and twice the larger of 1 and the
+step, `seconds` as in rule 5, `hint` false.
+
+`returnStep(line)`: the return writes each step as `=== [<n>/5] <title> ===`, with its time in front. When the line
+has `=== [` and right after it a digit 1 to 9 followed by `/5] `, that digit; else 0 (also for null).
+`returnCaption(step)`, fixed texts: 0 and 1 `Ending iOS`; 2 `Making sure nothing of iOS is left running`;
+3 `Starting Android's display again`; anything higher `Starting Android`.
 
 Alone (`Watch(startMs, boundMs)`): `lines` and `look` do nothing, `panelIsNative()` is false, `leave` is always null.
 `picture(nowMs)` takes `RootedBootStage.sample(nowMs - startMs, boundMs)`: its `stage` is the stage, its `notice` the
 ending text, its `goingBack` is "back"; then rule 5.
 
-`Picture.key()`: a text made of the title, the line, `warn`, the bar and `seconds / 5` (so a picture is drawn again
+`Picture.key()`: a text made of the title, the line, `warn`, `hint`, the bar and `seconds / 5` (so a picture is drawn again
 every 5 s at least while a bar is shown), in a form where different pictures cannot give the same key.
 
 ### 1.4 `fold` and `unit`
@@ -210,7 +233,9 @@ null. `end` and `word`: short, long, missing. `Watch`: a boot stage by stage (us
 `RootedBootStage` for the markers it knows), an ending whose parts arrive in different calls (a panic first, an exit
 code two calls later: the picture names the panic), a second boot forgetting the texts, each state word, the two
 `leave` rules at their edges (1500 / 1501 ms, 20,000 / 20,001 ms), `panelIsNative`, every branch of `picture`,
-the alone mode at the start, in the middle, at the notice and at the going back; `key()` equal and different.
+the alone mode at the start, in the middle, at the notice and at the going back; `key()` equal and different; the
+return's screen (`returnStep` for good and bad lines, the steps in order and a lower one later, that nothing else
+moves it and it never leaves); `hint` in each mode.
 `fold`: one line, several, a too-long word, the ellipsis, empty and null, a ruler that counts characters. `unit`.
 Temporary files are made with `java.io.File.createTempFile` and deleted by the test.
 
@@ -231,6 +256,7 @@ Fixed members: `public final class RootedBootScreen` with `public static void ma
    - `needs root, the apk and the stage folder` (the order is null, or `android.os.Process.myUid()` is not 0; then it
      ends)
    - `alone: the stages by the clock for <boundSeconds> s` (alone mode, at the start)
+   - `back: the return's screen, following return.log` (the return's screen, at the start)
    - `layer up, <width>x<height>` (after the layer is shown and the size is known)
    - `first frame after <ms> ms` (after the first picture was posted; ms since the start)
    - `leaving: <reason of Watch.leave>`
@@ -253,8 +279,11 @@ What exists on the phones this runs on (Android 14 to 16). Marked *public* = pub
   (*public*), `setVisibility(layer, true)` (*public*), `apply()` (*public*). The *hidden* method
   `setLayerStack(SurfaceControl, int)` puts a layer that has no parent onto a display: stack 0 is the built-in
   panel. When that method is missing: one log line, and go on (the layer may then not be seen).
-- The z order: the display helper that later shows iOS puts its layer at `Integer.MAX_VALUE - 1`. This layer must be
-  under it and over everything of Android: `Integer.MAX_VALUE - 1000`.
+- The z order: the display helper that shows iOS puts its layer at `Integer.MAX_VALUE - 1`. This layer is over it
+  and over everything of Android: `Integer.MAX_VALUE`. So iOS's black console frame stays hidden until the screen
+  leaves at the ready sign, and on the way back the return's screen covers the panel while the guest and the display
+  helper are ended. (Until 2026-11-24 it was `Integer.MAX_VALUE - 1000`, under the helper: it left at the helper's
+  first frame, which is the console's black, and the user saw a dark panel for most of the boot.)
 - Dropping the layer: `reparent(layer, null)` (*public*) and `apply()`, then `layer.release()` (*public*).
 - Buffers: the *hidden* class `android.graphics.BLASTBufferQueue`. Its constructor is
   `(String name, SurfaceControl layer, int width, int height, int format)`; on some versions only
@@ -290,10 +319,14 @@ What exists on the phones this runs on (Android 14 to 16). Marked *public* = pub
    without a size). An answer with a width or a height below 1 is no answer, here and in the loop. Then the log line
    `layer up, <w>x<h>`.
 4. The queue and the surface with that size. The fonts.
-5. A `RootedBootFrame.Watch` (alone or not) started at the clock's value taken at the very start of the run.
+5. A `RootedBootFrame.Watch` (alone, the return's screen with `back`, else a watched session) started at the
+   clock's value taken at the very start of the run.
 6. The loop, one round every 250 ms, until one of: the clock has passed the start plus the bound; not alone and the
-   file `<stage>/control/bootscreen.stop` exists; `Watch.leave` gives a reason (log it). In each round:
-   - not alone: `take` from `<stage>/session/xnuhost.log` (the position kept between rounds) into `Watch.lines`;
+   stop mark exists (`<stage>/control/backscreen.stop` with `back`, else `<stage>/control/bootscreen.stop`);
+   `Watch.leave` gives a reason (log it). In each round:
+   - not alone: `take` into `Watch.lines` from `<stage>/return.log` with `back` (the position starts at its length
+     at the start of the run: only what the return writes from then on), else from `<stage>/session/xnuhost.log`
+     (from 0); the position is kept between rounds;
      `Watch.look` with `word(<stage>/control/state)`, `end(<stage>/control/display.log)` and whether
      `<stage>/session/ready` exists;
    - the size: when `Watch.panelIsNative()`, (b), and when (b) has no answer, (a); otherwise (a). No answer at
@@ -324,7 +357,7 @@ logo is drawn filtered.
 - Seconds (when `bar > 0` and `seconds > 0`): the text `<seconds> s`, `12u`, `#666B73`, its baseline `22u` under
   the last line's baseline (under the place of the first line when there is no line).
 - Hint: `RootedBootFrame.HINT`, regular, `14u`, `#8A8F98`, folded to at most 2 lines of width `w - 56u`, the last
-  line's baseline `56u` above the panel's bottom, `21u` from line to line. Always drawn.
+  line's baseline `56u` above the panel's bottom, `21u` from line to line. Drawn when `picture.hint`.
 The `Ruler` for `fold` is the paint's own text measure at the size the text is drawn with.
 
 ---

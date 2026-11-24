@@ -987,7 +987,8 @@ art_env() {
 }
 
 # spawn_detached <name> <logfile> <script> <args...>: R-4.8 / R-4.10: start <stage>/bin/<script> detached in init's
-# mount namespace, output appended to the log, through env -i. SD_APP=1 adds ASOFT_APP=1 ASOFT_ACK=1.
+# mount namespace, output appended to the log, through env -i. SD_APP=1 adds ASOFT_APP=1 ASOFT_ACK=1. Android's
+# runtime variables with plain values go to the session and to the return alike (their screens are app_process programs).
 spawn_detached() {
   _sd1=$1
   _sd2=$2
@@ -1003,7 +1004,7 @@ spawn_detached() {
   _sd4="-I -v PATH=/system/bin:/system/xbin"
   if [ "${SD_APP:-0}" = 1 ]; then _sd4="$_sd4 -v ASOFT_APP=1 -v ASOFT_ACK=1"; fi
   if [ $TEST = 1 ]; then _sd4="$_sd4 -v ASOFT_TEST_ROOT=$ASOFT_TEST_ROOT"; fi
-  if [ "${SD_APP:-0}" = 1 ]; then _sd4="$_sd4$(art_env)"; fi
+  _sd4="$_sd4$(art_env)"
   set -f
   a_spawn "$_sd1" $_sd4 -o "$_sd2" -- "$@"
   _sd5=$?

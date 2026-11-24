@@ -178,6 +178,15 @@ test_T32() {
   _bb=$T/data/adb/ksu/bin/busybox
   assert_trace_order "^SPAWN return [0-9]+ env -i PATH=/system/bin:/system/xbin ASOFT_TEST_ROOT=$T $_bb nsenter -t 1 -m -- $_bb setsid $SH $STAGE/bin/asoft_return.sh app\$"
   assert_no_trace 'ASOFT_APP'
+  # Android's runtime variables with plain values go to the return too (its screen is an app_process program)
+  rm -f "$STAGE/control/return.lock" 2>/dev/null
+  : > "$TD/trace"
+  RUN_ENV="ANDROID_ROOT=/system BOOTCLASSPATH=/apex/a.jar:/system/b.jar ANDROID_ASSETS=/x;y HOME=/x"
+  run_root return
+  assert_trace_order "^SPAWN return [0-9]+ env -i PATH=/system/bin:/system/xbin ASOFT_TEST_ROOT=$T BOOTCLASSPATH=/apex/a.jar:/system/b.jar ANDROID_ROOT=/system $_bb nsenter -t 1 -m -- .*asoft_return.sh app\$"
+  assert_no_trace 'ANDROID_ASSETS'
+  assert_no_trace 'HOME'
+  RUN_ENV=
   # a return script that is not root's
   : > "$TD/trace"
   chmod 770 "$STAGE/bin/asoft_return.sh"

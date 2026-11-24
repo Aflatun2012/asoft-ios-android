@@ -114,7 +114,7 @@ public class RootedScriptTest {
         }
         File java = new File(assetsDir(), "../../java/com/asoft/ios");
         for (File f : java.listFiles()) {
-            if (f.getName().startsWith("Rooted") || f.getName().equals("RootDetect.java") || f.getName().equals("HomeLine.java")
+            if (f.getName().startsWith("Rooted") || f.getName().equals("RootDetect.java")
                     || f.getName().equals("MainActivity.java")) {
                 files.add(f);
             }

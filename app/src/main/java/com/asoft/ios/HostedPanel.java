@@ -622,6 +622,10 @@ final class HostedPanel extends LinearLayout {
         PopupMenu m = new PopupMenu(activity, menu, Gravity.END);
         final StartChoice.Mode kept = keptMode();
         m.getMenu().add(0, 4, 0, StartChoice.switchLabel(kept));
+        // the rooted mode's own screen (set up, status, logs, the Data store fix): where root is in play
+        if (kept == StartChoice.Mode.ROOTED || new RootedPrefs(activity).grantedBefore()) {
+            m.getMenu().add(0, 5, 0, "Rooted mode: set up and logs…");
+        }
         m.getMenu().add(0, 2, 0, "Screen: " + (HostedPrefs.renderFast(activity) ? "Fast (cooler)" : "Full (sharp)"));
         if (activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             m.getMenu().add(0, 3, 0, SmallWindow.menuItem(HostedPrefs.smallWindow(activity)));
@@ -635,6 +639,7 @@ final class HostedPanel extends LinearLayout {
                 case 2: chooseRender(); break;
                 case 3: chooseSmallWindow(); break;
                 case 4: switchMode(kept); break;
+                case 5: activity.startActivity(new Intent(activity, RootedActivity.class)); break;
                 default: askErase();
             }
             return true;

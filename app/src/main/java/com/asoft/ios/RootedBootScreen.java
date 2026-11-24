@@ -27,15 +27,19 @@ import java.util.zip.ZipFile;
 
 /**
  * The boot screen of the rooted mode: a process of its own that fills the gap between "Android's windows are gone" and
- * "iOS draws". It needs only the display compositor, not Android's framework. It is optional: whatever fails here ends
- * this process and nothing else. All decisions live in {@link RootedBootFrame}; this class only talks to the platform.
+ * "iOS draws", and (started by the return with the word {@code back}) the gap between "the way back began" and "the
+ * return restarts the display". It needs only the display compositor, not Android's framework. It is optional:
+ * whatever fails here ends this process and nothing else. All decisions live in {@link RootedBootFrame}; this class
+ * only talks to the platform.
  */
 public final class RootedBootScreen {
     private static final String TAG = "rooted-bootscreen: ";
     private static final String LAYER_NAME = "ASoftware iOS boot screen";
     private static final String QUEUE_NAME = "ASoftware iOS boot screen buffers";
-    // The display helper that later shows iOS sits at MAX_VALUE - 1; this layer stays under it and over Android.
-    private static final int LAYER_Z = Integer.MAX_VALUE - 1000;
+    // The display helper that shows iOS sits at MAX_VALUE - 1; this layer is over it and over Android. So iOS's
+    // console frame (black) stays hidden until iOS's compositor draws, and on the way back the panel shows this
+    // screen until the return restarts the display.
+    private static final int LAYER_Z = Integer.MAX_VALUE;
     private static final long ROUND_MS = 250;
     private static final int MAX_SIZE_LINES = 10;
     private static final int MAX_FAILED_DRAWS = 20;
@@ -101,6 +105,9 @@ public final class RootedBootScreen {
         if (order.alone) {
             log("alone: the stages by the clock for " + order.boundSeconds + " s");
         }
+        if (order.back) {
+            log("back: the return's screen, following return.log");
+        }
         Bitmap logo = loadLogo(order.apk);
         try {
             SurfaceControl layer = buildLayer();
@@ -146,14 +153,16 @@ public final class RootedBootScreen {
             Bitmap logo, int[] first) throws Exception {
         RootedBootFrame.Watch watch = order.alone
                 ? new RootedBootFrame.Watch(startMs, order.boundSeconds * 1000)
-                : new RootedBootFrame.Watch(startMs);
-        File engineLog = new File(order.stage, "session/xnuhost.log");
+                : order.back ? RootedBootFrame.Watch.forReturn(startMs) : new RootedBootFrame.Watch(startMs);
+        // The return's screen reads only what the return writes from now on; the boot screen the engine's whole log.
+        File followedLog = order.back ? new File(order.stage, "return.log")
+                : new File(order.stage, "session/xnuhost.log");
         File stateFile = new File(order.stage, "control/state");
         File displayLog = new File(order.stage, "control/display.log");
         File readyFile = new File(order.stage, "session/ready");
-        File stopFile = new File(order.stage, "control/bootscreen.stop");
+        File stopFile = new File(order.stage, order.back ? "control/backscreen.stop" : "control/bootscreen.stop");
         long deadline = startMs + order.boundSeconds * 1000;
-        long position = 0;
+        long position = order.back ? followedLog.length() : 0;
         int width = first[0];
         int height = first[1];
         String drawnKey = null;
@@ -174,7 +183,7 @@ public final class RootedBootScreen {
                     return;
                 }
                 List<String> lines = new ArrayList<>();
-                position = RootedBootFrame.take(engineLog, position, lines);
+                position = RootedBootFrame.take(followedLog, position, lines);
                 watch.lines(lines);
                 watch.look(now, RootedBootFrame.word(stateFile), RootedBootFrame.end(displayLog),
                         readyFile.exists());
@@ -474,6 +483,9 @@ public final class RootedBootScreen {
             canvas.drawText(picture.seconds + " s", middle, lastBase + 22f * u, text(0xFF666B73, 12f * u, false));
         }
 
+        if (!picture.hint) {
+            return;
+        }
         Paint hint = text(0xFF8A8F98, 14f * u, false);
         List<String> hintLines = RootedBootFrame.fold(RootedBootFrame.HINT, width - 56f * u, 2, ruler(hint));
         for (int i = 0; i < hintLines.size(); i++) {
