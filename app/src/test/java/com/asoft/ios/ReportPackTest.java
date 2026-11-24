@@ -156,7 +156,7 @@ public class ReportPackTest {
 
     @Test
     public void theLimitIsTheMeasuredOne() {
-        assertEquals(7500, ReportPack.MAX_SIGN_IN);
+        assertEquals(6000, ReportPack.MAX_SIGN_IN);
     }
 
     @Test

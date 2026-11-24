@@ -21,7 +21,10 @@ import java.util.zip.Inflater;
  * breaks the block into lines for the issue; {@link #decode} takes a block, or the whole issue text, and gives the lines
  * back;</li>
  * <li>the link's length as the sign-in page carries it, {@link #signInLength}: the link encoded once more, which must stay
- * within {@link #MAX_SIGN_IN} (measured 2026-11-10: a redirect of 7,695 characters was kept, one of about 7,970 was dropped);</li>
+ * within {@link #MAX_SIGN_IN}. Measured 2026-11-24: GitHub's sign-in page answers 500 ("Whoops, something went wrong!")
+ * when its login link, return_to included, is longer than about 6,950 characters (6,946 rendered, 6,996 did not), and a
+ * phone's Chrome showed that page for a link of 7,500; 6,000 leaves room for that. (The 2026-11-10 measurement, a redirect
+ * kept up to 7,695 characters, was of the redirect alone, not of the page it leads to.)</li>
  * <li>{@link #fit}: the loop that tries a report at one cut level after another, from the whole of it, until its link fits.</li>
  * </ul>
  * Covered by ReportPackTest; tools/port-request/decode.py reads the port request's blocks.
@@ -34,7 +37,7 @@ final class ReportPack {
     static final int WIDTH = 100;
 
     /** The link, encoded once more as GitHub's sign-in page carries it, is at most this many characters. */
-    static final int MAX_SIGN_IN = 7500;
+    static final int MAX_SIGN_IN = 6000;
 
     private static String enc(String s) {
         try {

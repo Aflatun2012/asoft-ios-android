@@ -10,7 +10,7 @@ import java.util.Map;
  * The issue a port request opens, and the words around it. From the facts that were read it makes the title, a short readable
  * summary (phone, SoC, Android, kernel, root, GPU, panel, and whether the floors no port can change are passed), and all the
  * facts as one {@link ReportPack} block in a code fence, wrapped. The link must stay short enough for GitHub's sign-in page,
- * which carries it once more, encoded (measured 2026-11-10, see CrashReport.MAX_URL): {@link #MAX_SIGN_IN} characters of the
+ * which carries it once more, encoded (measured 2026-11-24, see ReportPack.MAX_SIGN_IN): {@link #MAX_SIGN_IN} characters of the
  * link encoded again. When the whole does not fit, the facts are cut down step by step (thermal zone names become counts
  * per prefix, the service list keeps the services with a role, then the small sections go) and the summary says what was
  * cut. Nothing is put on the clipboard. Pure. Covered by PortRequestTest.
