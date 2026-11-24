@@ -145,6 +145,8 @@ final class SetupRecord {
                 for (String n : SetupTick.newestStallFiles(have, 2)) {
                     s.put("kept at a stall: " + n, CrashReport.tail(new File(logs, n), 4000));
                 }
+                // what launchd wrote on that boot's disk (the helper VM read it after the boot ended; K18)
+                LaunchdEvidence.addTo(h, s, new File(logs, LaunchdEvidence.FILE), stepSince);
             }
         }
         if (e != null && !(e instanceof java.io.IOException)) {

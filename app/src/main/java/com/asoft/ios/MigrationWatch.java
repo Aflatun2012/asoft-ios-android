@@ -15,7 +15,7 @@ final class MigrationWatch {
 
     private final long start;
     private final ConsoleLife life = new ConsoleLife();
-    private long lastAnswer, lastSign;
+    private long lastAnswer, lastSign, onsetAt = -1;
     private int pidAtAnswer, pidSeen, frames = -1;
 
     MigrationWatch(long nowMs) {
@@ -47,7 +47,19 @@ final class MigrationWatch {
             lastAnswer = nowMs;
             lastSign = nowMs;
             pidAtAnswer = life.maxPid();
+        } else if (onsetAt < 0 && life.maxPid() >= SetupLimits.ONSET_PID && life.maxPid() - pidAtAnswer >= SetupLimits.ONSET_RISE) {
+            onsetAt = nowMs;
         }
+    }
+
+    /** The churn has begun: the shell is silent and the pid counter passed ONSET_PID and rose ONSET_RISE since its last answer. Stays true. */
+    boolean onsetSeen() {
+        return onsetAt >= 0;
+    }
+
+    /** When the onset was seen (observe's clock), -1 before it. */
+    long onsetAt() {
+        return onsetAt;
     }
 
     boolean racing() {

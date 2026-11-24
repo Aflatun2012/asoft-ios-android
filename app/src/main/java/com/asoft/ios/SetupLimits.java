@@ -72,6 +72,15 @@ final class SetupLimits {
      */
     static final long MIGRATION_CEILING_MS = 5 * 60 * MIN;
 
+    /**
+     * The onset of the churn, as the app sees it (MigrationWatch.onsetAt): the shell has not answered since a pid this
+     * high was printed (healthy boots end near 1,300; the first no-answer ticks of the K18 boots read 680 to 1,009
+     * and the pid counter passes 2,400 four minutes later) and it rose this much since the last answer.
+     * Enough to know a boot is in the churn, early enough to read its log from the disk.
+     */
+    static final int ONSET_PID = 1_500;
+    static final int ONSET_RISE = 500;
+
     /** The same stall this many times in a row: say so and ask for a report instead of looping. */
     static final int STALLS_BEFORE_REPORT = 3;
 }
