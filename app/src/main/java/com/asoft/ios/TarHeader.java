@@ -75,21 +75,38 @@ final class TarHeader {
      */
     static long checkedSize(byte[] h, boolean first, long at) throws IOException {
         if (!checksumOk(h)) {
-            throw badHeader(first, at, "its checksum is wrong");
+            throw badHeader(first, at, "its checksum is wrong", h);
         }
         try {
             long size = size(h);
             if (size < 0) {
-                throw badHeader(first, at, "its size is negative");
+                throw badHeader(first, at, "its size is negative", h);
             }
             return size;
         } catch (NumberFormatException e) {
-            throw badHeader(first, at, "its size is no number");
+            throw badHeader(first, at, "its size is no number", h);
         }
     }
 
-    private static IOException badHeader(boolean first, long at, String why) {
-        return first ? new IOException(OwnAnswer.NOT_A_BUNDLE + " (the first block is no tar header: " + why + ")")
+    /**
+     * What a first block that is no tar header is, by its first bytes: "zip" (PK 03 04, or the empty/spanned archive's
+     * PK 05 06 / PK 07 08), "gzip" (1f 8b), or null. A#413/A#414: a zip picked for the import read as a tar header whose
+     * size field was the zip's file name and extra field ("ributesUT").
+     */
+    static String foreignKind(byte[] h) {
+        if (h.length >= 4 && h[0] == 'P' && h[1] == 'K' && (h[2] == 3 && h[3] == 4 || h[2] == 5 && h[3] == 6 || h[2] == 7 && h[3] == 8)) {
+            return "zip";
+        }
+        if (h.length >= 2 && (h[0] & 0xff) == 0x1f && (h[1] & 0xff) == 0x8b) {
+            return "gzip";
+        }
+        return null;
+    }
+
+    private static IOException badHeader(boolean first, long at, String why, byte[] h) {
+        String kind = first ? foreignKind(h) : null;
+        return first ? new IOException(OwnAnswer.NOT_A_BUNDLE + " (the first block is no tar header: "
+                + (kind != null ? "it is a " + kind + " file" : why) + ")")
                 : new IOException("the setup file is damaged: the tar header at byte " + at + " is bad (" + why + ")");
     }
 }

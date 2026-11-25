@@ -39,6 +39,12 @@ final class OwnAnswer {
                     + "the phone downloads iOS from Apple itself.";
         }
         if (message != null && message.contains(NOT_A_BUNDLE)) {
+            String kind = message.contains("it is a zip file") ? "zip" : message.contains("it is a gzip file") ? "gzip" : null;
+            if (kind != null) {
+                return "Not set up: this is a " + kind + " file, not an ASoftware iOS setup file. Unpack it first and pick the .asoft file "
+                        + "that the PC version of ASoftware made (Send-ToPhone.cmd). Without a PC, use Set up in the iOS 16 or iOS 26 part: "
+                        + "the phone downloads iOS from Apple itself.";
+            }
             return "Not set up: this is not a setup file. Use the .asoft file that the PC version of ASoftware made "
                     + "(Send-ToPhone.cmd). Without a PC, use Set up in the iOS 16 or iOS 26 part: "
                     + "the phone downloads iOS from Apple itself.";

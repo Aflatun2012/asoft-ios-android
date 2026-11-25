@@ -5,9 +5,14 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.attribute.FileTime;
 import java.util.Random;
+import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.Test;
 
@@ -104,6 +109,80 @@ public class InstallerTarTest {
             h[i] = (byte) (i * 31);
         }
         assertTrue(refusal(h, true).startsWith(OwnAnswer.NOT_A_BUNDLE));
+    }
+
+    /** The first 512 bytes of a real zip whose one entry is named so that "ributes" ends at byte 130, followed by the "UT" extra field: A#413/A#414. */
+    private static byte[] zipFirstBlock() throws IOException {
+        StringBuilder name = new StringBuilder();
+        while (name.length() < 94) {
+            name.append('a');
+        }
+        name.append("ributes");                         // the name runs from byte 30, so this ends at byte 130
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(bo)) {
+            ZipEntry e = new ZipEntry(name.toString());
+            e.setLastModifiedTime(FileTime.fromMillis(1_700_000_000_000L));     // writes the extended-timestamp ("UT") extra field
+            z.putNextEntry(e);
+            byte[] body = new byte[600];
+            new Random(5).nextBytes(body);      // does not deflate away: the first 512 bytes are the header and the start of the data
+            z.write(body);
+            z.closeEntry();
+        }
+        byte[] h = new byte[512];
+        System.arraycopy(bo.toByteArray(), 0, h, 0, 512);
+        return h;
+    }
+
+    @Test
+    public void theZipOfA413IsRefusedPlainlyAndNamedAsAZip() throws IOException {
+        byte[] h = zipFirstBlock();
+        // what the 0.1.5 import parsed as the tar size field (bytes 124-135), as an octal number: A#413/A#414
+        assertEquals("ributesUT", new String(h, 124, 9, StandardCharsets.US_ASCII));
+        String m = refusal(h, true);
+        assertTrue(m, m.startsWith(OwnAnswer.NOT_A_BUNDLE));
+        assertTrue(m, m.contains("it is a zip file"));
+        assertTrue(OwnAnswer.is(m));
+        String t = OwnAnswer.importText(m);
+        assertTrue(t, t.startsWith("Not set up: this is a zip file, not an ASoftware iOS setup file."));
+        assertTrue(t.contains("Send-ToPhone.cmd"));
+        assertFalse(t, t.contains("ributes"));
+        assertFalse(t, t.contains("NumberFormat"));
+    }
+
+    @Test
+    public void aGzipFileIsNamedAsAGzip() throws IOException {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        try (GZIPOutputStream g = new GZIPOutputStream(bo)) {
+            g.write(new byte[2000]);
+        }
+        byte[] h = new byte[512];
+        System.arraycopy(bo.toByteArray(), 0, h, 0, Math.min(512, bo.size()));
+        String m = refusal(h, true);
+        assertTrue(m, m.startsWith(OwnAnswer.NOT_A_BUNDLE));
+        assertTrue(m, m.contains("it is a gzip file"));
+        assertTrue(OwnAnswer.importText(m).startsWith("Not set up: this is a gzip file, not an ASoftware iOS setup file."));
+    }
+
+    @Test
+    public void onlyTheFirstBlockNamesAForeignFile() {
+        byte[] h = new byte[512];
+        h[0] = 'P';
+        h[1] = 'K';
+        h[2] = 3;
+        h[3] = 4;
+        String m = refusal(h, false);
+        assertTrue(m, m.contains("damaged"));
+        assertFalse(m, m.contains("zip"));
+    }
+
+    @Test
+    public void foreignKindOnlyKnowsZipAndGzip() {
+        assertEquals("zip", TarHeader.foreignKind(new byte[] {'P', 'K', 5, 6}));
+        assertEquals("zip", TarHeader.foreignKind(new byte[] {'P', 'K', 7, 8}));
+        assertEquals("gzip", TarHeader.foreignKind(new byte[] {0x1f, (byte) 0x8b, 8}));
+        assertEquals(null, TarHeader.foreignKind(new byte[] {'P', 'K', 1, 2}));
+        assertEquals(null, TarHeader.foreignKind(header("disk.qcow2", 1)));
+        assertEquals(null, TarHeader.foreignKind(new byte[1]));
     }
 
     @Test
