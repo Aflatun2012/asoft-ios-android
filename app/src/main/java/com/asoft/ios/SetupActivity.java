@@ -36,7 +36,7 @@ public class SetupActivity extends Activity {
     private volatile boolean busy;
     private SetupScreen fromApple;
     private Setup26Screen from26;
-    /** iOS 27's section (the dev build on the S25 Ultra only, HostedDevice.panelShown), null elsewhere. */
+    /** iOS 27's section (a build that carries its engine, HostedDevice.panelShown), null elsewhere. */
     private SetupHostedScreen hosted;
     private View section26;
     /** "iOS 26 is set up" with its one action, home: shown when a setup (or an import) has finished. */

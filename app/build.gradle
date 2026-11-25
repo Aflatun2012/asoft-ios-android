@@ -36,6 +36,16 @@ android {
     // apart from pull-libs.sh's jniLibs (which it empties)
     sourceSets {
         main { jniLibs.srcDirs = ['src/main/jniLibs', 'src/main/jniLibs26'] }
+        // iOS 27's files from OneiOS's tree (pull-xnuhost.sh, pull-rooted-runtime.sh, pull-hosted-kit.sh: the engine, its helpers
+        // and the two kits) are in src/debug, git-ignored. A debug build always takes them; a release takes them only with
+        // -PasoftOneios, because OneiOS's tree has no licence file yet: whoever builds a release to publish decides. Without them
+        // the app hides iOS 27 (HostedDevice.carried).
+        if (project.hasProperty('asoftOneios')) {
+            release {
+                jniLibs.srcDirs += ['src/debug/jniLibs']
+                assets.srcDirs += ['src/debug/assets']
+            }
+        }
     }
     buildTypes {
         // the test services and the screen take adb's intents in a debug build only

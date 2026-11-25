@@ -92,9 +92,14 @@ final class HostedSetupCore {
         volatile KitStream kitStream;
         /**
          * The kernel kit's source: null for the plan's url, or a local path (the file the user put in import/ under the release's
-         * name, a test's). There is no stream: the kernel kit is never an asset of an APK (HostedKernelJob).
+         * name, a test's).
          */
         volatile String kernelKitUrl;
+        /**
+         * The kernel kit's source when kernelKitUrl names none: the copy a build carries in its assets (pull-hosted-kit.sh), as a
+         * stream. Checked against the pins like a download. Null: the plan's url.
+         */
+        volatile KitStream kernelKitStream;
         /**
          * Makes the kernel collection from the unpacked kernel kit and Apple's kernelcache (the shell's: the helper VM). Null: this
          * environment cannot (a PC test without one), and the kernel step falls back to the kernel the user brings.

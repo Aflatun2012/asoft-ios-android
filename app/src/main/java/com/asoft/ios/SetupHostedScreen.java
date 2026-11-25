@@ -24,7 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Set up's iOS 27 (the hosted XNU mode, dev build on the Galaxy S25 Ultra only): a section of the setup page
+ * Set up's iOS 27 (the hosted XNU mode, in a build that carries its engine): a section of the setup page
  * (SetupSection) with its state in one line, its one action, and under Details the description, the download with a row
  * per member of Apple's IPSW, every step and the Wi-Fi switch. Reads SetupService.state twice a second, as SetupScreen
  * does for iOS 16. It makes the image set (PhoneSetupHosted); starting iOS 27 is the home panel's (HostedPanel).
@@ -135,9 +135,9 @@ final class SetupHostedScreen {
         text(sec.body, "iOS 27.0.1 for the hosted mode, from Apple's own servers: about 11.4 GB to download. The phone decrypts "
                 + "the OS images itself, makes their hash lists and checks every file against Apple's pins, then fetches OneiOS's helper "
                 + "files (37 MB) and makes iOS's Data seed in a helper VM; the set it makes is about 17 GB. The last piece is the kernel "
-                + "collection: the phone makes it from Apple's own kernelcache with another helper file (40 MB, once it is published); until "
-                + "then, or if you prefer, choose a kernel built on a PC when the setup asks. Experimental: the "
-                + "dev build on a Galaxy S25 Ultra only. Keep the phone on its charger; you can use it meanwhile.", 13.5f, GRAY)
+                + "collection: the phone makes it from Apple's own kernelcache with another helper file (40 MB); or, if you prefer, "
+                + "choose a kernel built on a PC when the setup asks. Experimental: tried on the Galaxy S25 Ultra so far. "
+                + "Keep the phone on its charger; you can use it meanwhile.", 13.5f, GRAY)
                 .setLineSpacing(Ui.dp(a, 1.5f), 1f);
         free = text(sec.body, "", 12.5f, Ui.FAINT);
         free.setPadding(0, Ui.dp(a, 8), 0, 0);

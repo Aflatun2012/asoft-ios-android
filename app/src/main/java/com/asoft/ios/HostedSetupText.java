@@ -20,7 +20,7 @@ final class HostedSetupText {
     static final String NATIVE_TAG = "Native";
 
     /** The panel's line under the name: what "native" means here, and that it is experimental. */
-    static final String PANEL_SUBTITLE = "Runs on the phone's own CPU and GPU, no root. Experimental, dev build.";
+    static final String PANEL_SUBTITLE = "Runs on the phone's own CPU and GPU, no root. Experimental.";
 
     /** The Set up section's name. */
     static final String SECTION_NAME = "iOS 27 native (experimental)";

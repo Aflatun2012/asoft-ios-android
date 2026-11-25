@@ -232,7 +232,7 @@ final class PhoneSetupHosted {
             if (!done(c, "kit") && localKit(root(c), plan) == null && kitAsset(c, plan) == null) {
                 return true;
             }
-            return !done(c, "kernel") && kernelDownloadLeft(root(c), plan);
+            return !done(c, "kernel") && kernelDownloadLeft(root(c), plan) && kernelKitAsset(c, plan) == null;
         } catch (IOException e) {
             return true;
         }
@@ -253,8 +253,7 @@ final class PhoneSetupHosted {
 
     /**
      * The kernel kit's tar when it is already on the phone: a file in import/ under the name the release gives it
-     * (hosted27-kernel-kit-24A446.tar) is taken instead of the download, checked against the pins all the same (HostedKit). There is no
-     * asset for it in any build: the kernel in it is OneiOS's hosted layer, which no APK carries while OneiOS's tree has no licence. Null when
+     * (hosted27-kernel-kit-24A446.tar) is taken instead of the download, checked against the pins all the same (HostedKit). Null when
      * there is none.
      */
     static String localKernelKit(File root, HostedSetupPlan plan) {
@@ -284,16 +283,27 @@ final class PhoneSetupHosted {
 
     /**
      * The helper files' tar when this build carries it: the asset hosted/<the release's file name> (pull-hosted-kit.sh puts
-     * it into the debug build's assets; no release carries it while OneiOS's tree has no licence). Checked against the pins
-     * like the download. Null when the build has none.
+     * it into the assets of a build with OneiOS's files: app/build.gradle). Checked against the pins like the download. Null
+     * when the build has none.
      */
     static String kitAsset(Context c, HostedSetupPlan plan) {
         try {
-            String url = plan.needKit().url;
-            String name = "hosted/" + url.substring(url.lastIndexOf('/') + 1);
-            try (InputStream in = c.getAssets().open(name)) {
-                return name;
-            }
+            return assetNamed(c, plan.needKit().url);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** The kernel kit's tar when this build carries it, as kitAsset: hosted/<the release's file name>. Null when it has none. */
+    static String kernelKitAsset(Context c, HostedSetupPlan plan) {
+        return plan.kernelKit == null ? null : assetNamed(c, plan.kernelKit.kit.url);
+    }
+
+    /** hosted/<the last part of @url> when the build's assets have it, else null. */
+    private static String assetNamed(Context c, String url) {
+        String name = "hosted/" + url.substring(url.lastIndexOf('/') + 1);
+        try (InputStream in = c.getAssets().open(name)) {
+            return name;
         } catch (IOException e) {
             return null;
         }
@@ -326,6 +336,10 @@ final class PhoneSetupHosted {
         String asset = kitAsset(c, plan);
         if (asset != null) {
             env.kitStream = () -> c.getAssets().open(asset);
+        }
+        String kernelAsset = env.kernelKitUrl == null ? kernelKitAsset(c, plan) : null;
+        if (kernelAsset != null) {
+            env.kernelKitStream = () -> c.getAssets().open(kernelAsset);
         }
         startFree = c.getFilesDir().getUsableSpace();
         lowestFree = startFree;

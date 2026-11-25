@@ -20,7 +20,7 @@ import java.io.IOException;
 import java.util.Locale;
 
 /**
- * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): in the dev build, where the phone gate
+ * The home screen's panel for iOS 27, the hosted XNU mode (HostedService): in a build that carries its engine, where the phone gate
  * (HostedDevice) says whether this phone can run it, and why not when it cannot. Start first asks about Android's child
  * process limit (HostedPhantom) and opens its screen (HostedLimitActivity) when that is in the way: the steps to lift it, or the
  * warning with its own start on a phone where it cannot be lifted. It starts

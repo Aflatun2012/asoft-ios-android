@@ -4,8 +4,9 @@
 # (D:\asoft-android\tmp-rooted-k0\helpers\build-rooted-helpers.sh; k2-overlay bfdc036c: runtime/display,
 # runtime/bridges/camera and runtime/bridges/net are unchanged up to 4ef4cd7, the tree they were built from).
 #   bash pull-rooted-runtime.sh [folder of the build's out]
-# The engine and the audio helper come with pull-xnuhost.sh. Like them these files are gitignored and go into debug builds
-# only (no licence for OneiOS's tree yet). The app lays them out for root as a runtime (RootedRuntime).
+# The engine and the audio helper come with pull-xnuhost.sh. Like them these files are gitignored; a debug build always carries
+# them, a release only with -PasoftOneios (no licence file for OneiOS's tree yet: app/build.gradle). The app lays them out for
+# root as a runtime (RootedRuntime).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=${1:-/d/asoft-android/tmp-rooted-k0/helpers/out}

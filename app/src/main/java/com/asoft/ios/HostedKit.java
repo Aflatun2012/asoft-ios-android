@@ -128,7 +128,7 @@ final class HostedKit {
                 " This build knows where they will be, but nobody has uploaded them yet. Until then, choose a kernel.kc that was built "
                         + "on a PC, or copy the file under that name to the import folder and tap Resume.",
                 e.plan.needKernelKit().kit, kernelTar(e.root), kernelDir(e.root), new File(e.root, "setup/kernelkit.tmp"), e.kernelKitUrl,
-                null, p -> p * top / 100);
+                e.kernelKitStream, p -> p * top / 100);
     }
 
     private static String mb(long bytes) {

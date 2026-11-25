@@ -301,7 +301,7 @@ public class MainActivity extends Activity {
         return root;
     }
 
-    /** iOS 27, the hosted XNU mode: a panel that follows itself (HostedPanel); the dev build on the S25 Ultra only. */
+    /** iOS 27, the hosted XNU mode: a panel that follows itself (HostedPanel), in a build that carries its engine. */
     private boolean buildHostedPanel() {
         if (HostedDevice.panelShown(this)) {
             box.addView(new HostedPanel(this), new LinearLayout.LayoutParams(-1, -2));
@@ -421,7 +421,7 @@ public class MainActivity extends Activity {
         box.addView(powerWarn, wlp);
         powerWarn.setVisibility(View.GONE);
 
-        // iOS 27 (the hosted mode, dev build on the S25 Ultra only) goes first: it is the one that runs on the phone itself
+        // iOS 27 (the hosted mode, in a build that carries its engine) goes first: it is the one that runs on the phone itself
         boolean hostedFirst = buildHostedPanel();
         box.addView(buildPanel(p26, "iOS 26", DeviceView.ISLAND, new int[] {0xff5a9bff, 0xff4a5df0, 0xff5b36cf}),
                 hostedFirst ? top(new LinearLayout.LayoutParams(-1, -2), dp(12)) : new LinearLayout.LayoutParams(-1, -2));

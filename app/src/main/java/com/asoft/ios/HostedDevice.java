@@ -32,7 +32,8 @@ final class HostedDevice {
     private static final long SELFTEST_TIMEOUT_MS = 15_000;
     /** A selftest that did not settle (timed out, was killed ...) is not asked again for this long. */
     private static final long UNSETTLED_MS = 60_000;
-    static final String DEV_ONLY = "iOS 27 is only in the dev build for now";
+    /** A build without iOS 27's engine (a release built without OneiOS's files: see app/build.gradle). */
+    static final String NO_ENGINE = "This build does not carry iOS 27 (its engine, " + HostedRun.ENGINE + ", is not in it)";
 
     /** The last answer of {@link #check} in this process; null before the first. */
     private static volatile HostedGate.Verdict last;
@@ -52,9 +53,17 @@ final class HostedDevice {
         return (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
     }
 
-    /** The home screen's panel and the Set up section: every dev build (a phone that fails the gate says why on the panel). */
+    /** The build carries iOS 27's engine (HostedRun.engineFile): a debug build with pull-xnuhost.sh's files, a release built with them. */
+    static boolean carried(Context c) {
+        return HostedRun.engineFile(c).isFile();
+    }
+
+    /**
+     * The home screen's panel and the Set up section: every build that carries the engine, debug or release (a phone that fails
+     * the gate says why on the panel).
+     */
     static boolean panelShown(Context c) {
-        return debuggable(c);
+        return carried(c);
     }
 
     /**
@@ -63,8 +72,8 @@ final class HostedDevice {
      * that asks on every poll cannot block.
      */
     static String problem(Context c) {
-        if (!debuggable(c)) {
-            return DEV_ONLY;
+        if (!carried(c)) {
+            return NO_ENGINE;
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             HostedGate.Verdict v = last;
@@ -81,9 +90,9 @@ final class HostedDevice {
 
     /** Runs the checks (blocking) and remembers the answer. */
     static HostedGate.Verdict check(Context c) {
-        if (!debuggable(c)) {
+        if (!carried(c)) {
             HostedGate.Verdict v = new HostedGate.Verdict();
-            v.reasons.add(DEV_ONLY);
+            v.reasons.add(NO_ENGINE);
             last = v;
             return v;
         }

@@ -3,8 +3,9 @@
 #   bash pull-xnuhost.sh [path of libxnuhost.so]
 # The default is the K2 build (D:\asoft-android\tmp-k2, made by D:\asoft-android\k2\build-k2.sh from the k2-overlay branch of my copy of the
 # OneiOS sources): libxnuhost.so and liboneiosaudio.so beside it. The SHA-256 of each must be the one app/src/main/assets/hosted/runtime.json
-# records (engine, audio_helper). The files are gitignored and go into debug builds only: there is no licence for OneiOS's tree yet, so no
-# release APK and no commit carries them.
+# records (engine, audio_helper). The files are gitignored. A debug build always carries them; a release only when it is built with
+# -PasoftOneios (app/build.gradle): OneiOS's tree has no licence file yet, so whoever builds a release to publish decides. No commit
+# carries them.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=${1:-/d/asoft-android/tmp-k2/jniLibs/arm64-v8a/libxnuhost.so}

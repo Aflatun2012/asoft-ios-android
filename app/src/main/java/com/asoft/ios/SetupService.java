@@ -129,7 +129,7 @@ public class SetupService extends Service {
         c.startForegroundService(new Intent(c, SetupService.class).setAction("start").putExtra("what", "a26"));
     }
 
-    /** iOS 27's image set (PhoneSetupHosted), from Apple on this phone, for the hosted XNU mode: dev build on the S25 Ultra only. */
+    /** iOS 27's image set (PhoneSetupHosted), from Apple on this phone, for the hosted XNU mode (a build that carries its engine). */
     static void startHosted(Context c) {
         c.startForegroundService(new Intent(c, SetupService.class).setAction("start").putExtra("what", HOSTED27));
     }
