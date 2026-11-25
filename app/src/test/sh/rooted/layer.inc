@@ -26,6 +26,8 @@
 # Other variables used by callers of this block: V_RUNTIME, V_IMAGE, V_DATA (the real paths the cover
 # emulation of a_mount links to where no bind made the entry; app_load sets them, R-14.1).
 # app_load (R-14.1) sets APP_L APP PKG APP_UID APP_GID IMG_L IMG DATA_L DATA from bin/app.path.
+# port_load (R-15.1) keeps the text of a port.conf (and sets PORT_ERR when it refuses one); port_has, port_get,
+# port_list, port_dump and port_node_ok work on that text.
 
 if [ -n "${ASOFT_TEST_ROOT:-}" ]; then
   TEST=1
@@ -738,4 +740,133 @@ kill_by_file() {
     a_signal KILL "$_k1"
   done < "$1"
   return 0
+}
+
+# ---- the port file (port.conf) ------------------------------------------------------------------------
+# Lines "key=value" and nothing else; the phone's own names (nodes, services, packages) come from this file and
+# from nowhere else. It is read here, never sourced or evaluated. port_load keeps the text of a good file in
+# _PORT_TXT; port_has, port_get and port_list read it. Status of port_load: 0 loaded; 1 not a regular file;
+# 2 the text breaks a rule, and PORT_ERR then says "line N: why" (or what is wrong with the file as a whole).
+# After a failure nothing is kept. The rules: at most 8192 bytes and 120 lines; every line ends with a line feed;
+# a key is <table>.<name> of a-z 0-9 _ (both start with a letter) and is there once; a value is empty or at most
+# 600 characters of A-Z a-z 0-9 _ . / : @ + , - without .. or //; a whole line is at most 650 characters.
+_PORT_TXT=
+_PORT_NL='
+'
+PORT_ERR=
+port_load() {
+  _PORT_TXT=
+  PORT_ERR=
+  if [ ! -f "$1" ] || [ -L "$1" ] || [ ! -r "$1" ]; then
+    PORT_ERR="not a readable regular file"
+    return 1
+  fi
+  # a NUL byte becomes a ? (no key or value may hold one); the x keeps the last line feeds
+  _pk_t=$(head -c 8194 < "$1" 2> /dev/null | tr '\0' '?'; printf x)
+  _pk_t=${_pk_t%x}
+  if [ ${#_pk_t} -gt 8192 ]; then
+    PORT_ERR="the file is longer than 8192 bytes"
+    return 2
+  fi
+  if [ -z "$_pk_t" ]; then
+    PORT_ERR="the file is empty"
+    return 2
+  fi
+  case $_pk_t in
+    *"$_PORT_NL") ;;
+    *) PORT_ERR="the last line does not end with a line feed"; return 2 ;;
+  esac
+  _pk_n=0
+  _pk_seen=$_PORT_NL
+  _pk_rest=$_pk_t
+  while [ -n "$_pk_rest" ]; do
+    _pk_n=$((_pk_n + 1))
+    _pk_l=${_pk_rest%%"$_PORT_NL"*}
+    _pk_rest=${_pk_rest#*"$_PORT_NL"}
+    if [ $_pk_n -gt 120 ]; then PORT_ERR="line $_pk_n: more than 120 lines"; return 2; fi
+    if [ -z "$_pk_l" ]; then PORT_ERR="line $_pk_n: an empty line"; return 2; fi
+    if [ ${#_pk_l} -gt 650 ]; then PORT_ERR="line $_pk_n: longer than 650 characters"; return 2; fi
+    case $_pk_l in
+      *=*) ;;
+      *) PORT_ERR="line $_pk_n: not key=value"; return 2 ;;
+    esac
+    _pk_k=${_pk_l%%=*}
+    _pk_v=${_pk_l#*=}
+    case $_pk_k in
+      ''|*[!a-z0-9_.]*) PORT_ERR="line $_pk_n: a character in the key that is not a-z, 0-9, _ or ."; return 2 ;;
+      *.*.*|*.) PORT_ERR="line $_pk_n: the key is not <table>.<name>"; return 2 ;;
+      [a-z]*.[a-z]*) ;;
+      *) PORT_ERR="line $_pk_n: the key is not <table>.<name>"; return 2 ;;
+    esac
+    if [ ${#_pk_v} -gt 600 ]; then PORT_ERR="line $_pk_n: the value is longer than 600 characters"; return 2; fi
+    case $_pk_v in
+      *[!A-Za-z0-9_./:@+,-]*) PORT_ERR="line $_pk_n: a character in the value that is not A-Z a-z 0-9 _ . / : @ + , -"; return 2 ;;
+      *..*|*//*) PORT_ERR="line $_pk_n: .. or // in the value"; return 2 ;;
+    esac
+    case $_pk_seen in
+      *"$_PORT_NL$_pk_k$_PORT_NL"*) PORT_ERR="line $_pk_n: the key $_pk_k is there twice"; return 2 ;;
+    esac
+    _pk_seen=$_pk_seen$_pk_k$_PORT_NL
+  done
+  _PORT_TXT=${_pk_t%"$_PORT_NL"}
+  return 0
+}
+
+# port_has <key>: the key is in the loaded file (an empty value counts); port_get <key>: its value, nothing when the
+# key is not there. A key that is not there means the same as an empty one to the scripts: that feature is skipped.
+port_has() {
+  case $_PORT_NL$_PORT_TXT$_PORT_NL in
+    *"$_PORT_NL$1="*) return 0 ;;
+  esac
+  return 1
+}
+port_get() {
+  port_has "$1" || return 0
+  _pk_g=$_PORT_NL$_PORT_TXT$_PORT_NL
+  _pk_g=${_pk_g#*"$_PORT_NL$1="}
+  printf '%s' "${_pk_g%%"$_PORT_NL"*}"
+}
+
+# port_list <key>: the items of a list value, one per line (an empty item is left out)
+port_list() {
+  _pk_i=$(port_get "$1")
+  while [ -n "$_pk_i" ]; do
+    if [ -n "${_pk_i%%,*}" ]; then printf '%s\n' "${_pk_i%%,*}"; fi
+    case $_pk_i in
+      *,*) _pk_i=${_pk_i#*,} ;;
+      *) _pk_i= ;;
+    esac
+  done
+}
+
+# port_dump: the loaded text as the file had it (what is copied to the places that read it later)
+port_dump() {
+  printf '%s\n' "$_PORT_TXT"
+}
+
+# port_node_ok <value> <dir> <depth>: the value is <dir>/ followed by exactly <depth> names (a role's shape: a node
+# of a written kind is looked at before its first write). A name is A-Z a-z 0-9 _ . - and not . or ..; no // and no
+# last /.
+port_node_ok() {
+  case $1 in
+    *//*|*/) return 1 ;;
+  esac
+  case $1 in
+    "$2"/?*) ;;
+    *) return 1 ;;
+  esac
+  _pk_r=${1#"$2"/}
+  _pk_c=0
+  while [ -n "$_pk_r" ]; do
+    _pk_s=${_pk_r%%/*}
+    case $_pk_r in
+      */*) _pk_r=${_pk_r#*/} ;;
+      *) _pk_r= ;;
+    esac
+    case $_pk_s in
+      ''|.|..|*..*|*[!A-Za-z0-9_.-]*) return 1 ;;
+    esac
+    _pk_c=$((_pk_c + 1))
+  done
+  [ "$_pk_c" = "$3" ]
 }

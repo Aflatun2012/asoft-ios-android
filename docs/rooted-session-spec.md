@@ -1015,3 +1015,184 @@ R-14.11 Tests (added to section 10).
 - T-S3 A failsafe restart ends it in step 1 of the reboot procedure.
 - T-S4 A framework that is running (the session never stopped it): not started.
 - T-32 also: Android's runtime variables with plain values reach the return (R-4.10).
+
+## 15. The port file: the phone's own names (D2)
+
+Decided with work package D2 of the device-ports plan, 2026-11-25. The scripts no longer name a node, a service or a
+package that belongs to one make of phone: they read it from one flat file, `port.conf`, which the app writes for the
+phone it runs on. The only list of phones that stays in a script is the one of R-1.7 (D1). Where this section and an
+earlier rule differ, this section holds; the rules it does not name stay as they are. The file's other keys (the
+panel, thermal, battery, brightness, sensor, touch, haptics, GPU device, Bluetooth, Wi-Fi and modem tables) belong to
+the engine; the scripts check that those lines are well formed, copy them on, and never act on them.
+
+R-15.1 The file and its reader. One line per key, `key=value`, nothing else: no comment, no blank line, no quote, no
+space around the `=`, LF line ends, an LF after the last line. Limits: 8192 bytes, 120 lines, a line of 650 characters,
+a value of 600. A key is `<table>.<name>`, both parts `[a-z][a-z0-9_]*`, and is there once. A value is empty or made of
+`A-Z a-z 0-9 _ . / : @ + , -` and holds neither `..` nor `//`. A list is its items split by `,`; an empty item is
+dropped. A key that is not there means the same as an empty one. The scripts read the file with the layer's reader
+(R-9.4's block, so the same text in every script that has one) and nothing else reads it: it is never sourced and never
+evaluated; the shell sees its text only as data in a variable. The reader has these entries:
+- `port_load <file>`: status 0 loaded, 1 the file is not a readable regular file (a link is not one), 2 the text breaks
+  a rule above. On 2 `PORT_ERR` says `line <n>: <why>` for a rule of a line, or what is wrong with the file as a whole
+  (empty, over 8192 bytes, no LF at the end). After any refusal nothing of an earlier or of this text is kept. A NUL
+  byte, a CR byte and every character outside the value set count as a character that is not allowed.
+- `port_has <key>` (the key is there, an empty value counts), `port_get <key>` (its value, nothing when it is not
+  there), `port_list <key>` (the items, one per line), `port_dump` (the text as it was, with its last LF).
+- `port_node_ok <value> <dir> <depth>`: the value is `<dir>/` and exactly `<depth>` names of `A-Z a-z 0-9 _ . -`, none
+  of them `.` or `..`, no `//`, no `/` at the end. This is the shape check of R-15.4.
+
+The reader takes at most 8194 bytes of the file, so a file of any size is refused without being read whole.
+
+R-15.2 `put port.conf <bytes> <sha256>` (R-4.6 with one more name). Bytes is a decimal 1 to 8192. The same size and
+SHA-256 checks as the scripts', then the whole text goes through the reader: a refusal removes `bin/port.conf.new`, leaves
+the file that was there, and says `port.conf is refused: <PORT_ERR>`, so the app can show the line number. Mode 0600,
+owner root. `status` adds `@@RESULT script port.conf <sha256|none>` after the `app.path` row (the file's checksum when
+it is a regular file that is root's, else `none`), so the app can tell what to put. Like the scripts, the file is never
+replaced under an open session.
+
+R-15.3 The preflight and the start of a session read `bin/port.conf` (R-5, after the stage's scripts are checked and
+before R-5.5's places). Each of these is a refusal, in this order, naming the fact:
+1. no such file: the stage has no port.conf; set the mode up again.
+2. not a regular file of root's (a link, a folder, a file others may write): bin/port.conf is not a regular file of
+   root's; set the mode up again.
+3. the reader says no: bin/port.conf is not usable (`<PORT_ERR>`); set the mode up again.
+4. `port.format` is there and is not `1`: port.conf has format `<n>` and these scripts read format 1; update the app.
+   (A file without the key is read as format 1.)
+5. `port.device` or `port.soc` is empty or is not there, or is not equal to `ro.product.device` or `ro.soc.model` of
+   this phone: port.conf is for another phone (it names device `<d>` with SoC `<s>`; this phone is device `<d>` with SoC
+   `<s>`).
+
+The preflight adds no row for the file. `--session` makes the same checks itself before it makes any folder (a refusal is
+the log line `refused: <text>`, exit 2, nothing changed), with the properties as they are then. An unknown key is no
+reason to refuse.
+
+R-15.4 What the session takes from the file, once, after those checks and before the repeat of group B (R-6.1 item 2)
+(`port_prepare`). Each key is looked at for the shape of its role before any node it names is read or written; a value
+of another shape is never used, and one line names the key and the value. An empty key, an absent key and a bad value
+all switch off what the key names, with one line each:
+
+| Key | Role | Shape | Used by |
+|---|---|---|---|
+| `clocks.cpu_limit_dir` | write-restore | `/sys/devices/system/cpu/<name>`; the files `cpufreq_max_limit`, `cpufreq_min_limit` in it | R-6.10 item 1, R-6.14, R-7.17 |
+| `clocks.gpu_cap` | write-restore | `/sys/kernel/<name>/<name>` | R-6.10 item 3, R-6.14, R-7.17 |
+| `clocks.gpu_cap_table` | read | `/sys/kernel/<name>/<name>` | R-6.10 item 3 (the top word) |
+| `gpu.sysfs` | read, and `max_gpuclk` written back | `/sys/class/<name>/<name>`; the files `max_gpuclk`, `gpu_available_frequencies`, `thermal_pwrlevel` in it | R-6.10 item 4, R-6.14, R-7.17 |
+| `watchdog.devices` | write-feed | a list of `/dev/<name>`, the name 3 to 16 of `a-z 0-9 _`, starting with a letter | R-6.6.2, R-6.6.10, R-6.23 |
+
+The return reads the four keys of R-15.8 and the three clock keys of this table (not `clocks.gpu_cap_table`).
+
+R-15.5 The copies and the engine. After R-6.3.5 (`control/` and `session/` are made, the state is written) and before the
+baseline (R-6.3.6), the file that was checked is written whole to `control/port.conf` and to `session/port.conf` (mode 0600, root's), from the
+text the reader holds, not read again from the stage. When either cannot be written the session ends (exit 4) with a line
+saying so and nothing of Android has changed. One line says that the file is copied, its `port.id` and its number of
+lines; one more names the keys the scripts do not know (they are ignored). The engine is told where the file is by one
+more name in the environment list of R-6.31.14 (and of T-51): `ONEIOS_PORT=/data/session/port.conf`. Before the engine is
+started, inside the cover, the inner shell reads `session/port.conf` through the reader once more; a file that is
+missing, a link, or refused by the reader ends the inner shell with status 70 and the line `session/port.conf is not usable
+(<why>); the engine is not started`. (An engine that does not know the variable ignores it.)
+
+R-15.6 Clock nodes. R-6.10's baseline lines for the CPU limit files, the GPU cap node and the GPU's `max_gpuclk` are made
+from `clocks.cpu_limit_dir`, `clocks.gpu_cap` with `clocks.gpu_cap_table`, and `gpu.sysfs`; the generic policy lines
+(item 2) are not. A key that is off leaves its lines out. The cap's line needs both `clocks.gpu_cap` and
+`clocks.gpu_cap_table` (no table, no top frequency, no line). The line printed after the baseline names `thermal_pwrlevel`
+of `gpu.sysfs` when there is one; R-6.14's last two sentences read `limit_stat` of `clocks.cpu_limit_dir` and
+`thermal_pwrlevel` and `max_gpuclk` of `gpu.sysfs`, under the folders' own names. The allow list of R-6.14 (the session's)
+and of R-7.17 (the return's) is the same: the nodes `/sys/devices/system/cpu/cpufreq/policy<digits>/scaling_m??_freq`
+(a number after `policy`, no further folder), `<clocks.cpu_limit_dir>/cpufreq_max_limit` and `.../cpufreq_min_limit`,
+`<clocks.gpu_cap>`, `<gpu.sysfs>/max_gpuclk`, with a port key that is off or of the wrong shape allowing nothing, and
+no node with `..` in it. A line of `base/clocks` that names anything else is skipped, whichever file it comes from.
+
+R-15.7 Watchdogs. `watchdog.devices` replaces the two fixed names of R-6.6.2, R-6.6.10 and R-6.23. R-6.6.2 records a
+descriptor target of system_server when it starts with one of the devices (`<device>*`). R-6.6.10 and the feeder write
+`V` to each device of the list (in the file's order), then to each recorded node. The feeder's second list (the kernel's
+active software watchdogs, R-6.23) is kept, and runs only when the key names at least one device. With no device named
+(empty, absent, or every item of the wrong shape): nothing is recorded, nothing is written, no feeder is started, and
+one line says so. The feeder reads the session's copy (`control/port.conf`), else the stage's file; when neither is
+usable it feeds only the nodes recorded in `softdog_nodes` and says so on its output.
+
+R-15.8 The return reads `control/port.conf`, else `bin/port.conf` (R-7: before step 1, after the lock and the guard are
+armed; the first file that is a regular file of root's and passes the reader is used, and each one that is not is
+named in one log line). It never stops, fails or restarts the phone because of the file: when none is usable, every key
+below is as empty, one line says so (the composer is searched by the shape of its name, no extra service is
+restarted, no second zygote, no launcher is looked for, only the generic policy clocks are put back), and the return
+goes on. Items must have the shape of their kind (a service name: a letter, then `A-Z a-z 0-9 . _ -`, 4 to 80
+characters; a package name: 2 to 7 parts split by `.`, each `[a-z][a-z0-9_]*`); an item of another shape is left out with
+one line. One line says which file was read and what was taken from it.
+- `back.composer` (at most 6 service names): R-7.23's first step tries them in order; the first whose `init.svc.<name>` is
+  not empty is the composer; the search by the shape of the name is the same as before.
+- `back.restart_services` (at most 6): R-7.25's loop restarts each that was `running` in `base/props`, then
+  `media.tuner` (which is Android's own and stays in the script).
+- `back.zygote_extra` (one service name): R-7.28's second zygote; restarted when a process of that name exists and
+  `base/props` had its `init.svc.<name>` `running`. Not there or empty: not looked for.
+- `back.launcher` (one package name): R-7.29's launcher process counts as up, when the activity service does not answer,
+  only for this package. Not there or empty: that check is not made.
+- `clocks.cpu_limit_dir`, `clocks.gpu_cap`, `gpu.sysfs`: R-15.6.
+
+R-15.9 Names. No script names a node, service, package or interface that belongs to one make of phone, except: the list
+of R-1.7; the names of files inside the folders the port file gives (`cpufreq_max_limit`, `cpufreq_min_limit`,
+`limit_stat`, `max_gpuclk`, `gpu_available_frequencies`, `thermal_pwrlevel`); the generic kernel and Android names the
+searches rest on (`/sys/devices/system/cpu/cpufreq/policy*`, `media.tuner`, the words `hwcomposer`, `display.composer`
+and `graphics.composer`, the control file `softdog_nodes`); and the log filter of R-7.13, which only decides what the
+log shows. T-05's search covers the three scripts.
+
+R-15.10 Log lines the file causes (the words are the implementer's, the facts are not): in the session, one line per
+key that is off (naming the key and whether it is empty or not there), one per value of the wrong shape, the line of
+R-15.5, and the line that no watchdog is fed; in the return, the line of R-15.8 and one per unusable file; in the
+feeder (its output, not a log it keeps) the line of R-15.7. The preflight prints only its answer lines.
+
+R-15.11 Tests (added to section 10; the fake phones' stage file `bin/port.conf` is the S25's golden file for the S25 and
+the same text with its three id lines for the S24; a made-up make "acme" has nodes of other names and its own file).
+- T-100 The reader on good text: every key of the golden file reads back; empty values, keys that are prefixes of other keys,
+  an empty list item; the limits are inclusive (120 lines, a value of 600, a line of 650, a file of 8192 bytes); the text is
+  kept whole (`port_dump`); a later load replaces an earlier one.
+- T-101 The reader's refusals, each with the line number and the reason: no `=`, a blank line, a comment, a space on
+  either side of the `=`, an upper-case or other character in a key, a key that is not `<table>.<name>` (no dot, two
+  dots, a digit first), every character outside the value set (a table), a CR, a NUL, `..` and `//`, a duplicate key (the
+  second line is named), 121 lines, a line of 651, a value of 601, a file of 8193 bytes, a file with no last LF, an empty
+  file; status 1 for a missing file, a folder and a link; nothing is kept after a refusal; nothing in the file is run.
+- T-102 `put port.conf`: a good file lands with mode 0600 and the status row; a wrong hash, a short input, a longer input,
+  a bad third line (the answer names line 3), a duplicate, a CR, no last LF, a NUL and 121 lines are refused and leave
+  the old file and no `.new`; 8192 bytes is accepted, 8193 or 0 is a usage error; an open session, a `bin/` that is not
+  root's and a leftover `.new` behave as for the scripts; another name is a usage error.
+- T-103 `status`: the fifth script row, in the order of R-15.2, and `none` for a missing, a group-writable and a linked file.
+- T-104 The preflight: each refusal of R-15.3 (missing, link, dangling link, group-writable, folder, empty, bad value with
+  its line, duplicate with its line, CR, no `=`, another device, another SoC, empty or missing device or SoC, the S24 with the
+  S25's file and the other way round, format 2) is one line and no rows; a missing format, an unknown key and missing
+  clock, GPU, watchdog and `back.*` keys pass with the same answer as the plain file; the refusal comes before the runtime's;
+  the root script's `preflight` verb passes it on.
+- T-105 `--session` refuses the same, before anything of Android or the stage is touched.
+- T-106 `--session` copies the file to `control/` and `session/` (equal, 0600, an older copy replaced); the line says
+  `port.id` and the number of lines; unknown keys are named.
+- T-107 `--inner`: the engine gets `ONEIOS_PORT`; a missing, bad, linked or empty `session/port.conf` ends it with status 70
+  and no engine.
+- T-108 A phone of another make: base/clocks, the writes, the logged `limit_stat`, `max_gpuclk` and `thermal_pwrlevel`, the
+  recorded and fed watchdog nodes all carry its names, and nothing is read or written under the S25's names, which are
+  on the fake phone too.
+- T-109 Each clock key empty, absent, set to another folder and of a wrong shape (a table of values) changes exactly what it
+  names, with its log line; with all three off only the policy lines are left.
+- T-110 `watchdog.devices` empty, absent, one device, the golden list, items of the wrong shape: what is recorded and fed,
+  no feeder when nothing is named, the lines.
+- T-111 The allow list: lines injected into `base/clocks` (other thermal nodes, `..`, a folder's other files, another make's
+  nodes, the S25's names under a made-up port, a policy node with a further folder, a value that is not a number) are not
+  written, in the S25's file, in the made-up make's and with the three keys off.
+- T-112 The feeder: the session's copy wins over the stage's, a bad copy falls back to the stage's, an empty key feeds
+  nothing (not even the kernel's list), recorded nodes are fed when the key is empty, no usable file at all feeds the
+  recorded nodes and says why.
+- T-113 The return reads `control/port.conf`, then `bin/port.conf`; the control copy wins; a bad control copy is named and
+  the stage's file is read; the line says what was taken; the early path restores the clocks by the file too.
+- T-114 The return never depends on the file: with no file, a bad file, a folder, a link, a group-writable file, an empty
+  one, a huge one, one with CR or NUL, a too long value or no last LF in both places, it still ends in place, by the
+  generic searches, with the one line; clocks of the port are not written, the policy clocks are; the failsafe table still
+  holds without the file; a file that disappears while the return runs changes nothing.
+- T-115 `back.composer`: a list in order, an item of the wrong shape, empty and absent (the search by shape), a name that
+  beats the search, only the first six items.
+- T-116 `back.restart_services` and `back.zygote_extra`: set, empty, absent, wrong shape, no process, not running at the
+  switch; `media.tuner` still restarts.
+- T-117 `back.launcher`: the package counts as up, another does not (the return restarts the phone at 180 s), empty and
+  absent skip the check, wrong shapes are left out.
+- T-118 The return's allow list: the port's nodes and the policy nodes are put back, in reverse order, nothing else is; each
+  key off takes only its own nodes off; a wrong shape leaves its node alone; the S25's names are not written under the
+  made-up make's file.
+- T-119 `put port.conf` through the launcher (the app's way): a good file lands, a bad one is refused with its line number.
+- T-18 also: the fifth script row. T-23 also covers `put port.conf` through T-102. T-03 and T-04 cover the layer's new
+  text like the rest of it.

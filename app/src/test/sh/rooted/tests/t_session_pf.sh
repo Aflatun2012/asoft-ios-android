@@ -27,6 +27,7 @@ test_T25() {
   assert_contains "$OUT" "@@RESULT preflight model SM-S928B"
   pf_fresh
   ph_props s24
+  ph_port s24
   run_pf
   assert_rc 0
   assert_contains "$OUT" "device e3q soc SM8650"

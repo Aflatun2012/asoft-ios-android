@@ -119,6 +119,7 @@ _status_expect() {
   _ret=$(sha_of "$STAGE/bin/asoft_return.sh")
   _bp=$(sha_of "$STAGE/bin/boot.path")
   _ap=$(sha_of "$STAGE/bin/app.path")
+  _pc=$(sha_of "$STAGE/bin/port.conf")
   _rj=$STAGE/runtime/runtime.json
   _mj=$IMG/manifest.json
   cat <<EOF
@@ -127,6 +128,7 @@ _status_expect() {
 @@RESULT script asoft_return.sh $_ret
 @@RESULT script boot.path $_bp
 @@RESULT script app.path $_ap
+@@RESULT script port.conf $_pc
 @@RESULT tools busybox /data/adb/ksu/bin/busybox resetprop /data/adb/ksu/bin/resetprop
 @@RESULT device SM-S938B pa3q SM8750
 @@RESULT runtime present

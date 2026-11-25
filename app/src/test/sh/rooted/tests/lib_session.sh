@@ -138,6 +138,8 @@ inner_phone() {
   put_link 'mnt:[4026539999]' "$T/proc/self/ns/mnt"
   mkdir -p "$STAGE/control" "$STAGE/session"
   printf '%s\n' starting > "$STAGE/control/state"
+  cp "$STAGE/bin/port.conf" "$STAGE/session/port.conf"
+  chmod 600 "$STAGE/session/port.conf"
   cp "$T/data/adb/ksu/bin/busybox" "$STAGE/bin/busybox"
   chmod 700 "$STAGE/bin/busybox"
 }
