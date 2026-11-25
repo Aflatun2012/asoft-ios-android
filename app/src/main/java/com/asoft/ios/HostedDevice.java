@@ -32,7 +32,7 @@ final class HostedDevice {
     private static final long SELFTEST_TIMEOUT_MS = 15_000;
     /** A selftest that did not settle (timed out, was killed ...) is not asked again for this long. */
     private static final long UNSETTLED_MS = 60_000;
-    /** A build without iOS 27's engine (a release built without OneiOS's files: see app/build.gradle). */
+    /** A build without iOS 27's engine (one made without pull-xnuhost.sh's files: app/build.gradle). */
     static final String NO_ENGINE = "This build does not carry iOS 27 (its engine, " + HostedRun.ENGINE + ", is not in it)";
 
     /** The last answer of {@link #check} in this process; null before the first. */
@@ -53,7 +53,7 @@ final class HostedDevice {
         return (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
     }
 
-    /** The build carries iOS 27's engine (HostedRun.engineFile): a debug build with pull-xnuhost.sh's files, a release built with them. */
+    /** The build carries iOS 27's engine (HostedRun.engineFile): every build made with pull-xnuhost.sh's files, debug or release. */
     static boolean carried(Context c) {
         return HostedRun.engineFile(c).isFile();
     }

@@ -13,7 +13,7 @@
       "pushed": false
     },
     "build": "tmp-rooted-d2 (the same steps as D:\\asoft-android\\k2\\build-k2.sh, from the rooted-d2 clone, output D:\\asoft-android\\tmp-rooted-d2\\jniLibs\\arm64-v8a): make build/android/xnuhost SLIRP=/root/asoft-rootless/slirp-deps/prefix (runtime/bridges/user/deps/build-deps.sh: libffi 3.4.6, pcre2 10.44, glib 2.80.5, libslirp 4.8.0 + patch 0001, static, NDK r29 API 30), llvm-strip; a clean rebuild gave the same hash",
-    "shipped_in": "debug builds, and a release built with -PasoftOneios (app/src/debug/jniLibs, gitignored): pull-xnuhost.sh puts it there and checks this hash"
+    "shipped_in": "every build (app/src/oneios/jniLibs, gitignored): pull-xnuhost.sh puts it there and checks this hash"
   },
   "audio_helper": {
     "file": "liboneiosaudio.so",
@@ -21,7 +21,7 @@
     "sha256": "48f9c3957ecdc9c8f0658c15cb920f25eeca15b4d3312e485c6eaf0678294442",
     "what": "the AAudio helper of the overlay mode (runtime/bridges/audio/aaudio_helper.c, the same program as the rooted mode's oneios-audio), an ELF executable under a library's name: xnuhost starts it from beside its own libxnuhost.so, the only place an app may execute from",
     "source": "k2-overlay bfdc036c and rooted-d2 f3e9978, the same bytes as from 28fc46e2 (runtime/bridges/Makefile: build/android/liboneiosaudio.so, llvm-strip)",
-    "shipped_in": "with the engine (debug builds, a release with -PasoftOneios): pull-xnuhost.sh"
+    "shipped_in": "every build, with the engine: pull-xnuhost.sh"
   },
   "screen": {
     "library": "libxhscreen.so",

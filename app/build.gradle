@@ -35,16 +35,12 @@ android {
     // iOS 26's QEMU (the NDK build with reims), Turnip and the Vulkan loader: pull-libs26.sh,
     // apart from pull-libs.sh's jniLibs (which it empties)
     sourceSets {
-        main { jniLibs.srcDirs = ['src/main/jniLibs', 'src/main/jniLibs26'] }
-        // iOS 27's files from OneiOS's tree (pull-xnuhost.sh, pull-rooted-runtime.sh, pull-hosted-kit.sh: the engine, its helpers
-        // and the two kits) are in src/debug, git-ignored. A debug build always takes them; a release takes them only with
-        // -PasoftOneios, because OneiOS's tree has no licence file yet: whoever builds a release to publish decides. Without them
-        // the app hides iOS 27 (HostedDevice.carried).
-        if (project.hasProperty('asoftOneios')) {
-            release {
-                jniLibs.srcDirs += ['src/debug/jniLibs']
-                assets.srcDirs += ['src/debug/assets']
-            }
+        // iOS 27's engine and helpers from OneiOS's tree (pull-xnuhost.sh, pull-rooted-runtime.sh) are in src/oneios, git-ignored,
+        // and every build carries them, debug and release. The two kits are not in any release: the setup downloads them when
+        // someone sets iOS 27 up (setup/hosted27.json); pull-hosted-kit.sh puts them into a debug build's assets only.
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs', 'src/main/jniLibs26', 'src/oneios/jniLibs']
+            assets.srcDirs += ['src/oneios/assets']
         }
     }
     buildTypes {

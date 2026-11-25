@@ -96,8 +96,8 @@ final class HostedSetupCore {
          */
         volatile String kernelKitUrl;
         /**
-         * The kernel kit's source when kernelKitUrl names none: the copy a build carries in its assets (pull-hosted-kit.sh), as a
-         * stream. Checked against the pins like a download. Null: the plan's url.
+         * The kernel kit's source when kernelKitUrl names none: the copy a debug build carries in its assets (pull-hosted-kit.sh),
+         * as a stream. Checked against the pins like a download. Null: the plan's url (a release always downloads it).
          */
         volatile KitStream kernelKitStream;
         /**

@@ -1,11 +1,11 @@
 #!/bin/bash
-# The hosted XNU setup's two kits into the build's assets (app/src/debug/assets/hosted):
+# The hosted XNU setup's two kits into a debug build's assets (app/src/debug/assets/hosted):
 #   bash pull-hosted-kit.sh [path of hosted27-kit-24A446.tar] [path of hosted27-kernel-kit-24A446.tar]
 # The helper kit (OneiOS's hook scripts and the iOS binaries built from its tree, one tar) and the kernel kit (the hosted
 # layer the phone builds the kernel collection with). The kit steps then take each tar from the APK instead of a download
 # (PhoneSetupHosted.kitAsset, kernelKitAsset), checked against the same pins: their size and SHA-256 must be the ones
-# setup/hosted27.json pins. The files are gitignored. A debug build always carries them; a release only when it is built with
-# -PasoftOneios (app/build.gradle): OneiOS's tree has no licence file yet, so whoever builds a release to publish decides.
+# setup/hosted27.json pins. The files are gitignored and go into debug builds only: a release does not carry them (most people
+# never set iOS 27 up), its setup downloads them from the urls setup/hosted27.json pins.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 JSON=$HERE/setup/hosted27.json

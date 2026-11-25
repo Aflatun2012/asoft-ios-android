@@ -283,8 +283,8 @@ final class PhoneSetupHosted {
 
     /**
      * The helper files' tar when this build carries it: the asset hosted/<the release's file name> (pull-hosted-kit.sh puts
-     * it into the assets of a build with OneiOS's files: app/build.gradle). Checked against the pins like the download. Null
-     * when the build has none.
+     * it into a debug build's assets; a release downloads it). Checked against the pins like the download. Null when the build
+     * has none.
      */
     static String kitAsset(Context c, HostedSetupPlan plan) {
         try {

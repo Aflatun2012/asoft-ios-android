@@ -11,7 +11,9 @@ app/src/main/assets/helper/
 app/src/main/assets/xnu/
 app/src/main/assets/setup/
 __pycache__/
-# the hosted XNU mode's engine (OneiOS's xnuhost; no licence yet): pull-xnuhost.sh, debug builds only
+# iOS 27's engine and helpers from OneiOS's tree (pull-xnuhost.sh, pull-rooted-runtime.sh): every build carries them
+app/src/oneios/
+# older place of the engine (debug builds before 0.1.8)
 app/src/debug/jniLibs/
-# the hosted XNU setup's helper files (the kit tar; no licence yet): pull-hosted-kit.sh, debug builds only
+# the hosted XNU setup's two kits (pull-hosted-kit.sh): debug builds only, a release downloads them
 app/src/debug/assets/
