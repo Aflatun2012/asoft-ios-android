@@ -72,6 +72,25 @@ final class SetupLimits {
      */
     static final long MIGRATION_CEILING_MS = 5 * 60 * MIN;
 
+    /**
+     * The churn began (MigrationWatch.onsetAt) this long ago: the known stall (K18, A#16), ended whether or not the
+     * shell answered now and then. The boots that came out of the churn did so 13, 26 and 69 min after its onset (#19,
+     * our S25 of 2026-11-14, the stuck85 phone); the ones that did not were watched for 125, 146, 173, 281 and 300 min.
+     * 120 min is past every one that ended and short of every one that did not. The silence limits above never reach a
+     * shell that answers now and then (A#65: at 26, 31, 35, 60, 75 and 81 min of the churn), so such a boot ran to the
+     * 5 h ceiling.
+     */
+    static final long MIGRATION_ONSET_LIMIT_MS = 120 * MIN;
+
+    /**
+     * The onset of the churn, as the app sees it (MigrationWatch.onsetAt): the shell has not answered since a pid this
+     * high was printed (healthy boots end near 1,300; the first no-answer ticks of the K18 boots read 680 to 1,009
+     * and the pid counter passes 2,400 four minutes later) and it rose this much since the last answer.
+     * Enough to know a boot is in the churn, early enough to read its log from the disk.
+     */
+    static final int ONSET_PID = 1_500;
+    static final int ONSET_RISE = 500;
+
     /** The same stall this many times in a row: say so and ask for a report instead of looping. */
     static final int STALLS_BEFORE_REPORT = 3;
 }

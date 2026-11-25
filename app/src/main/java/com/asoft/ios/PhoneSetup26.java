@@ -382,7 +382,7 @@ final class PhoneSetup26 {
             case "ios26:activation": iosActivation(c, m, cpus, p, cancelled); break;
             case "ios26:apps": iosApps(c, m, cpus, p, cancelled); break;
             case "ios26:gpu": iosGpu(c, m, cpus, p, cancelled); break;
-            case "ios26:wallpaper": iosWallpaper(c, p, cancelled); break;
+            case "ios26:wallpaper": iosWallpaper(c, m, cpus, p, cancelled); break;
             case "ios26:locale": iosLocale(c, m, cpus, p, cancelled); break;
             case "ios26:pack": iosPack(c, p); break;
             case "watchos:fetch": osFetch(c, m, WATCH, "watchos/ipsw", p, cancelled, current); break;
@@ -802,7 +802,7 @@ final class PhoneSetup26 {
         if (watch) {
             assetDir(c, "setup/scripts/watchos", s, null, files);
         }
-        for (String n : new String[] {"locale.py"}) {
+        for (String n : new String[] {"locale.py", "launchd_evidence.py"}) {
             files.put("phone/" + n, asset(c, "setup/phone/" + n));
         }
         for (Map.Entry<String, Object> e : j.in.entrySet()) {
@@ -1362,8 +1362,16 @@ final class PhoneSetup26 {
         return Math.max(0, framesHigh);
     }
 
-    private static void iosWallpaper(Context c, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
+    /** What the wallpaper boot knows when it ends, for the read of its disk (collectLaunchd). */
+    private static final class WallpaperRun {
+        MigrationWatch watch;
+        boolean inLoop;
+        LaunchdEvidence.End end = LaunchdEvidence.End.OTHER;
+    }
+
+    private static void iosWallpaper(Context c, JSONObject m, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
         framesHigh = -1;        // this boot's frames count from zero (framesShown)
+        WallpaperRun run = new WallpaperRun();
         // 5.3.6: root.qcow2 on the top layer, booted once: DataMigration and then PosterBoard's first run write
         // into it (a disk stopped before DataMigration ends runs it again at every start)
         // debug: files/setup/a26/phone/keep-root boots the last run's root.qcow2 again (what its DataMigration
@@ -1411,6 +1419,8 @@ final class PhoneSetup26 {
                     "wallpaper", framesThen);
             // what to wait for and when to call it a stall: SetupLimits, MigrationWatch (the shell's silence, the console, the frames)
             MigrationWatch watch = new MigrationWatch(t1);
+            run.watch = watch;
+            run.inLoop = true;
             long[] watchAt = {serial.length()};
             long suspend0 = android.os.SystemClock.elapsedRealtime() - android.os.SystemClock.uptimeMillis();
             long lastTick = -1;
@@ -1418,9 +1428,15 @@ final class PhoneSetup26 {
             LoopLate late = new LoopLate();
             while (true) {
                 if (cancelled.getAsBoolean()) {
+                    run.end = LaunchdEvidence.End.CANCEL;
                     throw new IOException("stopped");
                 }
-                mustRun(c, "DataMigration");
+                try {
+                    mustRun(c, "DataMigration");
+                } catch (IOException x) {
+                    run.end = LaunchdEvidence.End.QEMU_ENDED;
+                    throw x;
+                }
                 SetupService.checkCores(c, Guest.pid(c));
                 long min = (System.currentTimeMillis() - t1) / 60_000;
                 // the wait is estimated by time, and it used to stop at 85 % after 60 min: a boot that went on
@@ -1488,6 +1504,7 @@ final class PhoneSetup26 {
                 }
                 MigrationWatch.Verdict v = watch.verdict(now);
                 if (v == MigrationWatch.Verdict.CEILING) {
+                    run.end = LaunchdEvidence.End.CEILING;
                     // "keeps answering" only when it does: A#259's ceiling came after 64 min of a silent shell
                     long quietMin = (now - answered) / 60_000;
                     throw new IOException("DataMigration is still not done after " + min + " min, "
@@ -1495,6 +1512,7 @@ final class PhoneSetup26 {
                                     : "although iOS keeps answering") + ". Tap Resume to redo this boot.");
                 }
                 if (v != MigrationWatch.Verdict.WAIT) {
+                    run.end = LaunchdEvidence.End.STALL;
                     throw stalled(c, serial, watch, v, now, min, framesShown(c),
                             SetupTick.pollText(poll, o != null, watch.silentMin(now)) + ", " + hostText(c, late.takeMax()));
                 }
@@ -1507,6 +1525,7 @@ final class PhoneSetup26 {
                 }
             }
             AppLog.note(c, "setup26: DataMigration done after " + (System.currentTimeMillis() - t1) / 1000 + " s");
+            run.inLoop = false;
             long t2 = System.currentTimeMillis();
             while (System.currentTimeMillis() - t2 < 6 * 60_000L) {
                 if (cancelled.getAsBoolean()) {
@@ -1528,7 +1547,41 @@ final class PhoneSetup26 {
             if (Guest.running()) {
                 endBoot(c, null);
             }
+            // the boot's disk still has what launchd wrote; a Resume starts the boot over and the disk with it
+            if (run.inLoop && LaunchdEvidence.wanted(run.end, run.watch != null && run.watch.onsetSeen())) {
+                collectLaunchd(c, m, cpus, p);
+            }
             throw e;
+        }
+    }
+
+    /**
+     * K18: launchd's own log of the DataMigration boot that just stalled, read from root.qcow2 by the helper VM on a
+     * throwaway overlay (LaunchdEvidence, setup/phone/launchd_evidence.py), into phone/logs where the setup's record
+     * picks it up (SetupRecord). Never fails the step: what goes wrong here is only said in the app's log.
+     */
+    private static void collectLaunchd(Context c, JSONObject m, int cpus, PhoneSetup.Progress p) {
+        File out = new File(work(c), "phone/logs/" + LaunchdEvidence.FILE);
+        out.delete();
+        File overlay = in(c, LaunchdEvidence.OVERLAY);
+        long t0 = System.currentTimeMillis();
+        try {
+            p.step("ios26:wallpaper", 99, "Reading launchd's log of the stalled boot (for the report)");
+            overlay(c, "root.qcow2", LaunchdEvidence.OVERLAY);
+            Job j = new Job("ios26-evidence", IOS26);
+            j.disk(LaunchdEvidence.OVERLAY, "rw");
+            j.out.add("phone/logs/" + LaunchdEvidence.FILE);
+            j.vars.put("EVIDENCE_FILE", LaunchdEvidence.FILE);
+            currentStep = "wallpaper";
+            // not the setup's own cancel (a Cancel is one way this boot ended): its own time limit
+            runJob(c, m, j, cpus, p, () -> System.currentTimeMillis() - t0 > LaunchdEvidence.JOB_LIMIT_MS);
+            String d = out.isFile() ? LaunchdEvidence.digestOf(out) : "";
+            AppLog.note(c, "setup26: launchd.log of the stalled boot read in " + (System.currentTimeMillis() - t0) / 1000 + " s: "
+                    + (d.isEmpty() ? "no digest" : d) + " (phone/logs/" + LaunchdEvidence.FILE + ")");
+        } catch (IOException | RuntimeException x) {
+            AppLog.note(c, "setup26: launchd.log of the stalled boot not read: " + x);
+        } finally {
+            Installer.deleteTree(overlay);
         }
     }
 
@@ -1540,7 +1593,8 @@ final class PhoneSetup26 {
      */
     private static IOException stalled(Context c, File serial, MigrationWatch watch, MigrationWatch.Verdict v, long now, long min, int frames, String state) {
         long silent = watch.silentMin(now);
-        String kind = v == MigrationWatch.Verdict.STALL_CHURN ? "churn" : v == MigrationWatch.Verdict.STALL_DEAD ? "dead" : "silent";
+        boolean known = v == MigrationWatch.Verdict.STALL_KNOWN;
+        String kind = v == MigrationWatch.Verdict.STALL_CHURN ? "churn" : v == MigrationWatch.Verdict.STALL_DEAD ? "dead" : known ? "known" : "silent";
         File stalls = new File(work(c), "phone/stalls.txt");
         StallHistory h = StallHistory.load(stalls);
         int n = h.record("wallpaper", kind);
@@ -1553,6 +1607,9 @@ final class PhoneSetup26 {
         AppLog.note(c, "setup26: stall " + n + " (" + kind + ") at minute " + min + ": shell silent " + silent + " min, console pid max "
                 + watch.maxPid() + ", frames " + frames + ", " + SetupTick.engineText(err) + ", " + state
                 + "; the last 64 KB of console and QEMU's stderr are in phone/logs (wallpaper-*-stall-" + n + ".txt)");
+        if (known) {
+            return new IOException(StallHistory.userTextKnown(MigrationWatch.stallText(v, watch.sinceOnsetMin(now)), n));
+        }
         return new IOException(StallHistory.userText(MigrationWatch.stallText(v, silent), n));
     }
 

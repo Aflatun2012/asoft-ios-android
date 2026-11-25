@@ -11,11 +11,11 @@ import java.util.Locale;
  * printed before, a higher pid, a new frame, an answer. No Android here.
  */
 final class MigrationWatch {
-    enum Verdict { WAIT, STALL_CHURN, STALL_DEAD, STALL_SILENT, CEILING }
+    enum Verdict { WAIT, STALL_CHURN, STALL_DEAD, STALL_SILENT, STALL_KNOWN, CEILING }
 
     private final long start;
     private final ConsoleLife life = new ConsoleLife();
-    private long lastAnswer, lastSign;
+    private long lastAnswer, lastSign, onsetAt = -1;
     private int pidAtAnswer, pidSeen, frames = -1;
 
     MigrationWatch(long nowMs) {
@@ -47,7 +47,19 @@ final class MigrationWatch {
             lastAnswer = nowMs;
             lastSign = nowMs;
             pidAtAnswer = life.maxPid();
+        } else if (onsetAt < 0 && life.maxPid() >= SetupLimits.ONSET_PID && life.maxPid() - pidAtAnswer >= SetupLimits.ONSET_RISE) {
+            onsetAt = nowMs;
         }
+    }
+
+    /** The churn has begun: the shell is silent and the pid counter passed ONSET_PID and rose ONSET_RISE since its last answer. Stays true. */
+    boolean onsetSeen() {
+        return onsetAt >= 0;
+    }
+
+    /** When the onset was seen (observe's clock), -1 before it. */
+    long onsetAt() {
+        return onsetAt;
     }
 
     boolean racing() {
@@ -65,10 +77,18 @@ final class MigrationWatch {
         if (silent >= SetupLimits.MIGRATION_SILENT_MS) {
             return Verdict.STALL_SILENT;
         }
+        if (onsetAt >= 0 && nowMs - onsetAt >= SetupLimits.MIGRATION_ONSET_LIMIT_MS) {
+            return Verdict.STALL_KNOWN;
+        }
         if (nowMs - start >= SetupLimits.MIGRATION_CEILING_MS) {
             return Verdict.CEILING;
         }
         return Verdict.WAIT;
+    }
+
+    /** Minutes since the onset, 0 before it. */
+    long sinceOnsetMin(long nowMs) {
+        return onsetAt < 0 ? 0 : (nowMs - onsetAt) / SetupLimits.MIN;
     }
 
     long silentMin(long nowMs) {
@@ -99,6 +119,10 @@ final class MigrationWatch {
                 return "iOS stopped responding during its own setup: nothing has changed on it for " + silentMin + " min.";
             case STALL_SILENT:
                 return "iOS stopped responding during its own setup " + silentMin + " min ago.";
+            case STALL_KNOWN:
+                // @silentMin is the minutes since the onset here
+                return "iOS stopped responding during its own setup " + silentMin + " min ago and has not come back. This is the known stall"
+                        + " (A#16 on GitHub): the boots that came out of it did so within 70 minutes, this one has gone " + silentMin + ".";
             default:
                 return "";
         }
