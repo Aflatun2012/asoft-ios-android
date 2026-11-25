@@ -320,7 +320,7 @@ final class RootedJob {
         });
     }
 
-    /** This build's scripts and boot path: name to bytes, and why the optional boot path is not among them (null = it is). */
+    /** This build's scripts, boot path, app path and the phone's port.conf: name to bytes, and why the optional boot path is not among them (null = it is). */
     private static final class Mine {
         final Map<String, byte[]> files = new LinkedHashMap<>();
         String noBoot;
@@ -364,6 +364,11 @@ final class RootedJob {
             throw new Failed("This app's package name (" + app.getPackageName() + ") is not one the rooted mode's stage takes.");
         }
         m.files.put(RootedLauncher.APP_PATH, appPath);
+        // What this phone's port says about its nodes and services (D2): resolved from the ports/ files of this build.
+        PortFile port = RootedDevice.portOf(RootedDevice.here());
+        if (port != null) {
+            m.files.put(RootedLauncher.PORT_CONF, port.conf.bytes());
+        }
         m.plan = RootedRuntime.plan(app);
         return m;
     }

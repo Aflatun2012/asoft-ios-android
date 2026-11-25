@@ -42,6 +42,8 @@ export LC_ALL
 # Other variables used by callers of this block: V_RUNTIME, V_IMAGE, V_DATA (the real paths the cover
 # emulation of a_mount links to where no bind made the entry; app_load sets them, R-14.1).
 # app_load (R-14.1) sets APP_L APP PKG APP_UID APP_GID IMG_L IMG DATA_L DATA from bin/app.path.
+# port_load (R-15.1) keeps the text of a port.conf (and sets PORT_ERR when it refuses one); port_has, port_get,
+# port_list, port_dump and port_node_ok work on that text.
 
 if [ -n "${ASOFT_TEST_ROOT:-}" ]; then
   TEST=1
@@ -755,6 +757,135 @@ kill_by_file() {
   done < "$1"
   return 0
 }
+
+# ---- the port file (port.conf) ------------------------------------------------------------------------
+# Lines "key=value" and nothing else; the phone's own names (nodes, services, packages) come from this file and
+# from nowhere else. It is read here, never sourced or evaluated. port_load keeps the text of a good file in
+# _PORT_TXT; port_has, port_get and port_list read it. Status of port_load: 0 loaded; 1 not a regular file;
+# 2 the text breaks a rule, and PORT_ERR then says "line N: why" (or what is wrong with the file as a whole).
+# After a failure nothing is kept. The rules: at most 8192 bytes and 120 lines; every line ends with a line feed;
+# a key is <table>.<name> of a-z 0-9 _ (both start with a letter) and is there once; a value is empty or at most
+# 600 characters of A-Z a-z 0-9 _ . / : @ + , - without .. or //; a whole line is at most 650 characters.
+_PORT_TXT=
+_PORT_NL='
+'
+PORT_ERR=
+port_load() {
+  _PORT_TXT=
+  PORT_ERR=
+  if [ ! -f "$1" ] || [ -L "$1" ] || [ ! -r "$1" ]; then
+    PORT_ERR="not a readable regular file"
+    return 1
+  fi
+  # a NUL byte becomes a ? (no key or value may hold one); the x keeps the last line feeds
+  _pk_t=$(head -c 8194 < "$1" 2> /dev/null | tr '\0' '?'; printf x)
+  _pk_t=${_pk_t%x}
+  if [ ${#_pk_t} -gt 8192 ]; then
+    PORT_ERR="the file is longer than 8192 bytes"
+    return 2
+  fi
+  if [ -z "$_pk_t" ]; then
+    PORT_ERR="the file is empty"
+    return 2
+  fi
+  case $_pk_t in
+    *"$_PORT_NL") ;;
+    *) PORT_ERR="the last line does not end with a line feed"; return 2 ;;
+  esac
+  _pk_n=0
+  _pk_seen=$_PORT_NL
+  _pk_rest=$_pk_t
+  while [ -n "$_pk_rest" ]; do
+    _pk_n=$((_pk_n + 1))
+    _pk_l=${_pk_rest%%"$_PORT_NL"*}
+    _pk_rest=${_pk_rest#*"$_PORT_NL"}
+    if [ $_pk_n -gt 120 ]; then PORT_ERR="line $_pk_n: more than 120 lines"; return 2; fi
+    if [ -z "$_pk_l" ]; then PORT_ERR="line $_pk_n: an empty line"; return 2; fi
+    if [ ${#_pk_l} -gt 650 ]; then PORT_ERR="line $_pk_n: longer than 650 characters"; return 2; fi
+    case $_pk_l in
+      *=*) ;;
+      *) PORT_ERR="line $_pk_n: not key=value"; return 2 ;;
+    esac
+    _pk_k=${_pk_l%%=*}
+    _pk_v=${_pk_l#*=}
+    case $_pk_k in
+      ''|*[!a-z0-9_.]*) PORT_ERR="line $_pk_n: a character in the key that is not a-z, 0-9, _ or ."; return 2 ;;
+      *.*.*|*.) PORT_ERR="line $_pk_n: the key is not <table>.<name>"; return 2 ;;
+      [a-z]*.[a-z]*) ;;
+      *) PORT_ERR="line $_pk_n: the key is not <table>.<name>"; return 2 ;;
+    esac
+    if [ ${#_pk_v} -gt 600 ]; then PORT_ERR="line $_pk_n: the value is longer than 600 characters"; return 2; fi
+    case $_pk_v in
+      *[!A-Za-z0-9_./:@+,-]*) PORT_ERR="line $_pk_n: a character in the value that is not A-Z a-z 0-9 _ . / : @ + , -"; return 2 ;;
+      *..*|*//*) PORT_ERR="line $_pk_n: .. or // in the value"; return 2 ;;
+    esac
+    case $_pk_seen in
+      *"$_PORT_NL$_pk_k$_PORT_NL"*) PORT_ERR="line $_pk_n: the key $_pk_k is there twice"; return 2 ;;
+    esac
+    _pk_seen=$_pk_seen$_pk_k$_PORT_NL
+  done
+  _PORT_TXT=${_pk_t%"$_PORT_NL"}
+  return 0
+}
+
+# port_has <key>: the key is in the loaded file (an empty value counts); port_get <key>: its value, nothing when the
+# key is not there. A key that is not there means the same as an empty one to the scripts: that feature is skipped.
+port_has() {
+  case $_PORT_NL$_PORT_TXT$_PORT_NL in
+    *"$_PORT_NL$1="*) return 0 ;;
+  esac
+  return 1
+}
+port_get() {
+  port_has "$1" || return 0
+  _pk_g=$_PORT_NL$_PORT_TXT$_PORT_NL
+  _pk_g=${_pk_g#*"$_PORT_NL$1="}
+  printf '%s' "${_pk_g%%"$_PORT_NL"*}"
+}
+
+# port_list <key>: the items of a list value, one per line (an empty item is left out)
+port_list() {
+  _pk_i=$(port_get "$1")
+  while [ -n "$_pk_i" ]; do
+    if [ -n "${_pk_i%%,*}" ]; then printf '%s\n' "${_pk_i%%,*}"; fi
+    case $_pk_i in
+      *,*) _pk_i=${_pk_i#*,} ;;
+      *) _pk_i= ;;
+    esac
+  done
+}
+
+# port_dump: the loaded text as the file had it (what is copied to the places that read it later)
+port_dump() {
+  printf '%s\n' "$_PORT_TXT"
+}
+
+# port_node_ok <value> <dir> <depth>: the value is <dir>/ followed by exactly <depth> names (a role's shape: a node
+# of a written kind is looked at before its first write). A name is A-Z a-z 0-9 _ . - and not . or ..; no // and no
+# last /.
+port_node_ok() {
+  case $1 in
+    *//*|*/) return 1 ;;
+  esac
+  case $1 in
+    "$2"/?*) ;;
+    *) return 1 ;;
+  esac
+  _pk_r=${1#"$2"/}
+  _pk_c=0
+  while [ -n "$_pk_r" ]; do
+    _pk_s=${_pk_r%%/*}
+    case $_pk_r in
+      */*) _pk_r=${_pk_r#*/} ;;
+      *) _pk_r= ;;
+    esac
+    case $_pk_s in
+      ''|.|..|*..*|*[!A-Za-z0-9_.-]*) return 1 ;;
+    esac
+    _pk_c=$((_pk_c + 1))
+  done
+  [ "$_pk_c" = "$3" ]
+}
 # LAYER-END
 
 # ---- constants and small helpers ----------------------------------------------------------------
@@ -771,6 +902,12 @@ NL='
 '
 HAVE_LOCK=0
 KEYDEVS=
+# what port_prepare takes from the port file (R-15.4); empty = that feature is off
+CK_CPU=
+CK_CAP=
+CK_CAPTAB=
+CK_GPU=
+WD_ITEMS=
 PF_ROWS=
 PF_MODE=pre
 
@@ -1055,6 +1192,124 @@ pf_args() {
   return 0
 }
 
+# ---- the phone's port file (R-15) -----------------------------------------------------------------------
+# Every name of a node, a service or a package that belongs to one make of phone comes from bin/port.conf (the layer's
+# port_load reads it). An empty key and a key that is not there both mean: this phone has no such thing, and the
+# feature is skipped with one log line. Nothing here names a phone.
+
+# port_known <key>: a key of the table of format 1 (an unknown key is ignored and named once in the log)
+port_known() {
+  case $1 in
+    port.format|port.id|port.device|port.soc) ;;
+    panel.width|panel.height|panel.hz|panel.scale) ;;
+    thermal.zone_cpu|thermal.zone_gpu|thermal.zone_ddr|thermal.zone_xo|thermal.case_board|thermal.case_charger) ;;
+    thermal.skin|thermal.skin_hyst|thermal.skin_on_power|thermal.soc|thermal.soc_hyst|thermal.battery) ;;
+    thermal.battery_hyst|thermal.skin_step_from|thermal.step_util|thermal.heat|thermal.heat_hyst) ;;
+    battery.cycle_node|battery.charge_limit|brightness.halve_at|sensors.als_name|sensors.als_scale) ;;
+    touch.wake_dir|touch.wake_prefix|touch.ic_name|touch.wake_node|haptics.device_name) ;;
+    gpu.dev|gpu.sysfs|clocks.cpu_limit_dir|clocks.gpu_cap|clocks.gpu_cap_table|watchdog.devices) ;;
+    back.composer|back.restart_services|back.zygote_extra|back.launcher) ;;
+    bluetooth.address_file|bluetooth.hal|bluetooth.hidl_max|bluetooth.hal_instance) ;;
+    wifi.interface|wifi.supplicant|wifi.supplicant_instance) ;;
+    modem.bind_nas|modem.bind_voice|modem.bind_wms|modem.bind_pbm|modem.bind_wds) ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+# port_unknown: the keys of the loaded file that port_known does not know, blank separated
+port_unknown() {
+  port_dump | while IFS= read -r pu_l; do
+    pu_k=${pu_l%%=*}
+    port_known "$pu_k" || printf '%s ' "$pu_k"
+  done
+}
+
+# port_dev_ok <value>: a device of the role "write-feed": /dev/ and a name of 3 to 16 characters of a-z 0-9 _ that
+# starts with a letter
+port_dev_ok() {
+  port_node_ok "$1" /dev 1 || return 1
+  pd_n=${1#/dev/}
+  case $pd_n in
+    [a-z]*) ;;
+    *) return 1 ;;
+  esac
+  case $pd_n in *[!a-z0-9_]*) return 1 ;; esac
+  [ ${#pd_n} -ge 3 ] && [ ${#pd_n} -le 16 ]
+}
+
+# pick_node <key> <dir> <depth>: PICKED is the key's value when it is <dir>/ and <depth> names, else empty, and a
+# line says why (an empty or absent key: the feature is off; a value of another shape: that node is never touched)
+pick_node() {
+  PICKED=
+  pn_v=$(port_get "$1")
+  if [ -z "$pn_v" ]; then
+    if port_has "$1"; then pn_w=empty; else pn_w="not in the file"; fi
+    say "port.conf: $1 is $pn_w; what it names is skipped"
+  elif port_node_ok "$pn_v" "$2" "$3"; then
+    PICKED=$pn_v
+  else
+    say "port.conf: $1 '$pn_v' is not a node of the shape $2/<name>...; it is never touched"
+  fi
+  return 0
+}
+
+# pf_port: R-15.3. bin/port.conf is there, is root's, passes the reader and is the file of this phone. A refusal says
+# which of these it is. Run by the preflight and again by the session (at its start nothing is changed yet).
+pf_port() {
+  pt_f=$STAGE/bin/port.conf
+  if [ ! -e "$pt_f" ] && [ ! -L "$pt_f" ]; then
+    pf_refuse "the stage has no port.conf: set the mode up again"
+  fi
+  regular_roots "$pt_f" || pf_refuse "bin/port.conf is not a regular file of root's; set the mode up again"
+  port_load "$pt_f" || pf_refuse "bin/port.conf is not usable ($PORT_ERR); set the mode up again"
+  if port_has port.format && [ "$(port_get port.format)" != 1 ]; then
+    pf_refuse "port.conf has format $(port_get port.format) and these scripts read format 1; update the app"
+  fi
+  pt_dev=$(getprop ro.product.device)
+  pt_soc=$(getprop ro.soc.model)
+  pt_pd=$(port_get port.device)
+  pt_ps=$(port_get port.soc)
+  if [ -z "$pt_pd" ] || [ -z "$pt_ps" ] || [ "$pt_pd" != "$pt_dev" ] || [ "$pt_ps" != "$pt_soc" ]; then
+    pf_refuse "port.conf is for another phone (it names device '$pt_pd' with SoC '$pt_ps'; this phone is device '${pt_dev:-unknown}' with SoC '${pt_soc:-unknown}')"
+  fi
+}
+
+# port_prepare: the session's and the helpers' look at the loaded file (R-15.4). Sets CK_CPU (folder of the CPU limit
+# files), CK_CAP (the GPU cap node), CK_CAPTAB (its table of frequencies), CK_GPU (the GPU's folder under /sys/class)
+# and WD_ITEMS (the watchdog devices, blank separated); each is empty when its key is empty, absent or of a wrong
+# shape. The paths are as the phone names them (no test prefix).
+port_prepare() {
+  pick_node clocks.cpu_limit_dir /sys/devices/system/cpu 1
+  CK_CPU=$PICKED
+  pick_node clocks.gpu_cap /sys/kernel 2
+  CK_CAP=$PICKED
+  CK_CAPTAB=
+  if [ -n "$CK_CAP" ]; then
+    pick_node clocks.gpu_cap_table /sys/kernel 2
+    CK_CAPTAB=$PICKED
+  fi
+  pick_node gpu.sysfs /sys/class 2
+  CK_GPU=$PICKED
+  port_prepare_wd
+  return 0
+}
+
+# port_prepare_wd: WD_ITEMS alone (the feeder needs no more)
+port_prepare_wd() {
+  WD_ITEMS=
+  for pp_i in $(port_list watchdog.devices); do
+    if port_dev_ok "$pp_i"; then
+      WD_ITEMS="$WD_ITEMS $pp_i"
+    else
+      say "port.conf: watchdog.devices item '$pp_i' is not /dev/<name>; it is never written"
+    fi
+  done
+  WD_ITEMS=${WD_ITEMS# }
+  if [ -z "$WD_ITEMS" ]; then say "port.conf: no watchdog device is named; none is fed"; fi
+  return 0
+}
+
 pf_phone() {
   pf_model=$(getprop ro.product.model)
   pf_dev=$(getprop ro.product.device)
@@ -1192,6 +1447,7 @@ pf_group_a() {
   have_awk || pf_refuse "there is no awk that runs on this phone (the system has none and the root manager's busybox has none that works)"
   pf_phone
   pf_stage
+  pf_port
   pf_set_dirs
   pf_engine "$STAGE/runtime"
   pf_runtime "$STAGE/runtime"
@@ -1307,6 +1563,17 @@ mode_preflight() {
 
 # ---- the session: step 1 and the baseline ------------------------------------------------------------
 
+# save_port: the file that passed the checks goes to control/ (the return reads it there) and to session/ (the engine
+# reads it as /data/session/port.conf); both are root's, mode 0600
+save_port() {
+  { port_dump > "$CONTROL/port.conf"; } 2> /dev/null || return 1
+  { port_dump > "$SESS/port.conf"; } 2> /dev/null || return 1
+  say "port.conf $(port_get port.id) is copied to control/ and session/ ($(port_dump | awk 'END { print NR }') keys)"
+  pu_x=$(port_unknown)
+  if [ -n "$pu_x" ]; then say "port.conf: keys these scripts do not know are ignored: ${pu_x% }"; fi
+  return 0
+}
+
 # mkdir700 <path>: make a folder (and parents) for root alone
 mkdir700() {
   mkdir -p "$1" 2> /dev/null || return 1
@@ -1324,11 +1591,12 @@ top_word() {
 base_clocks() {
   bc_f=$CONTROL/base/clocks
   true > "$bc_f"
-  bc_lim=/sys/devices/system/cpu/cpufreq_limit
-  for bc_n in cpufreq_max_limit cpufreq_min_limit; do
-    rd1 "$TR$bc_lim/$bc_n"
-    if is_int "$RD"; then printf '%s/%s %s -1\n' "$bc_lim" "$bc_n" "$RD" >> "$bc_f"; fi
-  done
+  if [ -n "$CK_CPU" ]; then
+    for bc_n in cpufreq_max_limit cpufreq_min_limit; do
+      rd1 "$TR$CK_CPU/$bc_n"
+      if is_int "$RD"; then printf '%s/%s %s -1\n' "$CK_CPU" "$bc_n" "$RD" >> "$bc_f"; fi
+    done
+  fi
   for bc_d in "$TR"/sys/devices/system/cpu/cpufreq/policy*; do
     [ -d "$bc_d" ] || continue
     rd1 "$bc_d/cpuinfo_min_freq"; bc_cmin=$RD
@@ -1340,18 +1608,23 @@ base_clocks() {
       printf '%s/scaling_max_freq %s %s\n' "${bc_d#$TR}" "$bc_cmax" "$bc_cmax" >> "$bc_f"
     fi
   done
-  rd1 "$TR/sys/kernel/gpu/gpu_max_clock"
-  if is_int "$RD" && [ -f "$TR/sys/kernel/gpu/gpu_freq_table" ]; then
-    bc_top=$(top_word "$TR/sys/kernel/gpu/gpu_freq_table")
-    if [ -n "$bc_top" ]; then printf '/sys/kernel/gpu/gpu_max_clock %s %s\n' "$RD" "$bc_top" >> "$bc_f"; fi
+  if [ -n "$CK_CAP" ] && [ -n "$CK_CAPTAB" ]; then
+    rd1 "$TR$CK_CAP"
+    if is_int "$RD" && [ -f "$TR$CK_CAPTAB" ]; then
+      bc_top=$(top_word "$TR$CK_CAPTAB")
+      if [ -n "$bc_top" ]; then printf '%s %s %s\n' "$CK_CAP" "$RD" "$bc_top" >> "$bc_f"; fi
+    fi
   fi
-  rd1 "$TR/sys/class/kgsl/kgsl-3d0/max_gpuclk"
-  if is_int "$RD" && [ -f "$TR/sys/class/kgsl/kgsl-3d0/gpu_available_frequencies" ]; then
-    bc_top=$(top_word "$TR/sys/class/kgsl/kgsl-3d0/gpu_available_frequencies")
-    if [ -n "$bc_top" ]; then printf '/sys/class/kgsl/kgsl-3d0/max_gpuclk %s %s\n' "$RD" "$bc_top" >> "$bc_f"; fi
+  bc_pwr=
+  if [ -n "$CK_GPU" ]; then
+    rd1 "$TR$CK_GPU/max_gpuclk"
+    if is_int "$RD" && [ -f "$TR$CK_GPU/gpu_available_frequencies" ]; then
+      bc_top=$(top_word "$TR$CK_GPU/gpu_available_frequencies")
+      if [ -n "$bc_top" ]; then printf '%s/max_gpuclk %s %s\n' "$CK_GPU" "$RD" "$bc_top" >> "$bc_f"; fi
+    fi
+    bc_pwr=$(first_line_of "$TR$CK_GPU/thermal_pwrlevel")
   fi
   bc_vals=$(awk '{ printf "%s%s %s", (n++ ? ", " : ""), $1, $2 }' "$bc_f")
-  bc_pwr=$(first_line_of "$TR/sys/class/kgsl/kgsl-3d0/thermal_pwrlevel")
   say "baseline clocks: ${bc_vals:-none found}${bc_pwr:+; thermal_pwrlevel $bc_pwr}"
 }
 
@@ -1444,6 +1717,10 @@ step_one() {
   true > "$SESS/xnuhost.log"
   printf '%s\n' "$BOOT_ID" > "$CONTROL/boot"
   set_state starting
+  if ! save_port; then
+    say "could not write port.conf into control/ and session/; nothing of Android has changed"
+    exit 4
+  fi
   write_baseline
 }
 
@@ -1573,9 +1850,11 @@ record_softdog_nodes() {
     for rs_fd in "$TR/proc/$rs_pid/fd"/*; do
       [ -L "$rs_fd" ] || continue
       rs_t=$(readlink "$rs_fd" 2> /dev/null)
-      case $rs_t in
-        /dev/watchdog*|/dev/softdog*) rs_all="$rs_all$rs_t$NL" ;;
-      esac
+      for rs_i in $WD_ITEMS; do
+        case $rs_t in
+          "$rs_i"*) rs_all="$rs_all$rs_t$NL"; break ;;
+        esac
+      done
     done
   done
   printf '%s' "$rs_all" | LC_ALL=C sort -u > "$CONTROL/softdog_nodes"
@@ -1596,12 +1875,22 @@ take_stop_lock() {
 clock_node_ok() {
   case $1 in *..*) return 1 ;; esac
   case $1 in
-    /sys/devices/system/cpu/cpufreq/policy*/scaling_m??_freq) return 0 ;;
-    /sys/kernel/gpu/gpu_max_clock) return 0 ;;
-    /sys/class/kgsl/kgsl-3d0/max_gpuclk) return 0 ;;
-    /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit) return 0 ;;
-    /sys/devices/system/cpu/cpufreq_limit/cpufreq_min_limit) return 0 ;;
+    /sys/devices/system/cpu/cpufreq/policy*/scaling_m??_freq)
+      cn_r=${1#/sys/devices/system/cpu/cpufreq/policy}
+      cn_p=${cn_r%%/*}
+      is_uint "$cn_p" || return 1
+      case ${cn_r#*/} in */*) return 1 ;; esac
+      return 0
+      ;;
   esac
+  # the nodes the port file names (shape-checked by port_prepare; an empty variable allows nothing)
+  if [ -n "$CK_CPU" ]; then
+    case $1 in
+      "$CK_CPU/cpufreq_max_limit"|"$CK_CPU/cpufreq_min_limit") return 0 ;;
+    esac
+  fi
+  if [ -n "$CK_CAP" ] && [ "$1" = "$CK_CAP" ]; then return 0; fi
+  if [ -n "$CK_GPU" ] && [ "$1" = "$CK_GPU/max_gpuclk" ]; then return 0; fi
   return 1
 }
 
@@ -1622,20 +1911,23 @@ lift_clocks() {
       say "clock $lc_node not written (left at $RD)"
     fi
   done < "$CONTROL/base/clocks"
-  if [ -f "$TR/sys/devices/system/cpu/cpufreq_limit/limit_stat" ]; then
-    say "cpufreq_limit limit_stat: $(tr '\n' ' ' < "$TR/sys/devices/system/cpu/cpufreq_limit/limit_stat" | cut -c 1-300)"
+  if [ -n "$CK_CPU" ] && [ -f "$TR$CK_CPU/limit_stat" ]; then
+    say "${CK_CPU##*/} limit_stat: $(tr '\n' ' ' < "$TR$CK_CPU/limit_stat" | cut -c 1-300)"
   fi
-  for lc_n in thermal_pwrlevel max_gpuclk; do
-    if [ -f "$TR/sys/class/kgsl/kgsl-3d0/$lc_n" ]; then
-      rd1 "$TR/sys/class/kgsl/kgsl-3d0/$lc_n"
-      say "kgsl $lc_n: $RD"
-    fi
-  done
+  if [ -n "$CK_GPU" ]; then
+    for lc_n in thermal_pwrlevel max_gpuclk; do
+      if [ -f "$TR$CK_GPU/$lc_n" ]; then
+        rd1 "$TR$CK_GPU/$lc_n"
+        say "${CK_GPU##*/} $lc_n: $RD"
+      fi
+    done
+  fi
 }
 
-# feed_watchdogs_once: write V once to /dev/watchdog, /dev/softdog and each recorded node that is a character device
+# feed_watchdogs_once: write V once to each device of the port file's watchdog.devices and to each recorded node that
+# is a character device
 feed_watchdogs_once() {
-  fw_list=$({ printf '%s\n' /dev/watchdog /dev/softdog; cat "$CONTROL/softdog_nodes" 2> /dev/null; } | awk 'NF && !seen[$0]++')
+  fw_list=$({ for fw_i in $WD_ITEMS; do printf '%s\n' "$fw_i"; done; cat "$CONTROL/softdog_nodes" 2> /dev/null; } | awk 'NF && !seen[$0]++')
   for fw_d in $fw_list; do
     if is_chardev "$fw_d"; then
       if a_write "$fw_d" V; then say "software watchdog $fw_d: V written"; else say "software watchdog $fw_d: write refused"; fi
@@ -1677,8 +1969,12 @@ step_three() {
   else
     say "no USB watcher: USB debugging is off"
   fi
-  feed_watchdogs_once
-  spawn_helper feeder /dev/null --feed
+  if [ -n "$WD_ITEMS" ]; then
+    feed_watchdogs_once
+    spawn_helper feeder /dev/null --feed
+  else
+    say "no watchdog device is named in the port file: none is fed and no feeder is started"
+  fi
   say "zygote is $(getprop init.svc.zygote); system_server: $(pidof system_server 2> /dev/null || printf gone); surfaceflinger is kept"
   check_return "the guest was started"
 }
@@ -1810,6 +2106,8 @@ mode_session() {
     say "refused: bin/app.path is missing or not root's; nothing was changed"
     exit 2
   fi
+  pf_port
+  port_prepare
   pf_group_b
   BOOT_ID=$(cat "$TR/proc/sys/kernel/random/boot_id" 2> /dev/null)
   step_one
@@ -1959,6 +2257,9 @@ mode_inner() {
   printf '%s\n' "$$" > "$(cover_path /data/session/xnuhost.pid)" || die "could not write session/xnuhost.pid"
   STEP=oom
   a_write "/proc/$$/oom_score_adj" 500
+  STEP=port
+  # the engine gets the phone's names from this file (R-15.5); it is looked at once more here, inside the cover
+  port_load "$(cover_path /data/session/port.conf)" || die "session/port.conf is not usable ($PORT_ERR); the engine is not started"
   STEP=render
   in_set=
   if [ "$in_render" = fast ]; then
@@ -1975,7 +2276,8 @@ mode_inner() {
   STEP=exec
   # shellcheck disable=SC2086
   a_exec ONEIOS_SESSION_ABI=1 ONEIOS_MODE=takeover ONEIOS_RUNTIME=/data/runtime ONEIOS_IMAGE=/data/image \
-    ONEIOS_DATA=/data/data ONEIOS_SESSION=/data/session TMPDIR=/data/session/tmp PATH=/system/bin:/system/xbin -- \
+    ONEIOS_DATA=/data/data ONEIOS_SESSION=/data/session ONEIOS_PORT=/data/session/port.conf TMPDIR=/data/session/tmp \
+    PATH=/system/bin:/system/xbin -- \
     "/data/runtime/$in_xnu" --session-abi 1 --mode takeover --runtime /data/runtime --image /data/image \
     --data /data/data --session /data/session $in_set
 }
@@ -2298,35 +2600,52 @@ feed_one() {
   fi
 }
 
-# feed_round: list 1 is the two fixed devices and the nodes system_server held; list 2 is every software watchdog
-# the kernel says is active
+# feed_round: list 1 is the devices of the port file's watchdog.devices and the nodes system_server held; list 2 is
+# every software watchdog the kernel says is active (only when the port file names a device at all)
 feed_round() {
   FEED_SEEN=" "
   FEED_REC=
-  feed_one /dev/watchdog
-  feed_one /dev/softdog
+  for fr_i in $WD_ITEMS; do
+    feed_one "$fr_i"
+  done
   if [ -f "$CONTROL/softdog_nodes" ]; then
     while read -r fr_n; do
       if [ -n "$fr_n" ]; then feed_one "$fr_n"; fi
     done < "$CONTROL/softdog_nodes"
   fi
-  for fr_d in "$TR"/sys/class/watchdog/watchdog*; do
-    [ -d "$fr_d" ] || continue
-    rd1 "$fr_d/state"
-    [ "$RD" = active ] || continue
-    rd1 "$fr_d/identity"
-    case $RD in
-      *soft*|*Soft*) feed_one "/dev/${fr_d##*/}" ;;
-    esac
-  done
+  if [ -n "$WD_ITEMS" ]; then
+    for fr_d in "$TR"/sys/class/watchdog/watchdog*; do
+      [ -d "$fr_d" ] || continue
+      rd1 "$fr_d/state"
+      [ "$RD" = active ] || continue
+      rd1 "$fr_d/identity"
+      case $RD in
+        *soft*|*Soft*) feed_one "/dev/${fr_d##*/}" ;;
+      esac
+    done
+  fi
   FEED_REC=${FEED_REC# }
   return 0
 }
 
-# Why: system_server had opened Samsung's software watchdog (a 100 s timer); once it is stopped the timer would run
-# out and the phone would panic.
+# feed_port: the feeder reads the session's copy of the port file, else the stage's; false when neither is usable
+feed_port() {
+  for fp_f in "$CONTROL/port.conf" "$STAGE/bin/port.conf"; do
+    if port_load "$fp_f"; then return 0; fi
+  done
+  return 1
+}
+
+# Why: on some phones system_server holds a software watchdog open (a timer of about 100 s); once system_server is
+# stopped the timer would run out and the phone would panic. The device names are the port file's.
 mode_feed() {
   helper_pid feeder.pid
+  WD_ITEMS=
+  if feed_port; then
+    port_prepare_wd
+  else
+    say "the feeder found no usable port.conf; it feeds only the nodes system_server held"
+  fi
   mf_prev=
   mf_first=1
   while [ ! -e "$CONTROL/feeder.off" ]; do

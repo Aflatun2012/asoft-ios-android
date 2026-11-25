@@ -51,6 +51,8 @@ fi
 # Other variables used by callers of this block: V_RUNTIME, V_IMAGE, V_DATA (the real paths the cover
 # emulation of a_mount links to where no bind made the entry; app_load sets them, R-14.1).
 # app_load (R-14.1) sets APP_L APP PKG APP_UID APP_GID IMG_L IMG DATA_L DATA from bin/app.path.
+# port_load (R-15.1) keeps the text of a port.conf (and sets PORT_ERR when it refuses one); port_has, port_get,
+# port_list, port_dump and port_node_ok work on that text.
 
 if [ -n "${ASOFT_TEST_ROOT:-}" ]; then
   TEST=1
@@ -764,6 +766,135 @@ kill_by_file() {
   done < "$1"
   return 0
 }
+
+# ---- the port file (port.conf) ------------------------------------------------------------------------
+# Lines "key=value" and nothing else; the phone's own names (nodes, services, packages) come from this file and
+# from nowhere else. It is read here, never sourced or evaluated. port_load keeps the text of a good file in
+# _PORT_TXT; port_has, port_get and port_list read it. Status of port_load: 0 loaded; 1 not a regular file;
+# 2 the text breaks a rule, and PORT_ERR then says "line N: why" (or what is wrong with the file as a whole).
+# After a failure nothing is kept. The rules: at most 8192 bytes and 120 lines; every line ends with a line feed;
+# a key is <table>.<name> of a-z 0-9 _ (both start with a letter) and is there once; a value is empty or at most
+# 600 characters of A-Z a-z 0-9 _ . / : @ + , - without .. or //; a whole line is at most 650 characters.
+_PORT_TXT=
+_PORT_NL='
+'
+PORT_ERR=
+port_load() {
+  _PORT_TXT=
+  PORT_ERR=
+  if [ ! -f "$1" ] || [ -L "$1" ] || [ ! -r "$1" ]; then
+    PORT_ERR="not a readable regular file"
+    return 1
+  fi
+  # a NUL byte becomes a ? (no key or value may hold one); the x keeps the last line feeds
+  _pk_t=$(head -c 8194 < "$1" 2> /dev/null | tr '\0' '?'; printf x)
+  _pk_t=${_pk_t%x}
+  if [ ${#_pk_t} -gt 8192 ]; then
+    PORT_ERR="the file is longer than 8192 bytes"
+    return 2
+  fi
+  if [ -z "$_pk_t" ]; then
+    PORT_ERR="the file is empty"
+    return 2
+  fi
+  case $_pk_t in
+    *"$_PORT_NL") ;;
+    *) PORT_ERR="the last line does not end with a line feed"; return 2 ;;
+  esac
+  _pk_n=0
+  _pk_seen=$_PORT_NL
+  _pk_rest=$_pk_t
+  while [ -n "$_pk_rest" ]; do
+    _pk_n=$((_pk_n + 1))
+    _pk_l=${_pk_rest%%"$_PORT_NL"*}
+    _pk_rest=${_pk_rest#*"$_PORT_NL"}
+    if [ $_pk_n -gt 120 ]; then PORT_ERR="line $_pk_n: more than 120 lines"; return 2; fi
+    if [ -z "$_pk_l" ]; then PORT_ERR="line $_pk_n: an empty line"; return 2; fi
+    if [ ${#_pk_l} -gt 650 ]; then PORT_ERR="line $_pk_n: longer than 650 characters"; return 2; fi
+    case $_pk_l in
+      *=*) ;;
+      *) PORT_ERR="line $_pk_n: not key=value"; return 2 ;;
+    esac
+    _pk_k=${_pk_l%%=*}
+    _pk_v=${_pk_l#*=}
+    case $_pk_k in
+      ''|*[!a-z0-9_.]*) PORT_ERR="line $_pk_n: a character in the key that is not a-z, 0-9, _ or ."; return 2 ;;
+      *.*.*|*.) PORT_ERR="line $_pk_n: the key is not <table>.<name>"; return 2 ;;
+      [a-z]*.[a-z]*) ;;
+      *) PORT_ERR="line $_pk_n: the key is not <table>.<name>"; return 2 ;;
+    esac
+    if [ ${#_pk_v} -gt 600 ]; then PORT_ERR="line $_pk_n: the value is longer than 600 characters"; return 2; fi
+    case $_pk_v in
+      *[!A-Za-z0-9_./:@+,-]*) PORT_ERR="line $_pk_n: a character in the value that is not A-Z a-z 0-9 _ . / : @ + , -"; return 2 ;;
+      *..*|*//*) PORT_ERR="line $_pk_n: .. or // in the value"; return 2 ;;
+    esac
+    case $_pk_seen in
+      *"$_PORT_NL$_pk_k$_PORT_NL"*) PORT_ERR="line $_pk_n: the key $_pk_k is there twice"; return 2 ;;
+    esac
+    _pk_seen=$_pk_seen$_pk_k$_PORT_NL
+  done
+  _PORT_TXT=${_pk_t%"$_PORT_NL"}
+  return 0
+}
+
+# port_has <key>: the key is in the loaded file (an empty value counts); port_get <key>: its value, nothing when the
+# key is not there. A key that is not there means the same as an empty one to the scripts: that feature is skipped.
+port_has() {
+  case $_PORT_NL$_PORT_TXT$_PORT_NL in
+    *"$_PORT_NL$1="*) return 0 ;;
+  esac
+  return 1
+}
+port_get() {
+  port_has "$1" || return 0
+  _pk_g=$_PORT_NL$_PORT_TXT$_PORT_NL
+  _pk_g=${_pk_g#*"$_PORT_NL$1="}
+  printf '%s' "${_pk_g%%"$_PORT_NL"*}"
+}
+
+# port_list <key>: the items of a list value, one per line (an empty item is left out)
+port_list() {
+  _pk_i=$(port_get "$1")
+  while [ -n "$_pk_i" ]; do
+    if [ -n "${_pk_i%%,*}" ]; then printf '%s\n' "${_pk_i%%,*}"; fi
+    case $_pk_i in
+      *,*) _pk_i=${_pk_i#*,} ;;
+      *) _pk_i= ;;
+    esac
+  done
+}
+
+# port_dump: the loaded text as the file had it (what is copied to the places that read it later)
+port_dump() {
+  printf '%s\n' "$_PORT_TXT"
+}
+
+# port_node_ok <value> <dir> <depth>: the value is <dir>/ followed by exactly <depth> names (a role's shape: a node
+# of a written kind is looked at before its first write). A name is A-Z a-z 0-9 _ . - and not . or ..; no // and no
+# last /.
+port_node_ok() {
+  case $1 in
+    *//*|*/) return 1 ;;
+  esac
+  case $1 in
+    "$2"/?*) ;;
+    *) return 1 ;;
+  esac
+  _pk_r=${1#"$2"/}
+  _pk_c=0
+  while [ -n "$_pk_r" ]; do
+    _pk_s=${_pk_r%%/*}
+    case $_pk_r in
+      */*) _pk_r=${_pk_r#*/} ;;
+      *) _pk_r= ;;
+    esac
+    case $_pk_s in
+      ''|.|..|*..*|*[!A-Za-z0-9_.-]*) return 1 ;;
+    esac
+    _pk_c=$((_pk_c + 1))
+  done
+  [ "$_pk_c" = "$3" ]
+}
 # LAYER-END
 
 # ---- places and arguments ----------------------------------------------------------------------
@@ -1069,6 +1200,113 @@ describe_pid() {
   say "  pid $1 comm '${dp_c:-?}' state ${dp_s:-?} wchan '${dp_w:-?}'"
 }
 
+# ---- the phone's port file (R-15) --------------------------------------------------------------
+# The service names and the clock nodes that belong to one make of phone come from the port file. The return never
+# depends on it: when no usable file is there, every use below is empty and the generic searches do the work.
+
+CK_CPU=
+CK_CAP=
+CK_GPU=
+RP_COMPOSER=
+RP_RESTART=
+RP_ZEXTRA=
+RP_LAUNCHER=
+
+# port_service_ok <name>: the shape of an init service name: a letter, then A-Z a-z 0-9 . _ -, 4 to 80 characters
+port_service_ok() {
+  case $1 in
+    [a-z]*) ;;
+    *) return 1 ;;
+  esac
+  case $1 in *[!A-Za-z0-9._-]*) return 1 ;; esac
+  [ ${#1} -ge 4 ] && [ ${#1} -le 80 ]
+}
+
+# port_package_ok <name>: the shape of an Android package name: 2 to 7 parts split by dots, each a-z 0-9 _ and
+# starting with a letter
+port_package_ok() {
+  case $1 in ''|.*|*.|*..*) return 1 ;; esac
+  pk_r=$1
+  pk_c=0
+  while [ -n "$pk_r" ]; do
+    pk_s=${pk_r%%.*}
+    case $pk_r in
+      *.*) pk_r=${pk_r#*.} ;;
+      *) pk_r= ;;
+    esac
+    case $pk_s in
+      [a-z]*) ;;
+      *) return 1 ;;
+    esac
+    case $pk_s in *[!a-z0-9_]*) return 1 ;; esac
+    pk_c=$((pk_c + 1))
+  done
+  [ $pk_c -ge 2 ] && [ $pk_c -le 7 ]
+}
+
+# pick_node <key> <dir> <depth>: PICKED is the key's value when it is <dir>/ and <depth> names, else empty
+pick_node() {
+  PICKED=
+  pn_v=$(port_get "$1")
+  if [ -n "$pn_v" ]; then
+    if port_node_ok "$pn_v" "$2" "$3"; then PICKED=$pn_v; else say "port.conf: $1 '$pn_v' has the wrong shape for a node; it is left alone"; fi
+  fi
+  return 0
+}
+
+# pick_names <key> <service|package> <max items>: PICKED is the blank separated items of the key that have the shape
+# of that kind of name (at most the number the table allows); items of another shape are named in the log and left out
+pick_names() {
+  PICKED=
+  pm_n=0
+  for pm_i in $(port_list "$1"); do
+    if { [ "$2" = service ] && port_service_ok "$pm_i"; } || { [ "$2" = package ] && port_package_ok "$pm_i"; }; then
+      pm_n=$((pm_n + 1))
+      if [ $pm_n -le "$3" ]; then PICKED="$PICKED $pm_i"; fi
+    else
+      say "port.conf: $1 item '$pm_i' has the wrong shape for a name; it is left out"
+    fi
+  done
+  PICKED=${PICKED# }
+  return 0
+}
+
+# return_port: R-15.6. Reads control/port.conf (the session's copy), else bin/port.conf, and sets CK_CPU CK_CAP CK_GPU
+# (the clock nodes to put back) and RP_COMPOSER RP_RESTART RP_ZEXTRA RP_LAUNCHER. It does not stop the return for any
+# reason: a file that is missing or that the reader refuses leaves all of them empty, and one line says so.
+return_port() {
+  rp_ok=
+  for rp_f in "$CTL/port.conf" "$STAGE/bin/port.conf"; do
+    [ -e "$rp_f" ] || [ -L "$rp_f" ] || continue
+    if [ -f "$rp_f" ] && [ ! -L "$rp_f" ] && is_roots "$rp_f"; then
+      if port_load "$rp_f"; then rp_ok=$rp_f; break; fi
+      say "port.conf: ${rp_f#$STAGE/} is not usable ($PORT_ERR)"
+    else
+      say "port.conf: ${rp_f#$STAGE/} is not a regular file of root's"
+    fi
+  done
+  if [ -z "$rp_ok" ]; then
+    say "no usable port.conf: the return uses its generic searches (the composer by the shape of its name, no extra service, no second zygote, no launcher check, only the cpufreq policy clocks put back)"
+    return 0
+  fi
+  pick_node clocks.cpu_limit_dir /sys/devices/system/cpu 1
+  CK_CPU=$PICKED
+  pick_node clocks.gpu_cap /sys/kernel 2
+  CK_CAP=$PICKED
+  pick_node gpu.sysfs /sys/class 2
+  CK_GPU=$PICKED
+  pick_names back.composer service 6
+  RP_COMPOSER=$PICKED
+  pick_names back.restart_services service 6
+  RP_RESTART=$PICKED
+  pick_names back.zygote_extra service 1
+  RP_ZEXTRA=$PICKED
+  pick_names back.launcher package 1
+  RP_LAUNCHER=$PICKED
+  say "port.conf $(port_get port.id) read from ${rp_ok#$STAGE/}: composer names '${RP_COMPOSER:--}', restart '${RP_RESTART:--}', second zygote '${RP_ZEXTRA:--}', launcher '${RP_LAUNCHER:--}', clock nodes '${CK_CPU:--}' '${CK_CAP:--}' '${CK_GPU:--}'"
+  return 0
+}
+
 # ---- step 1: end the session -------------------------------------------------------------------
 
 # step <n> <title> <limit>: the banner; the guard reads the step file and the watch file (R-7.4)
@@ -1182,12 +1420,19 @@ restore_backlight() {
   return 0
 }
 
-# clock_node_ok <node>: a node of the allow list of R-6.14 (and nothing with ..)
+# clock_node_ok <node>: a node of the allow list of R-6.14 (the generic cpufreq policy nodes and the nodes the port
+# file names; nothing with ..)
 clock_node_ok() {
   case $1 in *..*) return 1 ;; esac
+  # the nodes the port file names (shape-checked by return_port; an empty variable allows nothing)
+  if [ -n "$CK_CPU" ]; then
+    case $1 in
+      "$CK_CPU/cpufreq_max_limit"|"$CK_CPU/cpufreq_min_limit") return 0 ;;
+    esac
+  fi
+  if [ -n "$CK_CAP" ] && [ "$1" = "$CK_CAP" ]; then return 0; fi
+  if [ -n "$CK_GPU" ] && [ "$1" = "$CK_GPU/max_gpuclk" ]; then return 0; fi
   case $1 in
-    /sys/kernel/gpu/gpu_max_clock|/sys/class/kgsl/kgsl-3d0/max_gpuclk) return 0 ;;
-    /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit|/sys/devices/system/cpu/cpufreq_limit/cpufreq_min_limit) return 0 ;;
     /sys/devices/system/cpu/cpufreq/policy*/scaling_m??_freq)
       cn_r=${1#/sys/devices/system/cpu/cpufreq/policy}
       cn_p=${cn_r%%/*}
@@ -1200,7 +1445,7 @@ clock_node_ok() {
   return 1
 }
 
-# restore_clocks: put Android's limits back, in reverse of the file (the cpufreq_limit lines come last) (R-7.17)
+# restore_clocks: put Android's limits back, in reverse of the file (the port's CPU limit lines come last) (R-7.17)
 restore_clocks() {
   [ -e "$CTL/clocks.set" ] || return 0
   if [ ! -s "$CTL/base/clocks" ]; then
@@ -1456,10 +1701,11 @@ stoploop_alive() {
   return 1
 }
 
-# find_composer: COMPOSER = the display composer's service name (R-7.23)
+# find_composer: COMPOSER = the display composer's service name (R-7.23): the port file's back.composer names first,
+# then the search by the shape of the name
 find_composer() {
   COMPOSER=
-  for fc_n in vendor.qti.hardware.display.composer vendor.hwcomposer-3; do
+  for fc_n in $RP_COMPOSER; do
     if [ -n "$(getprop "init.svc.$fc_n")" ]; then COMPOSER=$fc_n; return 0; fi
   done
   COMPOSER=$(getprop 2>/dev/null | awk '
@@ -1585,7 +1831,7 @@ restart_audio() {
   a_setprop ctl.start mediaextractor
   a_setprop ctl.start mediametrics
   a_setprop ctl.restart wificond
-  for ra_n in perfmond media.tuner; do
+  for ra_n in $RP_RESTART media.tuner; do
     if [ "$(baseline_prop "init.svc.$ra_n")" = running ]; then a_setprop ctl.restart "$ra_n"; fi
   done
   say "audioserver, cameraserver, media, wificond and the other services were restarted"
@@ -1679,8 +1925,8 @@ step4() {
   restore_usb
   # zygote's onrestart by hand: the FUSE connections the old framework left are aborted; the result is ignored
   a_run timeout 10 vdc volume abort_fuse
-  if [ -n "$(pidof zygote_next)" ] && [ "$(baseline_prop init.svc.zygote_next)" = running ]; then
-    a_setprop ctl.restart zygote_next
+  if [ -n "$RP_ZEXTRA" ] && [ -n "$(pidof "$RP_ZEXTRA")" ] && [ "$(baseline_prop "init.svc.$RP_ZEXTRA")" = running ]; then
+    a_setprop ctl.restart "$RP_ZEXTRA"
   fi
   a_setprop ctl.restart netd
   s4_r=0
@@ -1739,7 +1985,7 @@ proof_3() {
           say "user 0 is unlocked after $gc_t s"
           ;;
         *nknown*|*rror*)
-          if [ -n "$(pidof com.sec.android.app.launcher)" ]; then
+          if [ -n "$RP_LAUNCHER" ] && [ -n "$(pidof "$RP_LAUNCHER")" ]; then
             gc_up=$gc_t
             say "the launcher runs although the activity service does not answer; counted as up after $gc_t s"
           fi
@@ -1899,6 +2145,7 @@ if ! put1 "$CTL/returning.lock/pid" "$$"; then failsafe "F-26: the return's pid 
 if ! put1 "$CTL/state" returning; then failsafe "F-26: the state cannot be written in the control folder"; fi
 take_stop_lock
 arm_guard
+return_port
 
 step1
 proof_1

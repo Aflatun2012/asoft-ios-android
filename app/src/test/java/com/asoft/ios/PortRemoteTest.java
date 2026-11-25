@@ -145,8 +145,8 @@ public class PortRemoteTest {
 
     @Test
     public void thePortFilesOwnNeedsUpdateWinsAndCannotBeCleared() throws IOException {
-        PortFile held = PortFile.parse("device/samsung/pa3q/port.toml", PortFiles.s25With("tested_sdk = [37, 37]\n",
-                "tested_sdk = [37, 37]\nneeds_update = \"broken in the file\"\n"), PortSchema.parse(PortFiles.schema())).port;
+        PortFile held = PortFiles.parse("device/samsung/pa3q/port.toml", PortFiles.s25With("tested_sdk = [37, 37]\n",
+                "tested_sdk = [37, 37]\nneeds_update = \"broken in the file\"\n")).port;
         assertNotNull(held);
         for (PortRemote.Flag remote : new PortRemote.Flag[] {null, new PortRemote.Flag(null, null), new PortRemote.Flag(null, "w"),
                 new PortRemote.Flag("remote reason", null)}) {

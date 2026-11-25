@@ -1,0 +1,54 @@
+# Samsung One UI: the names the maker's ROM gives to nodes, devices and services, shared by the Galaxy S phones that have a
+# port here. Nothing in this file is a command; each key says what a name is for (see the schema's roles).
+
+[layer]
+format = 1
+kind   = "vendor"
+about  = "Samsung One UI: sec nodes, cpufreq and GPU clock caps, watchdog, the home app and the services the way back restarts"
+
+[thermal]
+# the board's thermistor, and the case sensor the charger limits current by (tenths of a degree)
+case_board   = "/sys/class/sec/sec-ap-thermistor/temperature"
+case_charger = "/sys/class/power_supply/battery/lrp"
+
+[battery]
+# cycle_count is not there on these phones; the cycles are in battery_cycle. siop_level is the charging share the host holds
+# back when the case is hot (0 to 100).
+cycle_node   = "battery_cycle"
+charge_limit = "/sys/class/power_supply/battery/siop_level"
+
+[brightness]
+# the panel's backlight goes to 510, 51000 or 12750 with the sun mode on; the slider's range is the lower half of that
+halve_at = [510, 51000, 12750]
+
+[sensors]
+als_name = "als_rear"
+
+[touch]
+# the touch controller sleeps with the screen; <wake_dir>/tsp*/enabled turns it back on (the one whose input is sec_touchscreen,
+# not the pen's)
+wake_dir    = "/sys/class/sec"
+wake_prefix = "tsp"
+ic_name     = "sec_touchscreen"
+wake_node   = "enabled"
+
+[haptics]
+device_name = "sec_vibrator_inputff"
+
+[clocks]
+# One UI's own caps on the clocks, noted before a session and put back by the way back
+cpu_limit_dir = "/sys/devices/system/cpu/cpufreq_limit"
+gpu_cap       = "/sys/kernel/gpu/gpu_max_clock"
+gpu_cap_table = "/sys/kernel/gpu/gpu_freq_table"
+
+[watchdog]
+# the framework holds a software watchdog that panics the phone once nobody feeds it
+devices = ["/dev/watchdog", "/dev/softdog"]
+
+[back]
+restart_services = ["perfmond"]
+zygote_extra     = "zygote_next"
+launcher         = "com.sec.android.app.launcher"
+
+[bluetooth]
+address_file = "/mnt/vendor/efs/bluetooth/bt_addr"

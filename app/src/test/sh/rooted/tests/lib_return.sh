@@ -272,6 +272,8 @@ _ret_session_build() {
   printf '%s\n' 1699999990 > "$_ctl/stopped"
   printf '%s\n' 1699999991 > "$_ctl/clocks.set"
   printf '%s\n' /dev/watchdog > "$_ctl/softdog_nodes"
+  cp "$STAGE/bin/port.conf" "$_ctl/port.conf"
+  chmod 600 "$_ctl/port.conf"
   printf '%s\n' 'oneios-display: layer up' 'oneios-display: first frame posted' > "$_ctl/display.log"
   printf '%s\n' 'xnuhost I guest ready: first frame' > "$STAGE/session/xnuhost.log"
   true > "$STAGE/session/ready"

@@ -141,3 +141,16 @@ builtin with a redirection after `&&`, `||` or `;`, and (through `lint_arith`) e
 * `L-17` runs the phone branch of `a_spawn` for real (test mode off, `env -i`, background job, redirections) with `env` and `/bin/sh`.
 * `fx_dead_awk` (in `lib_session.sh`): no awk that runs: PATH counts as having none and the busybox lists the applet but its awk does nothing.
 * `sess_fake_timeout` notes every call of `timeout` as `<bound> <command>` in `.asoft/timeout_calls` (the tests of the bounded reads of `session/` use it); `run_helper_timed` (in `lib_helpers.sh`) is a helper run under 20 s of real time, like `_timed_root`.
+
+## The port file (port.conf, spec section 15)
+
+* `golden-s25.port.conf` is the file the S25 resolves to (a copy of the contract's golden file). `run.sh` copies the whole `tests/`
+  folder, so it is at `$TESTS/golden-s25.port.conf`. `good_phone [s24|s25]` calls `ph_port` (in `lib_port.sh`), which puts it
+  into the stage as `bin/port.conf` (mode 0600; for the s24 only the three id lines change). `ret_session` also leaves the
+  session's copy `control/port.conf`, and `inner_phone` leaves `session/port.conf`.
+* `lib_port.sh`: `ph_port`, `pc_set <key> <value> [file]`, `pc_del <key> [file]`, `pc_text <printf text>`, `pc_file <name> <lines...>`
+  (a file in `$TW`), `pc_lay <snippet> [args]` (the layer block plus a snippet: the reader's own tests), `pcv_phone` (a session
+  phone of a made-up make "acme" whose nodes have other names than the S25's, with its own port file).
+* Tests: `t_90_port_reader.sh` (the reader, `put port.conf`, the status row), `t_91_port_session.sh` (preflight, session, inner,
+  clock and watchdog keys, the feeder), `t_92_port_return.sh` (the return: both copies, no usable file, each `back.*` key, the
+  clock allow list), T-119 (the launcher). T-100 to T-119.

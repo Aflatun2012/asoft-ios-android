@@ -618,6 +618,7 @@ good_phone() {
   ph_misc
   stage_direct
   ph_bootpath
+  ph_port "${1:-s25}"
   ph_app
   ph_runtime
   ph_image

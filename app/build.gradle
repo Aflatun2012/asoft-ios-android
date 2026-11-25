@@ -91,7 +91,7 @@ android {
     }
 }
 
-// The ports of the rooted mode (../ports) go into the build as PortData.java: the schema and the text of every port.toml, so
+// The ports of the rooted mode (../ports) go into the build as PortData.java: the schema and the text of every port.toml and layer file, so
 // the app's gate reads exactly the files of the repository, with no copy to keep in step (PortCatalogTest compares them).
 abstract class GeneratePortData extends DefaultTask {
     @InputDirectory
@@ -128,6 +128,13 @@ abstract class GeneratePortData extends DefaultTask {
         File schema = new File(ports, 'schema/port-1.toml')
         List<File> files = []
         new File(ports, 'device').eachFileRecurse { if (it.name == 'port.toml') { files << it } }
+        // the layers several phones share (a maker's ROM, a SoC family): ports/<kind>/<name>/<file>.toml
+        ['vendor', 'soc', 'gpu', 'modem'].each { String kind ->
+            File dir = new File(ports, kind)
+            if (dir.isDirectory()) {
+                dir.eachFileRecurse { if (it.name.endsWith('.toml')) { files << it } }
+            }
+        }
         files.sort { it.path }
         File out = new File(outDir.get().asFile, 'com/asoft/ios/PortData.java')
         out.parentFile.mkdirs()

@@ -25,9 +25,11 @@ final class RootedLauncher {
     static final String BOOT_PATH = "boot.path";
     /** The stage file that names the app's data folder (R-14.4). */
     static final String APP_PATH = "app.path";
-    /** The four names {@code put} takes, in that order. */
+    /** The stage file with this phone's resolved port (PortConf): what the engine and the scripts read about the phone. */
+    static final String PORT_CONF = "port.conf";
+    /** The five names {@code put} takes, in that order. */
     static final List<String> PUT_NAMES =
-            Collections.unmodifiableList(Arrays.asList(SESSION_SCRIPT, RETURN_SCRIPT, BOOT_PATH, APP_PATH));
+            Collections.unmodifiableList(Arrays.asList(SESSION_SCRIPT, RETURN_SCRIPT, BOOT_PATH, APP_PATH, PORT_CONF));
     /** The only identity word {@code runtime} takes today (R-14.9). */
     static final String RUNTIME_IDENTITY = "none";
     static final List<String> RENDERS = Collections.unmodifiableList(Arrays.asList("full", "fast"));
@@ -37,6 +39,7 @@ final class RootedLauncher {
     private static final int BYTES_MAX = 1048576;
     private static final int BOOT_PATH_BYTES_MAX = 512;
     private static final int APP_PATH_BYTES_MAX = 64;
+    private static final int PORT_CONF_BYTES_MAX = PortConf.MAX_BYTES;
     private static final String APP_DATA_PREFIX = "/data/data/";
     private static final String APP_PACKAGE = "com.asoft.ios";
     private static final String APP_PACKAGE_DEV = "com.asoft.ios.dev";
@@ -348,6 +351,8 @@ final class RootedLauncher {
                     max = BOOT_PATH_BYTES_MAX;
                 } else if (verb == Verb.PUT && APP_PATH.equals(args.get(0))) {
                     max = APP_PATH_BYTES_MAX;
+                } else if (verb == Verb.PUT && PORT_CONF.equals(args.get(0))) {
+                    max = PORT_CONF_BYTES_MAX;
                 }
                 return inRange(value, 1, max) ? null : "a whole number from 1 to " + max;
             case "identity":

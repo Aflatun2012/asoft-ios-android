@@ -79,6 +79,55 @@ public class PortCatalogTest {
         assertNull(c.find(phone("SM-S938B", "pa3q", "SM8750")));
     }
 
+    private static final String VENDOR = "vendor/samsung-oneui/rom.toml";
+    private static final String SOC = "soc/qcom/_family.toml";
+
+    @Test
+    public void aBrokenLayerTakesAwayThePhonesThatUseItAndNoOthers() throws IOException {
+        Map<String, String> all = new LinkedHashMap<>(PortFiles.all());
+        all.put(VENDOR, PortFiles.text(VENDOR).replace("als_name = \"als_rear\"", "als_name = \"a b\""));
+        // a phone of another maker that uses no layer
+        String plain = PortFiles.text(S25).replace("Galaxy S25 Ultra", "Plain One").replace("pa3q", "plainx").replace("SM-S938", "ZZ-1")
+                .replace("uses       = [\"vendor/samsung-oneui/rom\", \"soc/qcom/_family\"]", "uses       = []");
+        all.put("device/zz/plainx/port.toml", plain);
+        PortCatalog c = PortCatalog.of(PortFiles.schema(), all);
+        assertEquals(1, c.ports.size());
+        assertEquals("device/zz/plainx/port.toml", c.ports.get(0).path);
+        assertNull(c.find(phone("SM-S938B", "pa3q", "SM8750")));
+        assertNull(c.find(phone("SM-S928B", "e3q", "SM8650")));
+        assertNotNull(c.find(phone("ZZ-1X", "plainx", "SM8750")));
+        boolean layerNamed = false;
+        int uses = 0;
+        for (String p : c.problems) {
+            layerNamed |= p.startsWith(VENDOR + ": [sensors] als_name");
+            uses += p.contains("uses vendor/samsung-oneui/rom, which is not there") ? 1 : 0;
+        }
+        assertTrue(c.problems.toString(), layerNamed);
+        assertEquals("each phone that uses the layer says so", 2, uses);
+    }
+
+    @Test
+    public void aBrokenDataKeyInAPortTakesAwayOnlyThatPort() throws IOException {
+        Map<String, String> all = new LinkedHashMap<>(PortFiles.all());
+        all.put(S25, PortFiles.text(S25).replace("bind_nas   = 69", "bind_nas   = 700"));
+        PortCatalog c = PortCatalog.of(PortFiles.schema(), all);
+        assertEquals(1, c.ports.size());
+        assertEquals(S24, c.ports.get(0).path);
+        assertEquals(c.problems.toString(), 1, c.problems.size());
+        assertTrue(c.problems.get(0), c.problems.get(0).startsWith(S25 + ": [modem] bind_nas is 700"));
+    }
+
+    @Test
+    public void theFileTheStageGetsIsTheS25sPortConf() throws IOException {
+        PortFile s25 = RootedDevice.portOf(phone("SM-S938B", "pa3q", "SM8750"));
+        assertNotNull(s25);
+        assertEquals(PortFiles.goldenS25(), s25.conf.text());
+        assertEquals(PortFiles.goldenS25(), new String(s25.conf.bytes(), java.nio.charset.StandardCharsets.UTF_8));
+        PortFile s24 = RootedDevice.portOf(phone("SM-S928B", "e3q", "SM8650"));
+        assertEquals("e3q", s24.conf.get("port.device"));
+        assertTrue("a file the put verb takes", s24.conf.bytes().length <= PortConf.MAX_BYTES);
+    }
+
     @Test
     public void aBrokenSchemaLeavesNoPortAndSaysWhy() throws IOException {
         PortCatalog c = PortCatalog.of("[tables]\nport = 1\n", files(S25, PortFiles.text(S25)));
@@ -102,8 +151,9 @@ public class PortCatalogTest {
                 RootedDevice.whyNot(phone("SM-S938B", "pa3qxx", "SM8750")));
     }
 
-    private static Map<String, String> files(String... pairs) {
-        Map<String, String> m = new LinkedHashMap<>();
+    /** The layer files of ports/ and the given port files (path, text, path, text ...). */
+    private static Map<String, String> files(String... pairs) throws IOException {
+        Map<String, String> m = new LinkedHashMap<>(PortFiles.layers());
         for (int i = 0; i < pairs.length; i += 2) {
             m.put(pairs[i], pairs[i + 1]);
         }
@@ -113,7 +163,7 @@ public class PortCatalogTest {
     // ---- the flags ----
 
     private static PortFile port(String text) throws IOException {
-        PortFile.Result r = PortFile.parse(S25, text, PortSchema.parse(PortFiles.schema()));
+        PortFile.Result r = PortFiles.parse(S25, text);
         assertEquals(r.problems.toString(), 0, r.problems.size());
         return r.port;
     }
