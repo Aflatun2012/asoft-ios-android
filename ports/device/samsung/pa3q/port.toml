@@ -7,6 +7,8 @@ maintainer = "alpersamur3"
 tier       = "works"
 runtime    = "bfdc036caa18"
 tested_sdk = [37, 37]
+uses       = ["vendor/samsung-oneui/rom", "soc/qcom/_family"]
+reviewed   = ["thermal"]
 
 [match]
 model_prefix = ["SM-S938"]
@@ -35,3 +37,31 @@ return = "ok"
 [notes]
 audio  = "crackles"
 camera = "does not work yet"
+
+# What the Snapdragon 8 Elite (SM8750) needs that the family and the maker do not say. Read on this phone, 2026-11-13 to 17:
+# - the CPU zones trip passive at 105 C and hot at 125 C, so iOS is told "heavy" from 110 C and "trapping" from 115 C
+#   (3 C back); the S24's numbers told it "critical" before the kernel did anything. At the passive trip the kernel holds
+#   its core by the clock, so 105.0 C flat is no reason for a step.
+# - the case: with the S24's steps iOS asked the user to cool the phone down at 46 C on the charger, where One UI showed
+#   nothing at 48.5 C. Light 43, moderate 45, heavy 47, trapping 50, sleeping 54 C, 2 C more on power (skin and soc are in
+#   tenths of a degree).
+# - the steps follow heavy, trapping and sleeping, and the engine's threads may use all, 70% and 50% of the cores' capacity
+#   from the second step on.
+# - the host's own limits by the case temperature (heat: degrees, share of the top clock, GPU level, charging share): free
+#   up to 44 C, then a steeper stair to 51% and level 12 at 49 C; charging is cut from 38 C and stops from 42 C.
+# These are looser than the defaults, so [port] reviewed names thermal.
+[thermal]
+skin          = [430, 450, 470, 500, 540]
+skin_on_power = 20
+soc           = [1100, 1150]
+soc_hyst      = 30
+step_util     = [100, 100, 70, 50]
+heat = ["38:100:0:60", "39:100:0:40", "40:100:0:20", "41:100:0:10", "42:100:0:0", "44:93:1:0", "45:85:3:0", "46:75:5:0", "47:65:8:0", "48:57:10:0", "49:51:12:0"]
+
+# The modem bridge's subscription ids, found on this phone's modem.
+[modem]
+bind_nas   = 69
+bind_voice = 68
+bind_wms   = 76
+bind_pbm   = 26
+bind_wds   = 175

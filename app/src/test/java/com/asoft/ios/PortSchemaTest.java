@@ -16,7 +16,7 @@ public class PortSchemaTest {
     private static final String S25_PATH = "device/samsung/pa3q/port.toml";
 
     private static PortFile.Result read(String path, String text) throws IOException {
-        return PortFile.parse(path, text, PortSchema.parse(PortFiles.schema()));
+        return PortFiles.parse(path, text);
     }
 
     private static List<String> problems(String text) throws IOException {
@@ -38,7 +38,7 @@ public class PortSchemaTest {
 
     @Test
     public void everyPortFileInTheRepositoryIsValid() throws IOException {
-        Map<String, String> all = PortFiles.all();
+        Map<String, String> all = PortFiles.devices();
         assertTrue("the S25 and the S24 are there", all.keySet().containsAll(java.util.Arrays.asList(S25_PATH,
                 "device/samsung/e3q/port.toml")));
         for (Map.Entry<String, String> f : all.entrySet()) {
@@ -51,7 +51,8 @@ public class PortSchemaTest {
     @Test
     public void theSchemaNamesEveryRowTheCodeKnows() throws IOException {
         PortSchema schema = PortSchema.parse(PortFiles.schema());
-        assertEquals(java.util.Arrays.asList("port", "match", "panel", "status", "notes"),
+        assertEquals(java.util.Arrays.asList("layer", "port", "match", "panel", "status", "notes", "thermal", "battery", "brightness",
+                "sensors", "touch", "haptics", "gpu", "clocks", "watchdog", "back", "bluetooth", "wifi", "modem"),
                 new java.util.ArrayList<>(schema.tables.keySet()));
         for (String row : PortFile.STATUS_ROWS) {
             assertTrue(row, schema.fields.get("status").get(row).required);

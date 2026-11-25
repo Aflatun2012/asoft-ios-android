@@ -8,6 +8,7 @@ maintainer = "alpersamur3"
 tier       = "partial"
 runtime    = "bfdc036caa18"
 tested_sdk = []
+uses       = ["vendor/samsung-oneui/rom", "soc/qcom/_family"]
 
 [match]
 model_prefix = ["SM-S928"]
@@ -37,3 +38,6 @@ return = "untested"
 calls = "the modem bridge was found on the SM8750 only"
 sms   = "the modem bridge was found on the SM8750 only"
 data  = "the modem bridge was found on the SM8750 only"
+
+# The limits and the modem ids are the defaults of the format: nobody has read this phone's own. They are the engine's own
+# numbers, made for this phone first; the SM8650's real values may differ.

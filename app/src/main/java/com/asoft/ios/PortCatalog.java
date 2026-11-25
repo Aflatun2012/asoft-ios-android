@@ -10,7 +10,7 @@ import java.util.TreeMap;
  * The ports the rooted mode has: every port file under ports/ that reads without a problem. The app's own list is made
  * from PortData (the files of the repository's ports/ folder, put into the build by app/build.gradle), so the gate and the
  * files cannot differ. A file with a problem is left out and named in {@link #problems}; the other phones are not
- * affected. Pure. Covered by PortCatalogTest.
+ * affected (a layer file with a problem takes away the phones that use it, and only those). Pure. Covered by PortCatalogTest.
  */
 final class PortCatalog {
     final List<PortFile> ports;
@@ -46,8 +46,29 @@ final class PortCatalog {
             bad.add("the schema: " + e.getMessage());
             return new PortCatalog(ports, bad);
         }
+        // the layer files first: a port takes values from them
+        Map<String, PortLayer> layers = new TreeMap<>();
         for (Map.Entry<String, String> f : new TreeMap<>(files).entrySet()) {
-            PortFile.Result r = PortFile.parse(f.getKey(), f.getValue(), schema);
+            if (f.getKey().startsWith("device/")) {
+                continue;
+            }
+            if (!PortLayer.isLayerPath(f.getKey())) {
+                bad.add(f.getKey() + ": the file is not in a place the format knows (device/<maker>/<device>/port.toml, or <kind>/<name>/<file>.toml)");
+                continue;
+            }
+            PortLayer.Result r = PortLayer.parse(f.getKey(), f.getValue(), schema);
+            for (String p : r.problems) {
+                bad.add(f.getKey() + ": " + p);
+            }
+            if (r.layer != null) {
+                layers.put(r.layer.id, r.layer);
+            }
+        }
+        for (Map.Entry<String, String> f : new TreeMap<>(files).entrySet()) {
+            if (!f.getKey().startsWith("device/")) {
+                continue;
+            }
+            PortFile.Result r = PortFile.parse(f.getKey(), f.getValue(), schema, layers);
             for (String p : r.problems) {
                 bad.add(f.getKey() + ": " + p);
             }

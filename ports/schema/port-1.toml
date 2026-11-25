@@ -1,21 +1,92 @@
 # The format of a port file (format 1). A port file is ports/device/<maker>/<device>/port.toml and says which
-# phone it is for, what was tested on it and what the rooted mode found there. It holds data only: no command,
-# no path to write to. The app and its tests read this file (PortSchema); a key that is not listed here is refused,
-# so a new key means a new format number.
+# phone it is for, what was tested on it and what the rooted mode needs to know about it. A layer file
+# (ports/vendor/<name>/rom.toml, ports/soc/<name>/_family.toml) holds the part that several phones share. Both hold data
+# only: no command, no free path to write to. The app and its tests read this file (PortSchema); a key that is not
+# listed here is refused, so a new key means a new format number.
 #
 # Layout of this file:
-#   [tables]          every table a port file may have, and whether it must be there (true) or may be left out (false)
+#   [tables]          every table a file may have, and whether a device file must have it (true) or may leave it out (false);
+#                     the layer table is the one a layer file must have
+#   [scope]           where a table may stand: device (a port file only), layer (a layer file only), both. Default: device.
+#                     The tables of scope both are the data the rooted mode's engine and scripts read (section "data" below)
 #   [<table>.<key>]   one key: type (string, int, strings, ints), required (default false),
 #                     values (the only words or numbers allowed), min and max (the length of a string or a list, the
 #                     value of an int), item_min and item_max (the value of each int in a list), pattern (what a
-#                     string, or each string of a list, must match as a whole)
+#                     string, or each string of a list, must match as a whole),
+#                     and, for the keys of the data tables:
+#                     role     what the value is for. read-* roles name something that is only read, write-* roles name
+#                              something root writes to, so they must carry a pattern that fixes where. One of: id number
+#                              limit zone-type input-name service-name package-name device-node hal-select read-temp
+#                              read-node read-dir write-limit write-switch write-restore write-feed
+#                     default  the value when no file gives the key (the engine's own for a limit, empty for what names a
+#                              node of one maker: a phone that does not say it has such a node does not get one)
+#                     order    asc, strict or desc: the items of a list go up (strictly) or down; strings by their place in
+#                              values, or by the number before the first colon
+#                     review   a limit that is looser than the default needs the file's [port] reviewed to name this word
+#
+# The values of all tables, layers resolved, are written for the phone as port.conf (PortConf; its format is in
+# PortConf's comment): device file, then the vendor layer, the SoC layer, the GPU layer, the modem layer, then the default.
 
 [tables]
+layer  = true
 port   = true
 match  = true
 panel  = true
 status = true
 notes  = false
+thermal   = false
+battery   = false
+brightness = false
+sensors   = false
+touch     = false
+haptics   = false
+gpu       = false
+clocks    = false
+watchdog  = false
+back      = false
+bluetooth = false
+wifi      = false
+modem     = false
+
+[scope]
+layer      = "layer"
+port       = "device"
+match      = "device"
+panel      = "device"
+status     = "device"
+notes      = "device"
+thermal    = "both"
+battery    = "both"
+brightness = "both"
+sensors    = "both"
+touch      = "both"
+haptics    = "both"
+gpu        = "both"
+clocks     = "both"
+watchdog   = "both"
+back       = "both"
+bluetooth  = "both"
+wifi       = "both"
+modem      = "both"
+
+# ---- [layer]: what a vendor or SoC layer file is ----
+
+[layer.format]
+type     = "int"
+required = true
+values   = [1]
+
+# the folder the file is in: vendor/<name>/rom.toml, soc/<name>/_family.toml, gpu/<name>/..., modem/<name>/...
+[layer.kind]
+type     = "string"
+required = true
+values   = ["vendor", "soc", "gpu", "modem"]
+
+[layer.about]
+type     = "string"
+required = true
+min      = 10
+max      = 160
 
 # ---- [port]: who, what state, tested where ----
 
@@ -65,6 +136,21 @@ item_max = 99
 type     = "string"
 min      = 5
 max      = 200
+
+# the layer files this phone takes values from, each as the file's path under ports/ without .toml, at most one of each
+# kind; the vendor layer wins over the SoC layer, the SoC layer over the GPU layer, and so on (the phone's own file wins over all)
+[port.uses]
+type     = "strings"
+min      = 0
+max      = 4
+pattern  = "(vendor|soc|gpu|modem)/[a-z0-9][a-z0-9_-]{0,30}/[a-z0-9_][a-z0-9_-]{0,30}"
+
+# set by the person who owns the file once a maintainer has read the limits that are looser than the default (see review)
+[port.reviewed]
+type     = "strings"
+min      = 0
+max      = 2
+values   = ["thermal"]
 
 # ---- [match]: the phone, all three must agree ----
 
@@ -217,3 +303,409 @@ max      = 80
 type     = "string"
 min      = 3
 max      = 80
+
+# ======== data: what the rooted mode's engine and scripts read about the phone (tables of scope both) ========
+# Every key has a role and a default. Strings that name a node or a service may be empty ("this phone has no such
+# thing"); nothing here may hold `..` or `//`, a space or a quote (PortConf's text rules).
+
+# ---- [thermal]: how the phone's heat is read and what iOS is told about it ----
+
+# thermal zone types that count as the CPU, the GPU, the memory and the board crystal. A name that ends in - is a
+# prefix of the zone's type; any other name is the whole type.
+[thermal.zone_cpu]
+type     = "strings"
+role     = "zone-type"
+default  = []
+min      = 0
+max      = 6
+pattern  = "[a-z][a-z0-9_-]{1,31}"
+
+[thermal.zone_gpu]
+type     = "strings"
+role     = "zone-type"
+default  = []
+min      = 0
+max      = 6
+pattern  = "[a-z][a-z0-9_-]{1,31}"
+
+[thermal.zone_ddr]
+type     = "strings"
+role     = "zone-type"
+default  = []
+min      = 0
+max      = 6
+pattern  = "[a-z][a-z0-9_-]{1,31}"
+
+[thermal.zone_xo]
+type     = "strings"
+role     = "zone-type"
+default  = []
+min      = 0
+max      = 6
+pattern  = "[a-z][a-z0-9_-]{1,31}"
+
+# two nodes that give the case's temperature in tenths of a degree: the board's thermistor, and the charger's case sensor
+# (which wins when both are there)
+[thermal.case_board]
+type     = "string"
+role     = "read-temp"
+default  = ""
+pattern  = "(/sys/[A-Za-z0-9_./-]{3,120})?"
+
+[thermal.case_charger]
+type     = "string"
+role     = "read-temp"
+default  = ""
+pattern  = "(/sys/[A-Za-z0-9_./-]{3,120})?"
+
+# the case's temperature steps in tenths of a degree: iOS's light, moderate, heavy, trapping and sleeping states
+[thermal.skin]
+type     = "ints"
+role     = "limit"
+default  = [390, 420, 440, 460, 500]
+min      = 5
+max      = 5
+item_min = 300
+item_max = 650
+order    = "strict"
+review   = "thermal"
+
+[thermal.skin_hyst]
+type     = "int"
+role     = "limit"
+default  = 20
+min      = 0
+max      = 100
+
+# what is added to every step while the phone is on power
+[thermal.skin_on_power]
+type     = "int"
+role     = "limit"
+default  = 0
+min      = 0
+max      = 60
+review   = "thermal"
+
+# the SoC's heavy and trapping steps
+[thermal.soc]
+type     = "ints"
+role     = "limit"
+default  = [950, 1050]
+min      = 2
+max      = 2
+item_min = 800
+item_max = 1300
+order    = "strict"
+review   = "thermal"
+
+[thermal.soc_hyst]
+type     = "int"
+role     = "limit"
+default  = 50
+min      = 0
+max      = 100
+
+# the cell's heavy and trapping steps
+[thermal.battery]
+type     = "ints"
+role     = "limit"
+default  = [450, 500]
+min      = 2
+max      = 2
+item_min = 350
+item_max = 600
+order    = "strict"
+review   = "thermal"
+
+[thermal.battery_hyst]
+type     = "int"
+role     = "limit"
+default  = 20
+min      = 0
+max      = 100
+
+# from which of iOS's states the engine takes its first, second and third step back
+[thermal.skin_step_from]
+type     = "strings"
+role     = "limit"
+default  = ["heavy", "trapping", "sleeping"]
+min      = 3
+max      = 3
+values   = ["light", "moderate", "heavy", "trapping", "sleeping"]
+order    = "asc"
+
+# the share of the CPUs' capacity the engine's threads may ask for at each of the four steps, in percent
+[thermal.step_util]
+type     = "ints"
+role     = "limit"
+default  = [100, 100, 100, 100]
+min      = 4
+max      = 4
+item_min = 10
+item_max = 100
+order    = "desc"
+
+# the host's own limits by the case temperature: "degrees:clock percent:GPU level:charging percent", degrees going up
+[thermal.heat]
+type     = "strings"
+role     = "limit"
+default  = []
+min      = 0
+max      = 12
+pattern  = "([2-5][0-9]|60)([.]5)?:(100|[1-9][0-9]):([0-9]|[12][0-9]|3[01]):(100|[0-9]{1,2})"
+order    = "strict"
+
+[thermal.heat_hyst]
+type     = "int"
+role     = "limit"
+default  = 5
+min      = 0
+max      = 50
+
+# ---- [battery] ----
+
+# the file in the battery's folder that counts charge cycles when the usual cycle_count is not there
+[battery.cycle_node]
+type     = "string"
+role     = "read-node"
+default  = ""
+pattern  = "([a-z][a-z0-9_]{1,31})?"
+
+# the node the host writes the charging share to (0 to 100) when the case is hot
+[battery.charge_limit]
+type     = "string"
+role     = "write-limit"
+default  = ""
+pattern  = "(/sys/class/power_supply/[a-z0-9_]{2,31}/[a-z0-9_]{2,31})?"
+
+# ---- [brightness]: the backlight ----
+
+# a backlight whose largest value is one of these has a slider range of half of it (the upper half is the sun mode)
+[brightness.halve_at]
+type     = "ints"
+role     = "number"
+default  = []
+min      = 0
+max      = 4
+item_min = 2
+item_max = 1000000
+
+# ---- [sensors] ----
+
+# the name of the input device that is the light sensor, and the millilux one count of it is worth
+[sensors.als_name]
+type     = "string"
+role     = "input-name"
+default  = ""
+pattern  = "([A-Za-z0-9_.-]{2,40})?"
+
+[sensors.als_scale]
+type     = "int"
+role     = "number"
+default  = 1000
+min      = 1
+max      = 1000000
+
+# ---- [touch]: waking the touch controller ----
+
+# <wake_dir>/<wake_prefix>*/<wake_node> is written 0 or 1; only a folder whose input/name is ic_name counts
+[touch.wake_dir]
+type     = "string"
+role     = "write-switch"
+default  = ""
+pattern  = "(/sys/class/[a-z0-9_]{2,31})?"
+
+[touch.wake_prefix]
+type     = "string"
+role     = "zone-type"
+default  = ""
+pattern  = "([a-z0-9_]{1,16})?"
+
+[touch.ic_name]
+type     = "string"
+role     = "input-name"
+default  = ""
+pattern  = "([A-Za-z0-9_.-]{2,40})?"
+
+[touch.wake_node]
+type     = "string"
+role     = "write-switch"
+default  = ""
+pattern  = "([a-z][a-z0-9_]{1,31})?"
+
+# ---- [haptics] ----
+
+# the force-feedback input device to use first; empty = any device that can play a periodic effect
+[haptics.device_name]
+type     = "string"
+role     = "input-name"
+default  = ""
+pattern  = "([A-Za-z0-9_.-]{2,40})?"
+
+# ---- [gpu] ----
+
+# the character device the 3D renderer opens, and the folder of the GPU's control files (the engine writes the power
+# level in it, the session notes and later restores its clock cap)
+[gpu.dev]
+type     = "string"
+role     = "device-node"
+default  = ""
+pattern  = "(/dev/[a-z0-9_-]{2,31})?"
+
+[gpu.sysfs]
+type     = "string"
+role     = "write-limit"
+default  = ""
+pattern  = "(/sys/class/[a-z0-9_]{2,31}/[a-z0-9_-]{2,31})?"
+
+# ---- [clocks]: the maker's clock caps that the session notes and the way back puts back ----
+
+# the folder with cpufreq_max_limit and cpufreq_min_limit
+[clocks.cpu_limit_dir]
+type     = "string"
+role     = "write-restore"
+default  = ""
+pattern  = "(/sys/devices/system/cpu/[a-z0-9_]{2,31})?"
+
+# the GPU's clock cap and the table of its clocks
+[clocks.gpu_cap]
+type     = "string"
+role     = "write-restore"
+default  = ""
+pattern  = "(/sys/kernel/[a-z0-9_]{2,31}/[a-z0-9_]{2,31})?"
+
+[clocks.gpu_cap_table]
+type     = "string"
+role     = "read-node"
+default  = ""
+pattern  = "(/sys/kernel/[a-z0-9_]{2,31}/[a-z0-9_]{2,31})?"
+
+# ---- [watchdog] ----
+
+# software watchdog devices that are fed every two seconds while Android's framework is stopped; each also names the
+# nodes the framework held (its name and anything after it)
+[watchdog.devices]
+type     = "strings"
+role     = "write-feed"
+default  = []
+min      = 0
+max      = 4
+pattern  = "/dev/[a-z][a-z0-9_]{2,15}"
+
+# ---- [back]: the way back to Android ----
+
+# the display composer's service names, tried before the generic search
+[back.composer]
+type     = "strings"
+role     = "service-name"
+default  = []
+min      = 0
+max      = 6
+pattern  = "[a-z][A-Za-z0-9._-]{3,79}"
+
+# services the maker runs that are restarted after the audio services when they ran before
+[back.restart_services]
+type     = "strings"
+role     = "service-name"
+default  = []
+min      = 0
+max      = 6
+pattern  = "[a-z][A-Za-z0-9._-]{3,79}"
+
+# a second zygote service the maker runs, started again after the first
+[back.zygote_extra]
+type     = "string"
+role     = "service-name"
+default  = ""
+pattern  = "([a-z][A-Za-z0-9._-]{3,79})?"
+
+# the home app's package: its process counts as Android being up when the activity service does not answer
+[back.launcher]
+type     = "string"
+role     = "package-name"
+default  = ""
+pattern  = "([a-z][a-z0-9_]*([.][a-z][a-z0-9_]*){1,6})?"
+
+# ---- [bluetooth] ----
+
+# the file that holds the controller's address
+[bluetooth.address_file]
+type     = "string"
+role     = "read-node"
+default  = ""
+pattern  = "((/mnt|/vendor|/data|/sys)/[A-Za-z0-9_./-]{3,120})?"
+
+[bluetooth.hal]
+type     = "string"
+role     = "hal-select"
+default  = "hidl"
+values   = ["hidl"]
+
+[bluetooth.hidl_max]
+type     = "string"
+role     = "hal-select"
+default  = "1.1"
+values   = ["1.0", "1.1"]
+
+[bluetooth.hal_instance]
+type     = "string"
+role     = "hal-select"
+default  = "default"
+pattern  = "[a-z][a-z0-9_]{1,30}"
+
+# ---- [wifi] ----
+
+[wifi.interface]
+type     = "string"
+role     = "device-node"
+default  = "wlan0"
+pattern  = "[a-z][a-z0-9_.-]{1,14}"
+
+[wifi.supplicant]
+type     = "string"
+role     = "hal-select"
+default  = "aidl"
+values   = ["aidl"]
+
+[wifi.supplicant_instance]
+type     = "string"
+role     = "hal-select"
+default  = "default"
+pattern  = "[a-z][a-z0-9_]{1,30}"
+
+# ---- [modem]: the ids the modem bridge binds each QMI service to the SIM with (decimal) ----
+
+[modem.bind_nas]
+type     = "int"
+role     = "id"
+default  = 69
+min      = 0
+max      = 255
+
+[modem.bind_voice]
+type     = "int"
+role     = "id"
+default  = 68
+min      = 0
+max      = 255
+
+[modem.bind_wms]
+type     = "int"
+role     = "id"
+default  = 76
+min      = 0
+max      = 255
+
+[modem.bind_pbm]
+type     = "int"
+role     = "id"
+default  = 26
+min      = 0
+max      = 255
+
+[modem.bind_wds]
+type     = "int"
+role     = "id"
+default  = 175
+min      = 0
+max      = 255

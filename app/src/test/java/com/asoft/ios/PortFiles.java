@@ -31,11 +31,69 @@ final class PortFiles {
         return text("schema/port-1.toml");
     }
 
-    /** Every port.toml under ports/device: path under ports/ to text. */
+    /** Every port file and layer file of ports/ (the schema and flags.json are not): path under ports/ to text. */
     static Map<String, String> all() throws IOException {
         Map<String, String> out = new TreeMap<>();
-        collect(new File(dir(), "device"), "device", out);
+        for (String top : new String[] {"device", "vendor", "soc", "gpu", "modem"}) {
+            collect(new File(dir(), top), top, out);
+        }
         return out;
+    }
+
+    /** The port files of ports/device. */
+    static Map<String, String> devices() throws IOException {
+        Map<String, String> out = new TreeMap<>();
+        for (Map.Entry<String, String> e : all().entrySet()) {
+            if (e.getKey().startsWith("device/")) {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+
+    /** The layer files of ports/ (vendor, soc, gpu, modem). */
+    static Map<String, String> layers() throws IOException {
+        Map<String, String> out = new TreeMap<>();
+        for (Map.Entry<String, String> e : all().entrySet()) {
+            if (!e.getKey().startsWith("device/")) {
+                out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+
+    /** The layer files of ports/ read under the schema, by id. A layer with a problem fails the test that asks. */
+    static Map<String, PortLayer> readLayers(PortSchema schema) throws IOException {
+        Map<String, PortLayer> out = new TreeMap<>();
+        for (Map.Entry<String, String> e : layers().entrySet()) {
+            PortLayer.Result r = PortLayer.parse(e.getKey(), e.getValue(), schema);
+            if (r.layer == null) {
+                throw new IllegalStateException(e.getKey() + ": " + r.problems);
+            }
+            out.put(r.layer.id, r.layer);
+        }
+        return out;
+    }
+
+    /** @text as the port file at @path, with the repository's layers and schema. */
+    static PortFile.Result parse(String path, String text) throws IOException {
+        PortSchema schema = PortSchema.parse(schema());
+        return PortFile.parse(path, text, schema, readLayers(schema));
+    }
+
+    /** What the S25's port.conf must be: today's values of the names the rooted mode had in its code (the test resource). */
+    static String goldenS25() throws IOException {
+        try (java.io.InputStream in = PortFiles.class.getResourceAsStream("s25-port.conf")) {
+            if (in == null) {
+                throw new IllegalStateException("s25-port.conf is not among the test resources");
+            }
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                b.write(buf, 0, n);
+            }
+            return new String(b.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     private static void collect(File folder, String rel, Map<String, String> out) throws IOException {
@@ -46,7 +104,7 @@ final class PortFiles {
         for (File f : list) {
             if (f.isDirectory()) {
                 collect(f, rel + "/" + f.getName(), out);
-            } else if (f.getName().equals("port.toml")) {
+            } else if (f.getName().endsWith(".toml")) {
                 out.put(rel + "/" + f.getName(), text(rel + "/" + f.getName()));
             }
         }

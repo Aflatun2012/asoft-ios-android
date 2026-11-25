@@ -37,6 +37,12 @@ final class PortFile {
     final Map<String, String> status;
     /** A few words for some rows. */
     final Map<String, String> notes;
+    /** The layer files this port takes values from (their paths under ports/ without .toml), in the order the file gives them. */
+    final List<String> uses;
+    /** The words of [port] reviewed: the limits a maintainer has read that are looser than the default. */
+    final List<String> reviewed;
+    /** What the rooted mode's engine and scripts read about this phone: the resolved values of every key, flat. */
+    final PortConf conf;
 
     /** The result of reading one file: the port, or what is wrong with it. */
     static final class Result {
@@ -49,8 +55,11 @@ final class PortFile {
         }
     }
 
-    private PortFile(String path, Map<String, Map<String, Object>> t) {
+    private PortFile(String path, Map<String, Map<String, Object>> t, List<String> uses, List<String> reviewed, PortConf conf) {
         this.path = path;
+        this.uses = Collections.unmodifiableList(uses);
+        this.reviewed = Collections.unmodifiableList(reviewed);
+        this.conf = conf;
         Map<String, Object> p = t.get("port");
         name = (String) p.get("name");
         maintainer = (String) p.get("maintainer");
@@ -105,8 +114,16 @@ final class PortFile {
         return sdkLow == sdkHigh ? "SDK " + sdkLow : "SDK " + sdkLow + " to " + sdkHigh;
     }
 
-    /** Reads @text as the file at @path ("device/<maker>/<device>/port.toml") under @schema. */
+    /** Reads @text as the file at @path ("device/&lt;maker&gt;/&lt;device&gt;/port.toml") under @schema, with no layer files to use. */
     static Result parse(String path, String text, PortSchema schema) {
+        return parse(path, text, schema, Collections.<String, PortLayer>emptyMap());
+    }
+
+    /**
+     * Reads @text as the file at @path ("device/&lt;maker&gt;/&lt;device&gt;/port.toml") under @schema; @layers are the layer files
+     * that read without a problem, by id (their path without .toml).
+     */
+    static Result parse(String path, String text, PortSchema schema, Map<String, PortLayer> layers) {
         List<String> bad = new ArrayList<>();
         PortToml.Doc doc;
         try {
@@ -115,7 +132,7 @@ final class PortFile {
             bad.add(e.getMessage());
             return new Result(null, bad);
         }
-        bad.addAll(schema.check(doc));
+        bad.addAll(schema.check(doc, PortSchema.Kind.DEVICE));
         if (!bad.isEmpty()) {
             return new Result(null, bad);
         }
@@ -141,9 +158,40 @@ final class PortFile {
                 }
             }
         }
+        List<String> uses = strings(doc.table("port").get("uses"));
+        List<String> reviewed = strings(doc.table("port").get("reviewed"));
+        List<PortLayer> used = new ArrayList<>();
+        List<String> kinds = new ArrayList<>();
+        for (String id : uses) {
+            PortLayer l = layers.get(id);
+            if (l == null) {
+                bad.add("[port] uses " + id + ", which is not there or does not read (see its own problems)");
+                continue;
+            }
+            if (kinds.contains(l.kind)) {
+                bad.add("[port] uses two layers of the kind " + l.kind);
+                continue;
+            }
+            kinds.add(l.kind);
+            used.add(l);
+        }
         if (!bad.isEmpty()) {
             return new Result(null, bad);
         }
-        return new Result(new PortFile(path, doc.tables), bad);
+        PortConf conf = PortConf.resolve(schema, path, doc.tables, used, reviewed, bad);
+        if (conf == null) {
+            return new Result(null, bad);
+        }
+        return new Result(new PortFile(path, doc.tables, uses, reviewed, conf), bad);
+    }
+
+    private static List<String> strings(Object o) {
+        List<String> out = new ArrayList<>();
+        if (o instanceof List) {
+            for (Object item : (List<?>) o) {
+                out.add((String) item);
+            }
+        }
+        return out;
     }
 }

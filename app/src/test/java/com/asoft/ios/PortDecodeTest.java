@@ -106,7 +106,7 @@ public class PortDecodeTest {
         String path = out.substring(from + head.length(), out.indexOf(" -----\n", from));
         assertEquals("device/samsung/pa3q/port.toml", path);
         String toml = out.substring(out.indexOf('\n', from) + 1, out.indexOf("----- end -----"));
-        PortFile.Result parsed = PortFile.parse(path, toml, PortSchema.parse(PortFiles.schema()));
+        PortFile.Result parsed = PortFiles.parse(path, toml);
         assertEquals(parsed.problems.toString(), 0, parsed.problems.size());
         assertEquals("SM-S938", parsed.port.modelPrefixes.get(0));
         assertEquals("pa3q", parsed.port.device);

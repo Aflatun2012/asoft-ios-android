@@ -1,0 +1,22 @@
+# Qualcomm Snapdragon: the thermal zone names the kernel gives, the Adreno GPU's KGSL nodes and the display composer's
+# service names. Shared by the SM8650 and SM8750 phones that have a port here.
+
+[layer]
+format = 1
+kind   = "soc"
+about  = "Qualcomm Snapdragon: thermal zone names, the KGSL GPU nodes and the display composer services"
+
+[thermal]
+# a name that ends in - is the start of a zone's type, any other is the whole type
+zone_cpu = ["cpu-", "cpuss-"]
+zone_gpu = ["gpuss-"]
+zone_ddr = ["ddr"]
+zone_xo  = ["xo-therm"]
+
+[gpu]
+dev   = "/dev/kgsl-3d0"
+sysfs = "/sys/class/kgsl/kgsl-3d0"
+
+[back]
+# tried in this order before the generic search for a service that looks like a composer
+composer = ["vendor.qti.hardware.display.composer", "vendor.hwcomposer-3"]

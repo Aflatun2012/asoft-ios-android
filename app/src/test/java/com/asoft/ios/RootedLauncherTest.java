@@ -47,7 +47,7 @@ public class RootedLauncherTest {
     @Test
     public void constants() {
         assertEquals("/data/adb/asoft-ios", RootedLauncher.STAGE);
-        assertEquals(l("asoft_session.sh", "asoft_return.sh", "boot.path", "app.path"), RootedLauncher.PUT_NAMES);
+        assertEquals(l("asoft_session.sh", "asoft_return.sh", "boot.path", "app.path", "port.conf"), RootedLauncher.PUT_NAMES);
         assertEquals(l("full", "fast"), RootedLauncher.RENDERS);
         assertEquals(30, RootedLauncher.RETURN_MIN);
         assertEquals(600, RootedLauncher.RETURN_MAX);
@@ -155,6 +155,10 @@ public class RootedLauncherTest {
         ok(RootedLauncher.Verb.PUT, "asoft_return.sh", "4096", HASH);
         ok(RootedLauncher.Verb.PUT, "boot.path", "1", HASH);
         ok(RootedLauncher.Verb.PUT, "boot.path", "512", HASH);
+        ok(RootedLauncher.Verb.PUT, "port.conf", "1", HASH);
+        ok(RootedLauncher.Verb.PUT, "port.conf", "8192", HASH);
+        bad(RootedLauncher.Verb.PUT, "port.conf", "0", HASH);
+        bad(RootedLauncher.Verb.PUT, "port.conf", "8193", HASH);
     }
 
     @Test
