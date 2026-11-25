@@ -541,6 +541,8 @@ final class Helper {
                     }
                     r.peakRssKb = Math.max(r.peakRssKb, rss);
                 }
+                // the screen off with QEMU on slow cores only: told in the setup's notification and screens (it throttles itself)
+                SetupService.checkCores(c, pid);
                 // the hang watch (HUNG_CHECKS): only checks made on time count, so that a phone that slept, or an
                 // app Android froze together with its QEMU, does not read as a hang; a held VM starts over
                 if (held || now - checkedAt > 2 * CHECK_MS) {
@@ -608,6 +610,7 @@ final class Helper {
             throw new IOException("stopped");
         } finally {
             AppExit.helper(c, null);
+            SetupService.checkCores(c, 0);      // no QEMU any more: no slow-cores note
         }
         pidFile.delete();
         r.endedMs = System.currentTimeMillis();

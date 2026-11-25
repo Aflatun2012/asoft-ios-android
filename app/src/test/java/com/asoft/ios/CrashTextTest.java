@@ -135,8 +135,13 @@ public class CrashTextTest {
     public void sigkillTextOrdersTheCausesByMemory() {
         List<String> none = Collections.<String>emptyList();
         String mem = "Android ends an app's processes this way when the phone is short of memory";
-        // below Android 12 the text stays as it was, whatever the samples say
-        assertEquals("QEMU was ended by signal 9 (SIGKILL); " + mem, CrashText.cause(null, none, 9, 30, 5_000_000));
+        // below Android 12 there is no child process limit: memory is the only cause named, but not claimed when the samples were high
+        assertEquals("QEMU was ended by signal 9 (SIGKILL); " + mem, CrashText.cause(null, none, 9, 30, 200_000));
+        assertEquals("QEMU was ended by signal 9 (SIGKILL); " + mem, CrashText.cause(null, none, 9, 30, -1));
+        assertEquals("QEMU was ended by signal 9 (SIGKILL); the phone did not look short of memory (at least 4.8 GB available the whole run), "
+                + "so this report cannot tell why. " + mem, CrashText.cause(null, none, 9, 30, 5_000_000));
+        assertEquals("QEMU was ended by signal 9 (SIGKILL); the phone did not look short of memory (at least 1.0 GB available the whole run), "
+                + "so this report cannot tell why. " + mem, CrashText.cause(null, none, 9, 29, CrashText.NOT_SHORT_KB));
         // no sample, or a low one: memory first, the child process limit second
         String low = CrashText.cause(null, none, 9, 34, 200_000);
         assertTrue(low, low.startsWith("QEMU was ended by signal 9 (SIGKILL); " + mem + ". It may also be Android's limit on an app's child processes"));
@@ -728,6 +733,35 @@ public class CrashTextTest {
         assertEquals("Setup stopped: Not enough room: 1.4 GB free, about 26.5 GB needed",
                 CrashText.logTitle(CrashText.telling(log.subList(0, 3))));
         assertTrue(CrashText.logTitle(CrashText.telling(Arrays.asList("11-13 18:00:00 app crash: " + "x".repeat(300)))).length() <= 100);
+    }
+
+    @Test
+    public void routineLinesWithTellingWordsInsideOtherWordsOrZeroCountsAreNoCause() {
+        String[] routine = {
+            "disk root: reads 4 (failed 0), writes 71 (failed 0), flushes 4 (failed 0)",
+            "disk root: reads 389 (failed 0), writes 426 (failed 0), flushes 26 (failed 0)",
+            "disk check ios16-user.qcow2: exit 0, corruptions 0, leaks 0, check errors 0, 53 ms",
+            "SWEET AKS: ReportCrash sel 17 arg0 0 in 1/0 out 0/4096 -> 0x0",
+            "<lib>/libqemu.so -M virt,gic-version=3,memory-backend=m0 -object memory-backend-memfd,id=m0,size=7G,share=on -cpu cortex-a76 "
+                    + "-smp 4 -m 7G -display none -monitor none -parallel none -device ramfb -d guest_errors,unimp -D <files>/run/qemu.log -no-reboot",
+            "/data/app/x/lib/arm64/libqemu.so -M virt -d guest_errors,unimp",
+            "x: errors: 0, failures 0, error 0",
+        };
+        String stop = "setup stopped: java.io.IOException: QEMU ended during DataMigration; tap Resume to boot again";
+        for (String r : routine) {
+            assertNull(r, CrashText.telling(Arrays.asList("11-23 10:00:00 " + r)));
+            assertEquals(r, stop, CrashText.telling(Arrays.asList("11-23 09:00:00 " + stop, "11-23 10:00:00 " + r)));
+        }
+    }
+
+    @Test
+    public void nonZeroCountsAndWordStartsStillCount() {
+        assertEquals("disk root: reads 4, writes 71 (failed 3)", CrashText.telling(Arrays.asList("11-23 10:00:00 disk root: reads 4, writes 71 (failed 3)")));
+        assertEquals("disk check a.qcow2: exit 3, check errors 2, 5 ms",
+                CrashText.telling(Arrays.asList("11-23 10:00:00 disk check a.qcow2: exit 3, check errors 2, 5 ms")));
+        assertEquals("app crash: x", CrashText.telling(Arrays.asList("11-23 10:00:00 app crash: x")));
+        assertEquals("helper crashed", CrashText.telling(Arrays.asList("11-23 10:00:00 helper crashed")));
+        assertEquals("qemu errors seen", CrashText.telling(Arrays.asList("11-23 10:00:00 qemu errors seen")));
     }
 
     @Test

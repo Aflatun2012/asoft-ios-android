@@ -65,4 +65,16 @@ public class SetupCancelTest {
         assertSame(A26, cancelled(null, "a26"));
         assertSame(IOS16, cancelled(null, "ios16"));
     }
+
+    @Test
+    public void aNotificationCancelAsksAboutItsOwnTargetElseTheRunningOne() {
+        assertEquals("a26", SetupCancel.askTarget("a26", "ios16"));
+        assertEquals("ios16", SetupCancel.askTarget("ios16", "a26"));
+        assertEquals("a26", SetupCancel.askTarget(null, "a26"));
+        // iOS 27's setup is a target of its own: its notification never asks iOS 16's question (which deletes iOS 16's work)
+        assertEquals("hosted27", SetupCancel.askTarget("hosted27", "ios16"));
+        assertEquals(SetupService.HOSTED27, SetupCancel.HOSTED27);
+        assertEquals("ios16", SetupCancel.askTarget("tvos", "ios16"));
+        assertEquals("a26", SetupCancel.askTarget("", "a26"));
+    }
 }

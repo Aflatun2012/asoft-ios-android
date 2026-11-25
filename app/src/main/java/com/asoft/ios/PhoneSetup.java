@@ -268,6 +268,7 @@ final class PhoneSetup {
                     }
                 }
                 watch.observe(nowMs, chunk, milestone);
+                SetupService.checkCores(c, Guest.pid(c));       // screen off and slow cores only: told to the user (it throttles itself)
                 if (nowMs - t0 >= (notes + 1) * 10 * SetupLimits.MIN) {
                     notes = (nowMs - t0) / (10 * SetupLimits.MIN);
                     long ticksNow = FirstStartDiag.readTicks(Guest.pid(c));
@@ -284,6 +285,7 @@ final class PhoneSetup {
                 p.step("firststart", (int) Math.min(95, s * 100 / (40 * 60)), watch.status(nowMs));
                 Thread.sleep(2000);
             }
+            SetupService.checkCores(c, 0);
             p.step("firststart", 97, "iOS is up; saving it");
             Thread.sleep(60_000);                   // let it settle, as the PC installer does
             String saved = end(c);

@@ -71,6 +71,16 @@ final class SetupScreen {
         tick();
     }
 
+    /** The question before a Cancel deletes the setup: from the Cancel link and from the notification's Cancel (SetupActivity). */
+    void askCancel() {
+        new android.app.AlertDialog.Builder(a)
+                .setTitle("Cancel the install?")
+                .setMessage("What was downloaded and built so far is deleted.")
+                .setPositiveButton("Cancel install", (d, w) -> SetupService.cancel(a, SetupCancel.IOS16))
+                .setNegativeButton("Keep going", null)
+                .show();
+    }
+
     /** Its views, for the setup screen to place (again, after it rebuilds its list). */
     View view() {
         if (sec.root.getParent() instanceof android.view.ViewGroup) {
@@ -89,12 +99,7 @@ final class SetupScreen {
 
         primary = Ui.capsule(a, "Set up", false, v -> onPrimary());
         sec.actions.addView(primary, new LinearLayout.LayoutParams(-2, -2));
-        cancel = Ui.link(a, "Cancel", RED, v -> new android.app.AlertDialog.Builder(a)
-                .setTitle("Cancel the install?")
-                .setMessage("What was downloaded and built so far is deleted.")
-                .setPositiveButton("Cancel install", (d, w) -> SetupService.cancel(a, SetupCancel.IOS16))
-                .setNegativeButton("Keep going", null)
-                .show());
+        cancel = Ui.link(a, "Cancel", RED, v -> askCancel());
         sec.actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
 
         // -- Details
@@ -261,6 +266,8 @@ final class SetupScreen {
             info = ("a26".equals(s.target) ? "iOS 26 or watchOS" : "iOS 27") + " is being set up: one install at a time.";
         } else if (running && s.held && s.holdNote != null) {
             info = s.holdNote;      // a hot or flat phone holds the build: say so (HoldRule)
+        } else if (running && s.slowNote != null) {
+            info = (s.text.isEmpty() ? "" : s.text + "\n") + s.slowNote;     // the screen is off and QEMU has slow cores only
         } else if (running) {
             info = s.text.isEmpty() ? "" : s.text;
         } else {

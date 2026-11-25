@@ -103,18 +103,23 @@ final class SetupHostedScreen {
         return Ui.text(a, to, s, size, color);
     }
 
+    /** "Cancel the install?" for iOS 27's setup: its own Cancel and the setup notification's (SetupActivity). */
+    void askCancel() {
+        new android.app.AlertDialog.Builder(a)
+                .setTitle("Cancel the install?")
+                .setMessage("What was downloaded and made so far is deleted.")
+                .setPositiveButton("Cancel install", (d, w) -> SetupService.cancel(a, SetupService.HOSTED27))
+                .setNegativeButton("Keep going", null)
+                .show();
+    }
+
     private void build() {
         sec.error.setVisibility(View.GONE);
         errorButtons = SetupScreen.logButtons(a, sec.main, () -> SetupService.state.record);
 
         primary = Ui.capsule(a, "Set up", false, v -> onPrimary());
         sec.actions.addView(primary, new LinearLayout.LayoutParams(-2, -2));
-        cancel = Ui.link(a, "Cancel", RED, v -> new android.app.AlertDialog.Builder(a)
-                .setTitle("Cancel the install?")
-                .setMessage("What was downloaded and made so far is deleted.")
-                .setPositiveButton("Cancel install", (d, w) -> SetupService.cancel(a, SetupService.HOSTED27))
-                .setNegativeButton("Keep going", null)
-                .show());
+        cancel = Ui.link(a, "Cancel", RED, v -> askCancel());
         sec.actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
         remove = Ui.link(a, "Remove", RED, v -> onRemove());
         sec.actions.addView(remove, new LinearLayout.LayoutParams(-2, -2));

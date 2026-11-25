@@ -67,6 +67,16 @@ final class Setup26Screen {
     private volatile GpuCheck.Result gpuResult;
     private String builtFor = "";
 
+    /** The question before a Cancel deletes the setup: from the Cancel link and from the notification's Cancel (SetupActivity). */
+    void askCancel() {
+        new android.app.AlertDialog.Builder(a)
+                .setTitle("Cancel the install?")
+                .setMessage("What was downloaded and built for it is deleted (an installed iOS 26 or watchOS stays).")
+                .setPositiveButton("Cancel install", (d, w) -> SetupService.cancel(a, SetupCancel.A26))
+                .setNegativeButton("Keep going", null)
+                .show();
+    }
+
     Setup26Screen(Activity a) {
         this.a = a;
         root = new LinearLayout(a);
@@ -125,12 +135,7 @@ final class Setup26Screen {
         alsoIos26 = check(sw.body, "Set up iOS 26 in the same run");
 
         // This setup: the run's download, its steps, the room
-        cancel = Ui.link(a, "Cancel", RED, v -> new android.app.AlertDialog.Builder(a)
-                .setTitle("Cancel the install?")
-                .setMessage("What was downloaded and built for it is deleted (an installed iOS 26 or watchOS stays).")
-                .setPositiveButton("Cancel install", (d, w) -> SetupService.cancel(a, SetupCancel.A26))
-                .setNegativeButton("Keep going", null)
-                .show());
+        cancel = Ui.link(a, "Cancel", RED, v -> askCancel());
         run.actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
         errorButtons = SetupScreen.logButtons(a, run.main, () -> SetupService.state.record);
         run.heading("Download");
@@ -436,6 +441,8 @@ final class Setup26Screen {
                     : s.paused ? "Paused" : "Paused: the phone is hot. It goes on by itself when it cools down.";
         } else if (running && s.paused) {
             more = "Paused: what is done stays, Resume goes on from there";
+        } else if (running && s.slowNote != null) {
+            more = s.slowNote;      // the screen is off and QEMU has slow cores only
         } else if (running && !PhoneSetup26.charging(a)) {
             more = "Not on the charger: it keeps going, and waits for the charger below 15 %";
         } else {

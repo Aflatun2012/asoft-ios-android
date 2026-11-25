@@ -1055,6 +1055,7 @@ final class PhoneSetup26 {
 
     /** Ends a setup boot: the guest's disks synced through its shell (when @con), QEMU quit; true when sync answered. */
     private static boolean endBoot(Context c, GuestConsole con) {
+        SetupService.checkCores(c, 0);      // this boot's QEMU ends: its slow-cores note goes with it
         boolean synced = con != null && con.run("sync", 180_000, 60_000) != null;
         Qmp q = Guest.qmp();
         Guest.willEnd();        // this quit is the setup's: no crash record
@@ -1227,6 +1228,7 @@ final class PhoneSetup26 {
                     throw new IOException("stopped");
                 }
                 mustRun(c, "iOS's first boot");
+                SetupService.checkCores(c, Guest.pid(c));       // screen off and slow cores only: told to the user (it throttles itself)
                 long min = (System.currentTimeMillis() - t0) / 60_000;
                 p.step("ios26:firstboot", (int) Math.min(95, min * 100 / 30), "iOS is booting for the first time (" + min + " min; on a PC about 10)");
                 if (con.says("test -e /private/var/keybags/persona.kb && test -e /private/var/keybags/usersession.kb && echo __READY__ || echo __WAIT__",
@@ -1302,6 +1304,7 @@ final class PhoneSetup26 {
                     throw new IOException("stopped");
                 }
                 mustRun(c, "iOS's second boot");
+                SetupService.checkCores(c, Guest.pid(c));
                 long min = (System.currentTimeMillis() - t0) / 60_000;
                 if (min > 60) {
                     throw new IOException("iOS showed no picture in 60 min");
@@ -1338,6 +1341,7 @@ final class PhoneSetup26 {
                     throw new IOException("stopped");
                 }
                 mustRun(c, "DataMigration");
+                SetupService.checkCores(c, Guest.pid(c));
                 long min = (System.currentTimeMillis() - t1) / 60_000;
                 // the wait is estimated by time, and it used to stop at 85 % after 60 min: a boot that went on
                 // (a slow phone, or iOS still working) looked frozen at exactly 85 % in the setup screen. Past
@@ -1429,6 +1433,7 @@ final class PhoneSetup26 {
                     throw new IOException("stopped");
                 }
                 mustRun(c, "PosterBoard's first run");
+                SetupService.checkCores(c, Guest.pid(c));
                 p.step("ios26:wallpaper", 85 + (int) ((System.currentTimeMillis() - t2) / 30_000), "PosterBoard writes its poster store");
                 sleep(10_000);
             }
@@ -1612,6 +1617,7 @@ final class PhoneSetup26 {
                     throw new IOException("stopped");
                 }
                 mustRun(c, "the watch's first boot");
+                SetupService.checkCores(c, Guest.pid(c));
                 long min = (System.currentTimeMillis() - t0) / 60_000;
                 p.step("watchos:firstboot", (int) Math.min(95, min * 100 / 20),
                         (ark ? "The watch sets its face up (" : "watchOS is booting for the first time (") + min + " min; on a PC 14)");

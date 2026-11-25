@@ -568,6 +568,52 @@ final class FirstStartDiag {
         return out;
     }
 
+    /** A core of capacity @c is fast when it has 60 % of the phone's best capacity or more (CpuPlan's rule). */
+    private static boolean isFast(int c, int bestCapacity) {
+        return c * 10 >= bestCapacity * 6;
+    }
+
+    /**
+     * True when QEMU may run on slow cores only: at least one core of @allowedList has a readable capacity and none of the
+     * readable ones is fast (same rule as coresDescribe). False when the list or the capacities cannot be read, so that
+     * a guess never tells the user something untrue.
+     */
+    static boolean onlySlowCores(String allowedList, IntUnaryOperator capacityOf, int bestCapacity) {
+        List<Integer> cores = parseCores(allowedList);
+        if (cores == null || cores.isEmpty() || bestCapacity <= 0) {
+            return false;
+        }
+        boolean readable = false;
+        for (int core : cores) {
+            int c = capacityOf.applyAsInt(core);
+            if (c < 0) {
+                continue;
+            }
+            if (isFast(c, bestCapacity)) {
+                return false;
+            }
+            readable = true;
+        }
+        return readable;
+    }
+
+    /** The note while QEMU has slow cores only after the screen went off: read when the user wakes the phone, so in the past. */
+    static final String SLOW_CORES_NOTE = "While the screen was off, Android gave the setup only the phone's slow cores, so it "
+            + "runs several times slower. Keep the screen on and this app open.";
+
+    /**
+     * The slow-cores note after a look at the phone (@current: the note so far, null without one). It appears when the
+     * screen is off and QEMU may run on slow cores only (Android gives an app the slow cores when the screen sleeps). It
+     * stays while the cores stay slow, also once the screen is on again: the user reads it after waking the phone, and
+     * the cores come back only with this app in front. It goes when QEMU has a fast core again.
+     */
+    static String slowCoresNote(String current, boolean screenOn, boolean onlySlow) {
+        if (!onlySlow) {
+            return null;
+        }
+        return screenOn ? current : SLOW_CORES_NOTE;
+    }
+
     /**
      * Which cores QEMU may run on and how fast they are, as CpuPlan ranks them (@bestCapacity: the phone's highest
      * cpu_capacity; "fast" = 60 % of it or more): "allowed cores 0-1,4-5: capacity 1024,1024,1024,1024 (4 of 4 fast,
@@ -585,7 +631,7 @@ final class FirstStartDiag {
             caps.append(caps.length() > 0 ? "," : "").append(c < 0 ? "?" : String.valueOf(c));
             if (c < 0) {
                 unreadable++;
-            } else if (c * 10 >= bestCapacity * 6) {
+            } else if (isFast(c, bestCapacity)) {
                 fast++;
             }
         }

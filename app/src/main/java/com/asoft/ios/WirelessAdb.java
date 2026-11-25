@@ -106,6 +106,20 @@ final class WirelessAdb {
         }
     }
 
+    /** The phone's "adb_wifi_enabled" setting as it stands, null when it cannot be read or is not there. */
+    private static String setting(Context c) {
+        try {
+            return android.provider.Settings.Global.getString(c.getContentResolver(), "adb_wifi_enabled");
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** True only when @setting ("adb_wifi_enabled") says off: a missing or unreadable setting is not "off". */
+    static boolean knownOff(String setting) {
+        return setting != null && setting.trim().equals("0");
+    }
+
     /**
      * Pairs the app's key with the pairing dialog at @port of this phone, with its six digits. Throws
      * AdbPairing.WrongCode for a code that did not match (the dialog is gone then: the next try needs a new one).
@@ -174,6 +188,11 @@ final class WirelessAdb {
             } catch (IOException e) {
                 // Wireless debugging was switched off and on since: another port now
             }
+        }
+        // Known to be off (after a phone restart, until the user turns it on again): no announcement will come, so
+        // the mDNS wait is skipped (the idea came from a fork, Palexi-Debug 4dd069a). Unknown is not off.
+        if (knownOff(setting(c))) {
+            throw new IOException("Wireless debugging is off (Settings > Developer options)");
         }
         int port = AdbMdns.find(c, AdbMdns.CONNECT, searchMs);
         if (port <= 0) {

@@ -12,6 +12,8 @@ final class SetupCancel {
     /** The targets a Cancel names: iOS 16 (PhoneSetup) and iOS 26 / watchOS (PhoneSetup26). */
     static final String IOS16 = "ios16";
     static final String A26 = "a26";
+    /** iOS 27's setup for the mode without root (SetupService.HOSTED27; the same word). */
+    static final String HOSTED27 = "hosted27";
 
     private SetupCancel() {
     }
@@ -19,6 +21,14 @@ final class SetupCancel {
     /** The target a Cancel is for: the one it names, else the one the service ran last (@last, State.target). */
     static String target(String named, String last) {
         return named != null ? named : last;
+    }
+
+    /**
+     * Which setup a notification's Cancel asks about: the target the notification was made for (@extra), when it is one of
+     * the three, else the one the service runs (@last, State.target). An unknown extra never reaches a Cancel, only a question.
+     */
+    static String askTarget(String extra, String last) {
+        return IOS16.equals(extra) || A26.equals(extra) || HOSTED27.equals(extra) ? extra : last;
     }
 
     /**

@@ -87,6 +87,9 @@ public class SetupActivity extends Activity {
         setContentView(root);
         pipHasIt = getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
         show();
+        if (state == null) {
+            askCancelFromNotification();
+        }
         // the home screen's "Set up iOS 26 or watchOS" (and iOS 27's panel): open at that part, not at iOS 16's. The parts
         // above it change size after the first layout, so it follows that part's place for 3 s, until the first touch
         boolean toHosted = getIntent().getBooleanExtra(EXTRA_HOSTED, false);
@@ -120,6 +123,47 @@ public class SetupActivity extends Activity {
     static final String EXTRA_IOS26 = "ios26";
     /** Intent extra: open at iOS 27 (the hosted mode's section, where it is shown). */
     static final String EXTRA_HOSTED = "hosted27";
+    /** Intent action of the setup notification's Cancel: this page asks the question first, as its own Cancel does. */
+    static final String ACTION_ASK_CANCEL = "com.asoft.ios.ASK_CANCEL";
+    /** Intent extra with it: which setup the notification belongs to (SetupCancel.IOS16 or A26). */
+    static final String EXTRA_CANCEL_TARGET = "cancel-target";
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        askCancelFromNotification();
+    }
+
+    /**
+     * The notification's Cancel opens this page, which asks "Cancel the install?" through the screen of that setup (the
+     * dialog of the screen is the one the in-page Cancel shows). The action is taken off the intent afterwards, so that a
+     * rotation or a recreate does not ask again. A Cancel never deletes without the question.
+     */
+    private void askCancelFromNotification() {
+        Intent in = getIntent();
+        if (in == null || !ACTION_ASK_CANCEL.equals(in.getAction())) {
+            return;
+        }
+        String target = SetupCancel.askTarget(in.getStringExtra(EXTRA_CANCEL_TARGET), SetupService.state.target);
+        in.setAction(null);
+        in.removeExtra(EXTRA_CANCEL_TARGET);
+        // after the page's first layout, so that the dialog opens over the page that is visible
+        ui.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            // each setup asks its own question; a target of none of the three asks nothing (never iOS 16's by default)
+            if (SetupCancel.A26.equals(target) && from26 != null) {
+                from26.askCancel();
+            } else if (SetupCancel.HOSTED27.equals(target) && hosted != null) {
+                hosted.askCancel();
+            } else if (SetupCancel.IOS16.equals(target) && fromApple != null) {
+                fromApple.askCancel();
+            }
+            // (show() builds both screens before this runs: no screen means the page is gone, and nothing is cancelled)
+        });
+    }
 
     @Override
     protected void onResume() {
