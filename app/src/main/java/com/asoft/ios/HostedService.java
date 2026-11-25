@@ -32,7 +32,9 @@ import java.util.Locale;
  * second start while this one runs is refused (xnuhost also holds a flock on run/data/xnuhost.lock). Stopped by the
  * pid in session/xnuhost.pid, after checking that process's command line (HostedRun.stop): TERM, 20 s, KILL. While it runs the
  * phone's free room is watched (HostedData.Watch): a warning when it gets low, and below the stop line the guest is turned off the
- * way Stop does, because its Data store only grows and a disk that cannot grow breaks the guest's data.
+ * way Stop does, because its Data store only grows and a disk that cannot grow breaks the guest's data. A run that drew its first
+ * picture and lived ten minutes is kept for the works report (WorksReport.keepHosted), and an end nobody asked for leaves a crash
+ * record with xnuhost's log (CrashReport.captureHosted), as the QEMU guests' runs do.
  */
 public class HostedService extends Service {
     private static final String CHANNEL = "hosted";
@@ -64,6 +66,16 @@ public class HostedService extends Service {
 
     /** Room xnuhost's Data store needs on top of the image set (five runs made it 2.7 GB). */
     static final long MIN_FREE_BYTES = 1_500_000_000L;
+
+    /**
+     * iOS 27's number where the QEMU guests have Guest.IOS16 / IOS26 / WATCH: its crash records (CrashReport.captureHosted, the
+     * "os" of the record and its notice) and its works report (WorksReport). Not 27: that is the watch's.
+     */
+    static final int OS = 127;
+    /** How often a run that counts for the works report updates what it kept (WorksReport.keepHosted), in ms. */
+    private static final long WORKS_EVERY_MS = 60_000;
+    /** The system destroyed the service while xnuhost ran and onDestroy sent it TERM: the run's end is told as that. */
+    private static volatile boolean endedByDestroy;
 
     private PowerManager.WakeLock wakeLock;
     /**
@@ -241,8 +253,9 @@ public class HostedService extends Service {
             warned = intent != null && intent.getBooleanExtra(EXTRA_WARNED, false);
         }
         foreground("Starting iOS 27");
-        // a new run: what the last one's end left in the shade is old news
+        // a new run: what the last one's end left in the shade is old news, and so is its crash notice (CrashReport)
         Quiet.run(this, "hosted end notification", () -> getSystemService(NotificationManager.class).cancel(NOTIFICATION_END));
+        CrashReport.startedAgain(this, OS);
         if (wakeLock == null) {
             wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "asoft:hosted");
             wakeLock.acquire();
@@ -311,6 +324,11 @@ public class HostedService extends Service {
         }
         File root = HostedRun.root(this);
         int pid;
+        // what a record of this run's end and the works report take from its start
+        long appLogAt = new File(Guest.runDir(this), "app.txt").length();
+        int ramMiB = HostedPrefs.ramMiB(this);
+        String screen = HostedPrefs.renderLabel(HostedPrefs.renderFast(this));
+        endedByDestroy = false;
         try {
             HostedRun.prepare(root);
             // the overlay mode's files for the phone's hardware (battery tree before xnuhost starts, vibration while it runs)
@@ -335,7 +353,7 @@ public class HostedService extends Service {
             sets.addAll(HostedNet.sets(this));
             note(HostedNet.startNote(sets));
             List<String> cmd = HostedRun.command(HostedRun.engineFile(this).getPath(), HostedRun.image(root),
-                    HostedRun.data(root), HostedRun.session(root), HostedPrefs.ramMiB(this), sets);
+                    HostedRun.data(root), HostedRun.session(root), ramMiB, sets);
             note(HostedRun.audioNote(HostedRun.engineFile(this), runtimeJson()));
             if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                 // a measuring run of a dev build: an input script, the frame counter (HostedPrefs.devArgs)
@@ -361,12 +379,17 @@ public class HostedService extends Service {
             return;
         }
         childPid = pid;
+        long startedMs = System.currentTimeMillis();
         // the run marker (committed): if Android ends the app with this run, the next process settles the "Last run" line from it
-        HostedPrefs.setRunStarted(this, System.currentTimeMillis(), limitState.name());
+        HostedPrefs.setRunStarted(this, startedMs, limitState.name());
         long t0 = SystemClock.elapsedRealtime();
         File ready = new File(HostedRun.session(root), "ready");
         boolean sawReady = false;
         long lowestAvailKb = -1, nextSample = t0;
+        // the works report's figures: the first picture (s after the spawn), the highest thermal status, when it is next kept
+        int readyS = -1, thermalMax = -1;
+        long nextWorks = t0;
+        PowerManager pm = getSystemService(PowerManager.class);
         // the room watch: xnuhost's Data store only grows, and a disk that cannot grow breaks the guest's data
         HostedData.Watch watch = new HostedData.Watch();
         long nextWatch = t0, outOfRoom = -1;
@@ -376,7 +399,8 @@ public class HostedService extends Service {
                 if (STARTING.equals(state)) {
                     state = RUNNING;
                 }
-                note("first frame " + (SystemClock.elapsedRealtime() - t0) / 1000 + " s after the start");
+                readyS = (int) ((SystemClock.elapsedRealtime() - t0) / 1000);
+                note("first frame " + readyS + " s after the start");
             }
             long now = SystemClock.elapsedRealtime();
             if (now >= nextSample) {
@@ -384,7 +408,16 @@ public class HostedService extends Service {
                 if (kb > 0 && (lowestAvailKb < 0 || kb < lowestAvailKb)) {
                     lowestAvailKb = kb;
                 }
+                if (pm != null) {
+                    thermalMax = Math.max(thermalMax, pm.getCurrentThermalStatus());
+                }
                 nextSample = now + SAMPLE_MS;
+            }
+            // the works report: a run that drew its first picture and lived WorksRun.GOOD_ALIVE_S counts (WorksRun.hosted), then
+            // its figures are kept up to date
+            if (sawReady && now >= nextWorks && now - t0 >= WorksRun.GOOD_ALIVE_S * 1000L) {
+                nextWorks = now + WORKS_EVERY_MS;
+                keepWorks(readyS, (int) ((now - t0) / 1000), ramMiB, screen, thermalMax, lowestAvailKb);
             }
             if (now >= nextWatch && !STOPPING.equals(state)) {
                 nextWatch = now + HostedData.WATCH_MS;
@@ -439,7 +472,36 @@ public class HostedService extends Service {
             startError = how + lastLogLines(root);
             ui.post(() -> Toast.makeText(this, startError, Toast.LENGTH_LONG).show());
         }
+        long ranMs = SystemClock.elapsedRealtime() - t0;
+        // the works report's last figures first: a crash record written after them marks the run (WorksReport.crashed)
+        if (sawReady && ranMs >= WorksRun.GOOD_ALIVE_S * 1000L) {
+            keepWorks(readyS, (int) (ranMs / 1000), ramMiB, screen, thermalMax, lowestAvailKb);
+        }
+        // the record of an end nobody asked for, as the QEMU guests have it; before the service lets go, because the next start
+        // moves xnuhost's log aside (HostedRun.prepare) and none can start before finishRun
+        HostedCrash.End end = new HostedCrash.End();
+        end.rawStatus = status;
+        end.asked = asked;
+        end.serviceGone = endedByDestroy;
+        end.how = how;
+        end.startedMs = startedMs;
+        end.endedMs = System.currentTimeMillis();
+        end.firstFrameS = readyS;
+        end.ramMiB = ramMiB;
+        end.screen = screen;
+        end.limitAtStart = atStart.name();
+        end.limitAtEnd = atKill.name();
+        end.lowestAvailKb = lowestAvailKb;
+        Quiet.run(this, "hosted crash record", () -> CrashReport.captureHosted(this, end, new File(HostedRun.out(root), HostedRun.LOG),
+                HostedRun.engineFile(this).getPath(), appLogAt));
         finishRun();
+    }
+
+    /** WorksReport.keepHosted with the limit's state at the start; a failure there costs the report only, never the run. */
+    private void keepWorks(int readyS, int aliveS, int ramMiB, String screen, int thermalMax, long lowestAvailKb) {
+        String limit = limitState.name();
+        Quiet.run(this, "hosted works report", () -> WorksReport.keepHosted(this, readyS, aliveS, ramMiB, screen, thermalMax,
+                lowestAvailKb < 0 ? -1 : lowestAvailKb / 1024, limit));
     }
 
     /** The run is over, however it went: the state goes back to idle and the service lets go of its notification and wake lock. */
@@ -497,6 +559,7 @@ public class HostedService extends Service {
         // the service goes while xnuhost runs (the system ended it): the guest is not left without a stop
         int pid = childPid;
         if (pid > 0 && HostedRun.livePid(HostedRun.session(HostedRun.root(this)), PROC) == pid) {
+            endedByDestroy = true;
             Render.terminate(pid);
             note("service destroyed while xnuhost " + pid + " ran: TERM sent");
         }

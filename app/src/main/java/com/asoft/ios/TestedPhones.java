@@ -10,15 +10,22 @@ import java.util.Map;
  * "is this phone on it". Pure: no Android in here (TestedPhonesTest).
  *
  * A row has a SoC (empty = any), a GPU name or, in a row without a SoC, a GPU family ("Mali": every Mali), the
- * guests it is about (empty = all of them: "ios26", "ios16", "watch") and a state, "works" or "fails". The device key
- * of a phone is its SoC, plus its GPU for iOS 26 and the watch; iOS 16 does not use the GPU, so its key is the SoC.
+ * guests it is about (empty = all of them: "ios26", "ios16", "watch", "ios27") and a state, "works" or "fails". The device
+ * key of a phone is its SoC, plus its GPU for iOS 26 and the watch; iOS 16 does not use the GPU, so its key is the SoC.
+ * iOS 27 (the hosted XNU mode) uses the GPU, but only an Adreno one (HostedGate), which a Qualcomm SoC names by itself, so
+ * its key is the SoC too: it does not wait for the iOS 26 GPU check's name of the GPU.
  */
 final class TestedPhones {
     private TestedPhones() {}
 
     static final String URL = "https://raw.githubusercontent.com/alpersamur3/asoft-ios-android/main/devices.json";
 
-    static final String IOS26 = "ios26", IOS16 = "ios16", WATCH = "watch";
+    static final String IOS26 = "ios26", IOS16 = "ios16", WATCH = "watch", IOS27 = "ios27";
+
+    /** Whether @guest's device key has the GPU's name in it (iOS 26 and the watch); iOS 16's and iOS 27's is the SoC alone. */
+    static boolean gpuKey(String guest) {
+        return IOS26.equals(guest) || WATCH.equals(guest);
+    }
 
     enum Verdict { NONE, WORKS, FAILS }
 
@@ -86,13 +93,13 @@ final class TestedPhones {
         if (!e.os.isEmpty() && !e.os.contains(guest)) {
             return false;
         }
-        boolean needGpu = !IOS16.equals(guest);
+        boolean needGpu = gpuKey(guest);
         if (!e.soc.isEmpty()) {
             // a row with a SoC is about that SoC: its GPU only has to be the same name where the guest uses one
             return !norm(soc).isEmpty() && norm(e.soc).equals(norm(soc))
                     && (!needGpu || e.gpu.isEmpty() || norm(e.gpu).equals(norm(gpu)));
         }
-        // a row without a SoC is a GPU family ("Mali", "PowerVR"): any GPU whose name has it in; iOS 16 has no GPU key
+        // a row without a SoC is a GPU family ("Mali", "PowerVR"): any GPU whose name has it in; iOS 16 and iOS 27 have no GPU key
         return needGpu && !norm(gpu).isEmpty() && norm(gpu).contains(norm(e.gpu));
     }
 

@@ -2,6 +2,7 @@ package com.asoft.ios;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -126,6 +127,82 @@ public class WorksTextTest {
         String body = WorksText.body(WorksText.facts(i));
         assertTrue(body.contains("\nGPU: not used by this guest\n"));
         assertTrue(body.contains("\nGuest: iOS 16, 7168 MiB RAM\n"));
+    }
+
+    /** iOS 27's report, as WorksReport.show fills it: no QEMU, the gate's facts instead. */
+    private static WorksText.In in27() {
+        WorksText.In i = in();
+        i.guest = "ios27";
+        i.driver = "Turnip 25.1";       // the iOS 26 check's Vulkan driver: not iOS 27's, so not in its report
+        i.kernel = "6.6.30-android15-8-gabc";
+        i.engineCheck = "ran, exit 0, page 4096, VA 39 bits, PAC yes, exec memfd yes, seccomp yes, max_map_count 0, verdict ok";
+        i.run = WorksRun.hosted("0.1.6", 72, 725, 4096, "Full", 2, 1300, "LIFTED");
+        SetupTimes t = new SetupTimes(0);
+        t.step("Download iOS 27", 0);
+        t.step("Make the kernel", 2_400_000);
+        t.finish(2_640_000);
+        i.setup = SetupTimes.fromJson(t.toJson());
+        return i;
+    }
+
+    @Test
+    public void ios27TitleAndFacts() {
+        assertEquals("Works: Samsung SM-S938B (SM8750, Adreno (TM) 830): iOS 27",
+                WorksText.title("Samsung SM-S938B", "SM8750", "Adreno (TM) 830", "ios27"));
+        assertEquals("Works: Samsung SM-S938B (SM8750): iOS 27", WorksText.title("Samsung SM-S938B", "SM8750", "", "ios27"));
+        String body = WorksText.body(WorksText.facts(in27()));
+        assertTrue(body.startsWith(WorksText.INTRO + "\n\nApp: 0.1.6 (8)\nAndroid: 16 (SDK 36)\nPhone RAM: 11.7 GB\nSoC: SM8750\n"));
+        assertTrue(body, body.contains("\nGPU: Adreno (TM) 830, through the kernel's KGSL driver\n"));
+        assertFalse(body.contains("Turnip"));
+        assertTrue(body.contains("\nKernel: 6.6.30-android15-8-gabc\n"));
+        assertTrue(body.contains("\nEngine check: ran, exit 0, page 4096, VA 39 bits, PAC yes, exec memfd yes, seccomp yes,"
+                + " max_map_count 0, verdict ok\n"));
+        assertTrue(body.contains("\nChild process limit: lifted through adb\n"));
+        assertTrue(body.contains("\nGuest: iOS 27 (xnuhost), 4096 MiB RAM, screen Full\n"));
+        assertTrue(body.contains("\nSetup: 44 min in total (Download iOS 27 40 min, Make the kernel 4 min)\n"));
+        assertTrue(body.contains("\nBoot: iOS drew its first picture 1 min 12 s after xnuhost started\n"));
+        assertTrue(body.contains("\nThermal: 2 (moderate) at the highest during the run\n"));
+        assertTrue(body.contains("\nRan: 12 min 5 s when this was written\n"));
+        assertTrue(body.contains("\nMemAvailable: 1300 MB at the lowest\n"));
+        // what iOS 27 does not have is left out, not said as unknown
+        for (String none : new String[] {"QEMU", "vCPUs", "Live view", "Quick-save", "Cold boot"}) {
+            assertFalse(none, body.contains(none));
+        }
+        assertTrue(body.endsWith("\n\nAnything that does not work: "));
+    }
+
+    @Test
+    public void ios27WhatIsNotKnownIsSaidSo() {
+        WorksText.In i = in27();
+        i.gpu = "";
+        i.kernel = "";
+        i.engineCheck = "";
+        i.run.limit = "";
+        i.setup = null;
+        String body = WorksText.body(WorksText.facts(i));
+        assertTrue(body.contains("\nGPU: Adreno (its name comes from the iOS 26 GPU check, not run here), through the kernel's KGSL driver\n"));
+        assertTrue(body.contains("\nKernel: unknown\n"));
+        assertTrue(body.contains("\nEngine check: not kept\n"));
+        assertTrue(body.contains("\nChild process limit: unknown\n"));
+        assertFalse(body.contains("Setup:"));
+    }
+
+    @Test
+    public void limitWordsForEveryState() {
+        for (HostedPhantom.State s : HostedPhantom.State.values()) {
+            assertNotEquals(s.name(), "unknown", WorksText.limitWords(s.name()));
+        }
+        assertEquals("unknown", WorksText.limitWords(""));
+        assertEquals("unknown", WorksText.limitWords(null));
+        assertEquals("on and cannot be lifted on this phone (started from the warning)", WorksText.limitWords("CANNOT_LIFT"));
+    }
+
+    @Test
+    public void ios27BodyHoldsNoIdentifiers() {
+        String body = WorksText.body(WorksText.facts(in27())).toLowerCase(java.util.Locale.ROOT);
+        for (String bad : new String[] {"serial", "android id", "ssaid", "/data/", "/storage/", "@", "http", "ip address"}) {
+            assertFalse(bad, body.contains(bad));
+        }
     }
 
     @Test

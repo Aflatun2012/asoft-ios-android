@@ -1,6 +1,7 @@
 package com.asoft.ios;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -79,6 +80,27 @@ public class TestedPhonesTest {
         assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(l, "SM8750", "something else", "ios16"));
         // a GPU family row does not speak for iOS 16: it uses no GPU
         assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "MT6985", "Mali-G720", "ios16"));
+    }
+
+    @Test
+    public void ios27KeyIsTheSocAloneAndOnlyARowNamingIt() {
+        List<TestedPhones.Entry> l = TestedPhones.parse(SEED);
+        assertTrue(TestedPhones.gpuKey("ios26"));
+        assertTrue(TestedPhones.gpuKey("watch"));
+        assertFalse(TestedPhones.gpuKey("ios16"));
+        assertFalse(TestedPhones.gpuKey("ios27"));
+        // the S25's row is about iOS 26, iOS 16 and the watch: iOS 27 is not on it
+        assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "SM8750", "Adreno (TM) 830", "ios27"));
+        List<TestedPhones.Entry> with = TestedPhones.parse("{\"devices\":["
+                + "{\"soc\":\"SM8750\",\"gpu\":\"Adreno (TM) 830\",\"os\":[\"ios27\"],\"state\":\"works\"},"
+                + "{\"soc\":\"\",\"gpu\":\"Adreno\",\"os\":[],\"state\":\"fails\"}]}");
+        // a row with the SoC matches whether or not the GPU's name is known (the iOS 26 GPU check need not have run)
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(with, "SM8750", "", "ios27"));
+        assertEquals(TestedPhones.Verdict.WORKS, TestedPhones.lookup(with, "SM8750", "Adreno (TM) 830", "ios27"));
+        // a GPU family row has no SoC, and iOS 27's key has no GPU: it does not match
+        assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(with, "SM8650", "Adreno (TM) 750", "ios27"));
+        // and the Mali/PowerVR/Xclipse rows of the seed are about iOS 26 and the watch only
+        assertEquals(TestedPhones.Verdict.NONE, TestedPhones.lookup(l, "MT6985", "Mali-G720", "ios27"));
     }
 
     @Test

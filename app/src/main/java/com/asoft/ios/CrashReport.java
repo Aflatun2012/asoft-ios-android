@@ -56,7 +56,8 @@ import java.util.TreeSet;
  * place (files/run/records, the newest MAX_KEPT kept, each at most MAX_BYTES; Installer.remove leaves them):
  *   guest  a QEMU that ended by itself (reims gave up on a GPU format, a panic, Android's memory killer): QEMU's
  *          stderr, which says why and which the next start overwrites, with the run's app log (captureAsync).
- *          A notification says so, and the screens offer "Report this crash" until that system starts again.
+ *          A notification says so, and the screens offer "Report this crash" until that system starts again. iOS 27's
+ *          xnuhost (the hosted mode, HostedService) has the same kind: its log in place of the stderr (captureHosted).
  *   setup  a setup step or an import that failed (SetupRecord): the helper VM's console and stderr, how it ended.
  *   app    the app's own process that died (AppExit): a Java crash's stack trace, or Android's reason for
  *          closing the app while a guest or a setup ran.
@@ -71,11 +72,13 @@ final class CrashReport {
     static final String REPO = "alpersamur3/asoft-ios-android";
     /**
      * The issue link's length. Signed out, GitHub sends the link to its sign-in page as return_to, encoded once
-     * more, and drops it when that gets too long (measured 2026-11-10: kept up to a 7,695-character redirect,
-     * dropped at ~7,970), so the user would sign in and land on GitHub's home page. Encoded once more a link
-     * grows at most 5/3 (%XX becomes %25XX): 4,500 stays under that. What does not fit waits on the clipboard.
+     * more, and that page fails ("Whoops, something went wrong!") when it gets too long: ReportPack.MAX_SIGN_IN (6,000)
+     * is what it safely carries (measured 2026-11-24; the 2026-11-10 figure of 7,695 was the redirect's alone). Encoded
+     * once more a link grows at most 5/3 (%XX becomes %25XX): 3,600 stays under that. The works report keeps to it; a
+     * crash report measures the link as the sign-in page carries it and packs what its text has no room for
+     * (CrashText.fitBodyPacked), so nothing waits on the clipboard.
      */
-    static final int MAX_URL = 4500;
+    static final int MAX_URL = 3600;
     /** Records kept, of every kind together, and the size of one (a QEMU's stderr can run to tens of MB). */
     static final int MAX_KEPT = 10, MAX_BYTES = 200_000;
     static final String GUEST = "guest", SETUP = "setup", APP = "app";
@@ -375,6 +378,51 @@ final class CrashReport {
         notify(c, id, guest, crash, cause);
     }
 
+    /**
+     * The record of iOS 27's end (HostedService's run thread, before the service lets go: the next start moves xnuhost's log
+     * aside, and none can come before): xnuhost's log in place of QEMU's stderr, the app log of the run from @appLogOffset,
+     * and HostedCrash's header. As for a QEMU guest: a crash marks the works report's kept run, and the notice and the panel's
+     * "Report this crash" show it until iOS 27 starts again. Nothing for a stop that was asked for.
+     */
+    static void captureHosted(Context c, HostedCrash.End e, File log, String engine, long appLogOffset) {
+        if (!HostedCrash.recorded(e)) {
+            return;
+        }
+        List<String> ev;
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(log), StandardCharsets.UTF_8))) {
+            ev = CrashText.evidence(in, HostedCrash.TAIL, HostedCrash.MAX_KEPT, HostedCrash::notable, HostedCrash.KIND);
+        } catch (IOException ex) {
+            ev = new ArrayList<>(Collections.singletonList("(" + log.getName() + " could not be read: " + ex.getMessage() + ")"));
+        }
+        List<String> app = appLog(c, appLogOffset, -1, 150);
+        String fatal = HostedCrash.fatalLine(ev);
+        String cause = HostedCrash.cause(e, fatal, HostedCrash.stopLine(ev), HostedCrash.lastLine(ev));
+        HostedCrash.Phone p = new HostedCrash.Phone();
+        p.app = appVersion(c);
+        p.engine = engine(c, engine);
+        p.phone = phone();
+        p.phantom = phantomLimit(c);
+        p.memory = memory(c);
+        p.thermal = thermal(c);
+        int os = HostedService.OS;
+        LinkedHashMap<String, String> h = HostedCrash.header(os, e, cause, fatal, p);
+        LinkedHashMap<String, List<String>> s = new LinkedHashMap<>();
+        s.put(CrashText.XNUHOST_LOG, ev);
+        s.put(CrashText.RUN_APPLOG, app);
+        String id = write(c, GUEST, "xnuhost", e.endedMs, h, s, "last-crash.txt", false);
+        if (id == null) {
+            return;
+        }
+        boolean crash = HostedCrash.crash(e);
+        if (crash) {
+            WorksReport.crashed(c, os);
+        }
+        String said = "crash: " + HostedCrash.GUEST + " xnuhost " + h.get("status") + ": " + cause;
+        AppLog.note(c, said.length() > 300 ? said.substring(0, 300) : said);
+        prefs(c).edit().putString("pending." + os, id).putInt("notified", os).commit();
+        notify(c, id, HostedCrash.GUEST, crash, cause);
+    }
+
     /** "12 min 4 s" */
     static String duration(long ms) {
         long s = Math.max(0, ms / 1000);
@@ -643,6 +691,9 @@ final class CrashReport {
         r.facts.putAll(p.header);
         r.sections.putAll(p.sections);
         List<String> err = p.sections.get(CrashText.QEMU_STDERR), app = p.sections.get(CrashText.RUN_APPLOG);
+        if (err == null) {
+            err = p.sections.get(CrashText.XNUHOST_LOG);       // iOS 27's record: the engine's log in the same place
+        }
         r.stderr = err == null ? new ArrayList<>() : err;
         r.app = app == null ? new ArrayList<>() : app;
         r.id = r.fact("id");
@@ -702,7 +753,8 @@ final class CrashReport {
 
     /** The pending notices of every system in one string, for a screen to see that one came or went. */
     static String pendingKey(Context c) {
-        return pendingId(c, Guest.IOS26) + " " + pendingId(c, Guest.WATCH) + " " + pendingId(c, Guest.IOS16);
+        return pendingId(c, Guest.IOS26) + " " + pendingId(c, Guest.WATCH) + " " + pendingId(c, Guest.IOS16) + " "
+                + pendingId(c, HostedService.OS);
     }
 
     /** @os's newest record while its notice stands (until @os is started again), else null. */
@@ -789,7 +841,8 @@ final class CrashReport {
 
     /**
      * The issue's body for @r, scrubbed: the fatal line (else the cause), the facts, and the logs. @forUrl:
-     * shortened to fit GitHub's link (CrashText.fitBody), else whole, for the clipboard.
+     * for GitHub's link (CrashText.fitBodyPacked: the newest lines as text, more in a packed block), else whole, for
+     * the screen that shows it and Copy.
      */
     static String report(Context c, Record r, boolean forUrl) {
         Map<String, String> pre = prefixes(c);
@@ -804,12 +857,25 @@ final class CrashReport {
             facts.put("Phone", r.fact("phone"));
             facts.put("Memory", r.fact("memory"));
             facts.put("Thermal", r.fact("thermal"));
+            // iOS 27's own (HostedCrash.header); a QEMU guest's record has none of them
+            boolean hosted = r.sections.containsKey(CrashText.XNUHOST_LOG);
+            if (hosted) {
+                facts.put("Child process limit", r.fact("limit"));
+                facts.put("First picture", r.fact("first_picture"));
+                facts.put("Lowest MemAvailable", r.fact("lowest_memavailable"));
+            }
             for (Map.Entry<String, String> f : facts.entrySet()) {
                 f.setValue(CrashText.scrub(f.getValue(), pre));
             }
-            String what = r.guest + (r.crash ? " crashed" : " stopped by itself") + " after " + r.uptime + "; QEMU ended with " + r.status;
+            String what = r.guest + (r.crash ? " crashed" : " stopped by itself") + " after " + r.uptime + "; "
+                    + (hosted ? "xnuhost" : "QEMU") + " ended with " + r.status;
             List<String> err = scrubAll(r.stderr, pre), app = scrubAll(r.app, pre);
-            return forUrl ? CrashText.fitBody(REPO, reportTitle(r), facts, what, cause, err, app, MAX_URL)
+            if (hosted) {
+                List<CrashText.Block> blocks = CrashText.hostedBlocks(err, app);
+                return forUrl ? CrashText.fitBodyPacked(REPO, reportTitle(r), facts, what, cause, blocks, ReportPack.MAX_SIGN_IN)
+                        : CrashText.body(facts, what, cause, blocks, false);
+            }
+            return forUrl ? CrashText.fitBodyPacked(REPO, reportTitle(r), facts, what, cause, err, app, ReportPack.MAX_SIGN_IN)
                     : CrashText.body(facts, what, cause, err, app, false);
         }
         for (Map.Entry<String, String> f : r.facts.entrySet()) {
@@ -825,7 +891,7 @@ final class CrashReport {
             blocks.add(new CrashText.Block(label(n), scrubAll(s.getValue(), pre), weight));
         }
         String what = CrashText.scrub(r.summary(), pre), cause = CrashText.scrub(r.cause, pre);
-        return forUrl ? CrashText.fitBody(REPO, reportTitle(r), facts, what, cause, blocks, MAX_URL)
+        return forUrl ? CrashText.fitBodyPacked(REPO, reportTitle(r), facts, what, cause, blocks, ReportPack.MAX_SIGN_IN)
                 : CrashText.body(facts, what, cause, blocks, false);
     }
 
@@ -846,14 +912,14 @@ final class CrashReport {
     }
 
     /**
-     * "Report on GitHub": the new issue page with @r filled in (what fits the link), the whole report on the
-     * clipboard for what did not. The user reads it there and submits it, or not. Off the UI thread: it scrubs.
+     * "Report on GitHub": the new issue page with @r filled in, its logs packed where the text has no room (nothing
+     * is put on the clipboard: an issue sent without pasting it lacked the logs). The user reads it there and submits
+     * it, or not. Off the UI thread: it scrubs.
      */
     static void openIssue(Activity a, Record r) {
         once(a, CrashText.reportKey(today(), r.kind, r.cause), () -> new Thread(() -> {
-            String title = reportTitle(r), all = title + "\n\n" + report(a, r, false);
-            String url = CrashText.issueUrl(REPO, title, report(a, r, true));
-            a.runOnUiThread(() -> issueNow(a, all, url));
+            String url = CrashText.issueUrl(REPO, reportTitle(r), report(a, r, true));
+            a.runOnUiThread(() -> issueNow(a, url));
         }, "report-issue").start());
     }
 
@@ -899,9 +965,9 @@ final class CrashReport {
                 clean.add(b.with(scrubAll(b.lines, pre)));
             }
             String w = CrashText.scrub(what, pre), cs = CrashText.scrub(cause, pre);
-            String all = title + "\n\n" + CrashText.body(facts, w, cs, clean, false);
-            String url = CrashText.issueUrl(REPO, title, CrashText.fitBody(REPO, title, facts, w, cs, clean, MAX_URL));
-            a.runOnUiThread(() -> issueNow(a, all, url));
+            String url = CrashText.issueUrl(REPO, title,
+                    CrashText.fitBodyPacked(REPO, title, facts, w, cs, clean, ReportPack.MAX_SIGN_IN));
+            a.runOnUiThread(() -> issueNow(a, url));
         }, "report-issue").start();
     }
 
@@ -916,13 +982,10 @@ final class CrashReport {
                 new ArrayList<CrashText.Block>(), false)));
     }
 
-    private static void issueNow(Activity a, String all, String url) {
+    private static void issueNow(Activity a, String url) {
         if (a.isFinishing() || a.isDestroyed()) {
             return;
         }
-        // the link holds what fits; the whole report waits on the clipboard
-        copy(a, all);
-        Toast.makeText(a, "Opening GitHub. The whole log is also on the clipboard, if the issue needs it.", Toast.LENGTH_LONG).show();
         open(a, url);
     }
 
@@ -1043,10 +1106,8 @@ final class CrashReport {
         new AlertDialog.Builder(a)
                 .setTitle("Report: " + r.summary())
                 .setView(sv)
-                .setPositiveButton("Open on GitHub", (dl, w) -> once(a, CrashText.reportKey(today(), r.kind, r.cause), () -> {
-                    copy(a, all);
-                    open(a, CrashText.issueUrl(REPO, title, report(a, r, true)));
-                }))
+                .setPositiveButton("Open on GitHub", (dl, w) -> once(a, CrashText.reportKey(today(), r.kind, r.cause),
+                        () -> open(a, CrashText.issueUrl(REPO, title, report(a, r, true)))))
                 .setNeutralButton("Copy", (dl, w) -> {
                     copy(a, all);
                     Toast.makeText(a, "Copied", Toast.LENGTH_SHORT).show();
