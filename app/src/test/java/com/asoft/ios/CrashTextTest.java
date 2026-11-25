@@ -778,6 +778,37 @@ public class CrashTextTest {
     }
 
     @Test
+    public void aCleanDiskStatisticsLineIsNotTheCause() {
+        String clean = "11-22 09:15:40 disk root: reads 4 (failed 0), writes 71 (failed 0), flushes 4 (failed 0)";
+        // the only "failed" line of the log is the healthy end-of-run statistics: nothing to report (issue #338)
+        assertNull(CrashText.telling(Arrays.asList(
+                "11-22 09:10:00 guest: start",
+                clean,
+                "11-22 09:15:41 update check: nothing newer than 0.1.7")));
+        // an earlier real stop is what is reported, not the statistics after it
+        assertEquals("setup stopped: Not enough room: 1.4 GB free, about 26.5 GB needed", CrashText.telling(Arrays.asList(
+                "11-22 09:00:00 setup stopped: Not enough room: 1.4 GB free, about 26.5 GB needed",
+                clean)));
+        // other devices and bigger numbers are the same line
+        assertNull(CrashText.telling(Arrays.asList(
+                "11-22 09:15:40 disk data: reads 120345 (failed 0), writes 98 (failed 0), flushes 0 (failed 0)")));
+    }
+
+    @Test
+    public void aDiskStatisticsLineWithFailedOperationsIsStillTheCause() {
+        for (String line : new String[] {
+                "disk root: reads 4 (failed 2), writes 71 (failed 0), flushes 4 (failed 0)",
+                "disk root: reads 4 (failed 0), writes 71 (failed 1), flushes 4 (failed 0)",
+                "disk root: reads 4 (failed 0), writes 71 (failed 0), flushes 4 (failed 10)"}) {
+            assertEquals(line, CrashText.telling(Arrays.asList("11-22 09:15:40 " + line)));
+            // it is picked over an earlier real line, too
+            assertEquals(line, CrashText.telling(Arrays.asList("11-22 09:00:00 app crash: x", "11-22 09:15:40 " + line)));
+        }
+        assertEquals("Disk root: reads 4 (failed 2), writes 71 (failed 0), flushes 4 (failed 0)", CrashText.logTitle(
+                CrashText.telling(Arrays.asList("11-22 09:15:40 disk root: reads 4 (failed 2), writes 71 (failed 0), flushes 4 (failed 0)"))));
+    }
+
+    @Test
     public void theSameReportTwiceInOneDayIsRemembered() {
         String a = CrashText.reportKey("2026-11-14", "setup", "Not enough room: 1.4 GB free");
         assertEquals(a, CrashText.reportKey("2026-11-14", "setup", " Not enough room: 1.4 GB free "));
