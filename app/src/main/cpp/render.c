@@ -139,11 +139,12 @@ Java_com_asoft_ios_Render_readFrame(JNIEnv *env, jclass cls, jlong off, jbyteArr
  * fork + exec of QEMU with @argv and @envp in the directory @cwd, stdout and stderr to @log, keeping
  * ram_fd. Java's ProcessBuilder closes every descriptor but 0-2 in the child, hence this. @cwd is the
  * app's files dir: the app's libslirp reads its DNS servers from a relative resolv.conf there
- * (patch-slirp.py, Guest.writeResolvConf), under either package name.
+ * (patch-slirp.py, Guest.writeResolvConf), under either package name. @jsync opens the log O_DSYNC: each line
+ * QEMU writes is on the disk when its write returns (RestartTrace).
  */
 JNIEXPORT jint JNICALL
 Java_com_asoft_ios_Render_spawn(JNIEnv *env, jclass cls, jobjectArray jargv, jobjectArray jenvp, jstring jlog,
-                                jstring jcwd)
+                                jstring jcwd, jboolean jsync)
 {
     int na = (*env)->GetArrayLength(env, jargv), ne = (*env)->GetArrayLength(env, jenvp);
     char **argv = calloc(na + 1, sizeof(char *)), **envp = calloc(ne + 1, sizeof(char *));
@@ -160,7 +161,7 @@ Java_com_asoft_ios_Render_spawn(JNIEnv *env, jclass cls, jobjectArray jargv, job
         (*env)->ReleaseStringUTFChars(env, s, c);
     }
     const char *lc = (*env)->GetStringUTFChars(env, jlog, NULL);
-    int log = open(lc, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    int log = open(lc, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | (jsync ? O_DSYNC : 0), 0600);
     (*env)->ReleaseStringUTFChars(env, jlog, lc);
     int null = open("/dev/null", O_RDONLY | O_CLOEXEC);
     const char *cc = (*env)->GetStringUTFChars(env, jcwd, NULL);

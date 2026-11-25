@@ -117,6 +117,8 @@ final class AppExit {
             any |= now.containsKey(w);
         }
         if (!any) {
+            // not synced: this is the end of a run, often on the UI thread (stop). A phone that restarts within the
+            // next seconds may bring the marker back, and with it a "phone restarted" record of a run that had ended
             f.delete();
             return;
         }
@@ -128,10 +130,29 @@ final class AppExit {
         File tmp = new File(f.getPath() + ".tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) {
             p.store(o, "what the app was doing (AppExit)");
+            // on the disk before the rename: a phone that restarts 20 s after a start otherwise finds no marker
+            // (or a stale one), and then no "phone restarted" record, which is what arms RestartTrace
+            o.flush();
+            o.getFD().sync();
         } catch (IOException e) {
             return;
         }
         tmp.renameTo(f);
+        syncDir(f.getParentFile());
+    }
+
+    /** The directory's entry (the rename) on the disk too; where that fails the marker is as durable as before. */
+    private static void syncDir(File dir) {
+        try {
+            java.io.FileDescriptor fd = android.system.Os.open(dir.getPath(), android.system.OsConstants.O_RDONLY, 0);
+            try {
+                android.system.Os.fsync(fd);
+            } finally {
+                android.system.Os.close(fd);
+            }
+        } catch (android.system.ErrnoException ignored) {
+            // as durable as before
+        }
     }
 
     private static Properties load(File f) {
@@ -415,7 +436,8 @@ final class AppExit {
             if (updated) {
                 AppLog.note(c, "app exit: the app was updated while " + activity + ": no record");
             } else if (restarted && (forMarker == null || Build.VERSION.SDK_INT < 30)) {
-                AppLog.note(c, "app exit: the phone restarted while " + activity + ": no record");
+                AppLog.note(c, RestartTrace.restartLine(activity));
+                AppLog.sync(c);
             } else if (Build.VERSION.SDK_INT < 30) {
                 record(c, old, null, CrashText.EXIT_NOT_KEPT, logEnd);
             } else if (forMarker == null) {
