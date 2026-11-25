@@ -54,7 +54,7 @@ final class TestedPhones {
     }
 
     /** A GPU name as a key: norm, without the "Turnip " in front ("Turnip Adreno (TM) 735" is "Adreno (TM) 735"). */
-    static String gpuKey(String s) {
+    static String gpuName(String s) {
         String k = norm(s);
         return k.startsWith("turnip") && k.length() > "turnip".length() ? k.substring("turnip".length()) : k;
     }
@@ -104,7 +104,7 @@ final class TestedPhones {
         if (!e.soc.isEmpty()) {
             // a row with a SoC is about that SoC: its GPU only has to be the same name where the guest uses one
             return !norm(soc).isEmpty() && norm(e.soc).equals(norm(soc))
-                    && (!needGpu || e.gpu.isEmpty() || gpuKey(e.gpu).equals(gpuKey(gpu)));
+                    && (!needGpu || e.gpu.isEmpty() || gpuName(e.gpu).equals(gpuName(gpu)));
         }
         // a row without a SoC is a GPU family ("Mali", "PowerVR"): any GPU whose name has it in; iOS 16 and iOS 27 have no GPU key
         return needGpu && !norm(gpu).isEmpty() && norm(gpu).contains(norm(e.gpu));

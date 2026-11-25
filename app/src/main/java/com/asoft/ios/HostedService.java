@@ -363,7 +363,7 @@ public class HostedService extends Service {
             note("start: " + String.join(" ", cmd.subList(1, cmd.size())) + " | MemAvailable " + Helper.available(this) / 1_000_000
                     + " MB, free " + getFilesDir().getUsableSpace() / 1_000_000 + " MB");
             pid = Render.spawn(cmd.toArray(new String[0]), env, new File(HostedRun.out(root), HostedRun.LOG).getPath(),
-                    getFilesDir().getPath());
+                    getFilesDir().getPath(), false);
         } catch (IOException | RuntimeException e) {
             note("start failed: " + e);
             startError = "iOS 27 did not start: " + e.getMessage();

@@ -146,15 +146,15 @@ public class TestedPhonesTest {
     }
 
     @Test
-    public void gpuKeyDropsOnlyALeadingTurnip() {
-        assertEquals("adreno735", TestedPhones.gpuKey("Turnip Adreno (TM) 735"));
-        assertEquals("adreno735", TestedPhones.gpuKey("  TURNIP   adreno 735 "));
-        assertEquals("adreno735", TestedPhones.gpuKey("Adreno (TM) 735"));
-        assertEquals("adrenoturnip735", TestedPhones.gpuKey("Adreno Turnip 735"));
+    public void gpuNameDropsOnlyALeadingTurnip() {
+        assertEquals("adreno735", TestedPhones.gpuName("Turnip Adreno (TM) 735"));
+        assertEquals("adreno735", TestedPhones.gpuName("  TURNIP   adreno 735 "));
+        assertEquals("adreno735", TestedPhones.gpuName("Adreno (TM) 735"));
+        assertEquals("adrenoturnip735", TestedPhones.gpuName("Adreno Turnip 735"));
         // a name that is nothing but the prefix stays what it is: it must not become the empty "unknown GPU"
-        assertEquals("turnip", TestedPhones.gpuKey("Turnip"));
-        assertEquals("", TestedPhones.gpuKey(null));
-        assertEquals("", TestedPhones.gpuKey(""));
+        assertEquals("turnip", TestedPhones.gpuName("Turnip"));
+        assertEquals("", TestedPhones.gpuName(null));
+        assertEquals("", TestedPhones.gpuName(""));
         // norm itself keeps the prefix
         assertEquals("turnipadreno735", TestedPhones.norm("Turnip Adreno (TM) 735"));
     }

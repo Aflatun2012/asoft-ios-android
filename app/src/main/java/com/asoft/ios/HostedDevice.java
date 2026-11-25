@@ -174,7 +174,7 @@ final class HostedDevice {
         int status = -1;
         boolean timedOut = false;
         int pid = Render.spawn(new String[] {engine.getPath(), "--selftest"}, HostedRun.environment(System.getenv()), log.getPath(),
-                c.getFilesDir().getPath());
+                c.getFilesDir().getPath(), false);
         if (pid > 0) {
             long killedAt = 0;
             boolean ended = false;
