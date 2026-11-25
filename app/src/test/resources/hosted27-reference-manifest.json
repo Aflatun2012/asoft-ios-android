@@ -1,0 +1,317 @@
+{
+  "format": 1,
+  "name": "oneios-image",
+  "id": "ios-27.0.1-24A446-iPhone18-2",
+  "os": "iOS",
+  "version": "27.0.1",
+  "build": "24A446",
+  "device": "iPhone18,2",
+  "board": "v54ap",
+  "arch": "arm64e",
+  "chip_id": 33104,
+  "board_id": 14,
+  "profile": {
+    "name": "ios-27.0.1-24A446-iPhone18,2",
+    "file": "ios-27.0.1-iPhone18,2.toml",
+    "sha256": "8e49e625d8518410eb2516a02b493ec9a7e696ee548957ec2cfd93b2c7a81044"
+  },
+  "source": {
+    "ipsw_url": "https://updates.cdn-apple.com/2026FallFCS/3b7299da-a6a5-4bf6-82db-cd37f8c2d160/iPhone18,2_27.0.1_24A446_Restore.ipsw",
+    "ipsw_size": 12708916186,
+    "ipsw_sha256": "b1535ded2e84bf1d7c716372e498bd10720b2b47374e7e1b4f885a6075b921eb"
+  },
+  "stage": "/data/local/tmp/oneios/image",
+  "chunk": 1048576,
+  "data": {
+    "seed": "data.seed",
+    "volume_uuid": "1B7DB2B7-5ECA-4FDA-98AF-55DF8632E355",
+    "volume_name": "Data",
+    "case_sensitive": true,
+    "store_gib": 16
+  },
+  "kernel": "kernel.kc",
+  "tweaks": {
+    "hook": "userland/image-hook",
+    "hook_sha256": "808e7c5f327aef803128822e77ebbe8cdf0aa0610baddd75ff25185ee1580de6",
+    "commit": "c2d281a69b14915bc153c54b5120e30de7526a9d",
+    "dirty": true,
+    "info": {
+      "tool": "userland/roottweak",
+      "schema": 1,
+      "layout": "sealed",
+      "build": "24A446",
+      "contract": "overlay/userland/boot-contract.json",
+      "owner_trust": "overlay/userland/owner-trust.json",
+      "first_start_unpacker": "overlay/userland/bin/oneios-seed",
+      "disabled_jobs": 142,
+      "owner_cdhashes": 9,
+      "metal_plugin": {
+        "placed": true,
+        "target": "iPhone18,2 24A446",
+        "cdhashes": [
+          "b5a399804e1719dd9561acdcb990875ab420d09c",
+          "bf5f39b48793de898365ef88e8d48b0be13a754a"
+        ],
+        "sdk": "26.5",
+        "record": "NativeAdrenoMetal.build.json"
+      },
+      "off": [
+        "camera plugin: no --camera-plugin DIR: iOS finds no camera (CMCapture loads no create function)",
+        "preferences: visuals: not asked for",
+        "systembag.kb: not written: the key-store stand-in of the kernel owns the keybag (--plain-keybag writes ios-sweet's plain one)"
+      ],
+      "not_found": []
+    }
+  },
+  "files": [
+    {
+      "path": "app.img",
+      "size": 16777216,
+      "sha256": "37f1a44e69120d0a1bab947bb4d69714e2e0dcfb9a8d75c13b71df336463a408",
+      "role": "app",
+      "source": {
+        "component": "Cryptex1,AppOS",
+        "member": "043-69297-793.dmg",
+        "decrypted": false
+      },
+      "format": "apfs-raw",
+      "read_only": true,
+      "hashes": "app.img.hashes",
+      "apfs": {
+        "container_offset": 0,
+        "block_size": 4096,
+        "block_count": 4096,
+        "container_uuid": "FCD048B8-E6AE-42C1-B218-6845388262B1",
+        "volumes": [
+          {
+            "name": "AppCryptex",
+            "uuid": "27C33F9D-750F-4413-8E83-25E83EA25A6F",
+            "role": "none",
+            "case_sensitive": true,
+            "sealed": true
+          }
+        ]
+      }
+    },
+    {
+      "path": "app.img.hashes",
+      "size": 544,
+      "sha256": "289018cd5d87c4c9ad4d4ad02199c06ef7917b0200543300d2f5b9bf23584d1b",
+      "role": "hashes",
+      "format": "oneios-hash-list-1"
+    },
+    {
+      "path": "data.seed",
+      "size": 1268551680,
+      "sha256": "d9daf052b05ab7f2f091075763f28317ea71231ae83245a3b41e5fa400f2bd05",
+      "role": "data-seed",
+      "format": "tar",
+      "root": "/private/var",
+      "entries": 20862,
+      "added": 64,
+      "changed": 1
+    },
+    {
+      "path": "kernel.kc",
+      "size": 95780864,
+      "sha256": "a3c87e8a2b1fb1d9991d5a1cb0e577a67c4443e4e7a0e399489216d4cde3efe6",
+      "role": "kernel",
+      "format": "kernel-collection",
+      "read_only": true,
+      "hashes": "kernel.kc.hashes"
+    },
+    {
+      "path": "kernel.kc.hashes",
+      "size": 2976,
+      "sha256": "50f2775676d294c474a0e77e97cd16c52cc7b729c5edea9a6cb04f825bac3941",
+      "role": "hashes",
+      "format": "oneios-hash-list-1"
+    },
+    {
+      "path": "os.img",
+      "size": 10359930880,
+      "sha256": "bba6accc32d9163cac4f6b7562c7955a3af042bfe1b3340d1c2df0b663522ed4",
+      "role": "os",
+      "source": {
+        "component": "OS",
+        "member": "043-69487-662.dmg.aea",
+        "decrypted": true
+      },
+      "format": "apfs-raw",
+      "read_only": true,
+      "hashes": "os.img.hashes",
+      "apfs": {
+        "container_offset": 0,
+        "block_size": 4096,
+        "block_count": 2529280,
+        "container_uuid": "B403255D-BF6F-4F2C-A029-9AEE8AC38009",
+        "volumes": [
+          {
+            "name": "Rave24A446.V54OS",
+            "uuid": "BBA627F7-F5DC-47E9-BD09-F4186021465B",
+            "role": "system",
+            "case_sensitive": true,
+            "sealed": false
+          }
+        ]
+      }
+    },
+    {
+      "path": "os.img.hashes",
+      "size": 316192,
+      "sha256": "8bdddca27ae846376ac979d95bd24f244f580ed3700af970bde87a81291e4b54",
+      "role": "hashes",
+      "format": "oneios-hash-list-1"
+    },
+    {
+      "path": "overlay/userland/bin/oneios-seed",
+      "size": 69776,
+      "sha256": "7351b3ce122cd5a009261ffcf5f426de8867017a5e035887b94bfcaeaa547d68",
+      "role": "overlay"
+    },
+    {
+      "path": "overlay/userland/boot-contract.json",
+      "size": 14024,
+      "sha256": "2466d1c08713398ba6337b2f535eb5178c0c66c77836fb02a2cc297656cc0c90",
+      "role": "overlay"
+    },
+    {
+      "path": "overlay/userland/owner-trust.json",
+      "size": 3377,
+      "sha256": "e41b2bbb33daad836717150ee6cb245bfd502e8cdf93e230b658b4ae0a580d08",
+      "role": "overlay"
+    },
+    {
+      "path": "overlay/userland/report.json",
+      "size": 5399,
+      "sha256": "13b9e2dafdaf0f3e3eeea84a7315a6a76880d98e170d6a7ede480cd3af39684a",
+      "role": "overlay"
+    },
+    {
+      "path": "overlay/userland/report.txt",
+      "size": 2916,
+      "sha256": "80834ac1ee93f991be8dfbfd03502006ee44b6c409cf5a92eec600f54e13272e",
+      "role": "overlay"
+    },
+    {
+      "path": "overlay/userland/tweaks.manifest.json",
+      "size": 17954,
+      "sha256": "bd11ee72ecd1f087bc3a9590b65fb22c769e4942b8ac4c40d163b88fe8c4da63",
+      "role": "overlay"
+    },
+    {
+      "path": "overlay/userland/xnuhost.conf",
+      "size": 78,
+      "sha256": "f916ca688219e3240fdf9aee0ab4140b32aa628665a43a3bd30ac90dd99c3200",
+      "role": "overlay"
+    },
+    {
+      "path": "systemos.img",
+      "size": 6157238272,
+      "sha256": "a41d72a64d6e671239c72f6fef039a8b3d31cbcc1258b87948de00f23ba11a4b",
+      "role": "systemos",
+      "source": {
+        "component": "Cryptex1,SystemOS",
+        "member": "043-70037-715.dmg.aea",
+        "decrypted": true
+      },
+      "format": "apfs-raw",
+      "read_only": true,
+      "hashes": "systemos.img.hashes",
+      "apfs": {
+        "container_offset": 0,
+        "block_size": 4096,
+        "block_count": 1503232,
+        "container_uuid": "2C771B99-811A-4B18-9CF2-DE3058E69175",
+        "volumes": [
+          {
+            "name": "Rave24A446.V54SystemCryptex",
+            "uuid": "65B847FA-E850-48A4-931E-3472F52367C3",
+            "role": "none",
+            "case_sensitive": true,
+            "sealed": true
+          }
+        ]
+      }
+    },
+    {
+      "path": "systemos.img.hashes",
+      "size": 187936,
+      "sha256": "d145b2e7a433c0f397ad1e27cacb66cc07e318c78723b3bf1415446f3b7d752d",
+      "role": "hashes",
+      "format": "oneios-hash-list-1"
+    },
+    {
+      "path": "trust/app.root_hash",
+      "size": 229,
+      "sha256": "bad83622ebe1bed1ed27638a405d1fa4b5957102606f142e3b8ac7ec71543225",
+      "role": "roothash-app",
+      "source": {
+        "component": "Cryptex1,AppVolume",
+        "member": "Firmware/043-69297-793.dmg.root_hash",
+        "decrypted": false
+      },
+      "format": "root-hash"
+    },
+    {
+      "path": "trust/app.trustcache",
+      "size": 863,
+      "sha256": "821af680e62806b57e777f65a97c88a696eb0ce6f87d9aebf91570380de527d7",
+      "role": "trust-app",
+      "source": {
+        "component": "Cryptex1,AppTrustCache",
+        "member": "Firmware/043-69297-793.dmg.trustcache",
+        "decrypted": false
+      },
+      "format": "img4-payload"
+    },
+    {
+      "path": "trust/os.root_hash",
+      "size": 229,
+      "sha256": "48ed8b3d70d27c5cb3dde84c4ebcfc998c0734398786886a17c0396918c5b11b",
+      "role": "roothash-os",
+      "source": {
+        "component": "SystemVolume",
+        "member": "Firmware/043-69487-662.dmg.aea.root_hash",
+        "decrypted": false
+      },
+      "format": "root-hash"
+    },
+    {
+      "path": "trust/static.trustcache",
+      "size": 92017,
+      "sha256": "57d04ab1cc8ab3e7d6971a7a9fac187cd5a9164b271f5a703d2c51801841dcd3",
+      "role": "trust-static",
+      "source": {
+        "component": "StaticTrustCache",
+        "member": "Firmware/043-69487-662.dmg.aea.trustcache",
+        "decrypted": false
+      },
+      "format": "img4-payload"
+    },
+    {
+      "path": "trust/system.root_hash",
+      "size": 229,
+      "sha256": "fb99199ba1e14627d716161469a3cbc2c519e60072cab34391df1cee161c80ed",
+      "role": "roothash-system",
+      "source": {
+        "component": "Cryptex1,SystemVolume",
+        "member": "Firmware/043-70037-715.dmg.aea.root_hash",
+        "decrypted": false
+      },
+      "format": "root-hash"
+    },
+    {
+      "path": "trust/system.trustcache",
+      "size": 3191,
+      "sha256": "582beb58a7f50f2bc42c19777f6c5e7f254dddf59c7c0cbdb141a9c9b5147822",
+      "role": "trust-system",
+      "source": {
+        "component": "Cryptex1,SystemTrustCache",
+        "member": "Firmware/043-70037-715.dmg.aea.trustcache",
+        "decrypted": false
+      },
+      "format": "img4-payload"
+    }
+  ]
+}

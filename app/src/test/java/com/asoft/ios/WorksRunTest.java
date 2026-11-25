@@ -88,6 +88,46 @@ public class WorksRunTest {
     }
 
     @Test
+    public void hostedKeepsIos27sRunOnceItCounts() {
+        assertNull(WorksRun.hosted("0.1.8", -1, 3600, 4096, "Full", 1, 1200, "LIFTED"));
+        assertNull(WorksRun.hosted("0.1.8", 65, WorksRun.GOOD_ALIVE_S - 1, 4096, "Full", 1, 1200, "LIFTED"));
+        WorksRun r = WorksRun.hosted("0.1.8", 65, WorksRun.GOOD_ALIVE_S, 4096, "Fast", 2, 1200, "MONITOR_OFF");
+        assertNotNull(r);
+        assertEquals("ios27", r.guest);
+        assertEquals("0.1.8", r.app);
+        assertEquals(65, r.firstFrameS);
+        assertEquals(65, r.coldS);
+        // every run is a boot, and iOS 27 has no quick saves, no live-view fps of its own and no EL sampler
+        assertFalse(r.resumed);
+        assertEquals(-1, r.loadS);
+        assertEquals(-1, r.fps, 0.001);
+        assertEquals(-1, r.peakFps);
+        assertEquals(-1, r.halted, 0.001);
+        assertEquals(4096, r.ramMiB);
+        assertEquals("Fast", r.screen);
+        assertEquals(2, r.thermalMax);
+        assertEquals(1200, r.lowestAvailMb);
+        assertEquals("MONITOR_OFF", r.limit);
+        assertFalse(r.crashed);
+        assertTrue(r.good("0.1.8"));
+        WorksRun b = WorksRun.fromJson(r.toJson());
+        assertNotNull(b);
+        assertEquals("ios27", b.guest);
+        assertEquals("MONITOR_OFF", b.limit);
+        assertEquals(65, b.coldS);
+        assertTrue(b.good("0.1.8"));
+    }
+
+    @Test
+    public void aFileWithoutTheLimitParsesWithItEmpty() {
+        String json = run().toJson();
+        assertTrue(json.contains(",\"limit\":\"\""));
+        WorksRun b = WorksRun.fromJson(json.replace(",\"limit\":\"\"", ""));
+        assertNotNull(b);
+        assertEquals("", b.limit);
+    }
+
+    @Test
     public void aDamagedFileIsNoRun() {
         String json = run().toJson();
         assertNull(WorksRun.fromJson(null));

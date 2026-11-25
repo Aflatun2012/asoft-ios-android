@@ -232,6 +232,8 @@ public class ScreenActivity extends Activity implements SurfaceHolder.Callback, 
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
             backCallback = cb;
         }
+        pipHasIt = getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+        small = isInPictureInPictureMode();
     }
 
     /** Opened again (launcher, notification) while this screen exists: start iOS if it is not running. */
@@ -511,7 +513,12 @@ public class ScreenActivity extends Activity implements SurfaceHolder.Callback, 
     }
 
     /** Two lines for the black cover: a title and a smaller, dimmer hint. */
-    private static CharSequence screenOffText(String title, String hint) {
+    private CharSequence screenOffText(String title, String hint0) {
+        // (the small window takes no touches: "tap to wake" is left out there)
+        String hint = SmallWindow.hint(small, hint0);
+        if (hint.isEmpty()) {
+            return title;
+        }
         android.text.SpannableString t = new android.text.SpannableString(title + '\n' + hint);
         int at = title.length() + 1;
         t.setSpan(new android.text.style.RelativeSizeSpan(0.7f), at, t.length(), 0);
@@ -921,6 +928,8 @@ public class ScreenActivity extends Activity implements SurfaceHolder.Callback, 
             }
         }
         immersive();
+        // (back from the small window the frames are still on their way: one chain, not two)
+        Choreographer.getInstance().removeFrameCallback(this);
         Choreographer.getInstance().postFrameCallback(this);
         String log = Guest.ios26Running() ? Guest.overrides26().get("touchlog") : null;
         if ("1".equals(log) && touchLog == null) {
@@ -935,7 +944,10 @@ public class ScreenActivity extends Activity implements SurfaceHolder.Callback, 
     @Override
     protected void onPause() {
         keepThumb(true);
-        Choreographer.getInstance().removeFrameCallback(this);
+        // the small window is a paused activity that is still seen: its frames go on until onStop
+        if (!isInPictureInPictureMode()) {
+            Choreographer.getInstance().removeFrameCallback(this);
+        }
         liftFinger();
         Guest.releaseButtons();
         if (touchLog != null) {
@@ -943,6 +955,22 @@ public class ScreenActivity extends Activity implements SurfaceHolder.Callback, 
             touchLog = null;
         }
         super.onPause();
+    }
+
+    /** The small window shown again (the phone woke): no onResume comes for it, so the frames start here. */
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (isInPictureInPictureMode()) {
+            Choreographer.getInstance().removeFrameCallback(this);
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        Choreographer.getInstance().removeFrameCallback(this);
+        super.onStop();
     }
 
     @Override
@@ -1000,10 +1028,134 @@ public class ScreenActivity extends Activity implements SurfaceHolder.Callback, 
         return crash;
     }
 
+    // -- the small window (picture-in-picture, SmallWindow): leaving the screen keeps it on the display, so Android
+    // keeps the guest on all the cores. The window has no bar and takes no touches.
+
+    /** In the small window now. */
+    private boolean small;
+    /** The window holds the phone's display on (FLAG_KEEP_SCREEN_ON is set). */
+    private boolean keepsDisplayOn = true;
+    /** The phone has picture-in-picture and took this screen's parameters. */
+    private boolean pipHasIt;
+    /** What Android was last told about the small window: whether to make it on leaving, and its shape; when (ms). */
+    private boolean pipSent, pipWant;
+    private int pipNum, pipDen;
+    private long pipAt;
+
+    private boolean smallWindowWanted() {
+        boolean runs = (Guest.running() || "preparing".equals(Guest.state)) && !closing;
+        return SmallWindow.wanted(Guest.smallWindow(this, builtFor), pipHasIt, runs);
+    }
+
+    /** The window's shape: this screen's own (the picture is laid out in it, the watch in its case). */
+    private int[] smallWindowAspect() {
+        View content = findViewById(android.R.id.content);
+        return content == null ? SmallWindow.aspect(0, 0) : SmallWindow.aspect(content.getWidth(), content.getHeight());
+    }
+
+    private android.app.PictureInPictureParams smallWindowParams(boolean want, int[] aspect) {
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(new android.util.Rational(aspect[0], aspect[1]));
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            // Android 12 and later make the window themselves when the screen is left, in one motion with the Home gesture
+            b.setAutoEnterEnabled(want);
+        }
+        return b.build();
+    }
+
+    /**
+     * Three times a second, from doFrame: tells Android whether to make the small window on leaving (sent again only when
+     * that or the shape changed, and never from inside the window, whose own size is not the screen's), and lets the
+     * phone's display sleep once iOS has turned its own off in the small window.
+     */
+    private void smallWindowTick(long now) {
+        if (now - pipAt < 300) {
+            return;
+        }
+        pipAt = now;
+        keepDisplay();
+        if (!pipHasIt || small) {
+            return;
+        }
+        boolean want = smallWindowWanted();
+        int[] a = smallWindowAspect();
+        if (pipSent && want == pipWant && a[0] == pipNum && a[1] == pipDen) {
+            return;
+        }
+        try {
+            setPictureInPictureParams(smallWindowParams(want, a));
+            pipSent = true;
+            pipWant = want;
+            pipNum = a[0];
+            pipDen = a[1];
+        } catch (RuntimeException e) {
+            // Android takes no picture-in-picture for this screen here: it is left as before, with no window
+            pipHasIt = false;
+            AppLog.note(this, "screen: no small window on this phone: " + e);
+        }
+    }
+
+    /** FLAG_KEEP_SCREEN_ON as SmallWindow.keepsDisplayOn says: always on the full screen, in the small window while iOS's display is on. */
+    private void keepDisplay() {
+        boolean keep = SmallWindow.keepsDisplayOn(small, displayOff && Guest.running());
+        if (keep == keepsDisplayOn) {
+            return;
+        }
+        keepsDisplayOn = keep;
+        if (keep) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    // Android 11 and older have no auto-enter: the screen asks for the small window when the user leaves it.
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (android.os.Build.VERSION.SDK_INT >= 31 || !smallWindowWanted() || isInPictureInPictureMode()) {
+            return;
+        }
+        try {
+            enterPictureInPictureMode(smallWindowParams(true, smallWindowAspect()));
+        } catch (RuntimeException e) {
+            AppLog.note(this, "screen: no small window: " + e);
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inSmallWindow, android.content.res.Configuration newConfig) {
+        super.onPictureInPictureModeChanged(inSmallWindow, newConfig);
+        small = inSmallWindow;
+        if (bar != null) {
+            // the bar's buttons could not be touched in the small window, and would cover a third of it
+            bar.setVisibility(inSmallWindow ? View.GONE : View.VISIBLE);
+            if (!inSmallWindow) {
+                bar.post(this::placeBar);
+            }
+        }
+        cover.setTextSize(SmallWindow.textSize(inSmallWindow, 18));
+        status.setTextSize(SmallWindow.textSize(inSmallWindow, 13));
+        if (savingSince == 0) {
+            cover.setText(screenOffText("Screen off", "tap to wake"));
+        }
+        if (inSmallWindow) {
+            // the activity is paused in the small window: the picture goes on (onPause leaves the frames to onStop)
+            Choreographer.getInstance().removeFrameCallback(this);
+            Choreographer.getInstance().postFrameCallback(this);
+            if (Guest.smallWindowFirstTime(this, builtFor)) {
+                toast(SmallWindow.firstTimeToast(Guest.osName(builtFor)));
+            }
+        }
+        keepDisplay();
+        AppLog.note(this, "screen: " + (inSmallWindow ? "in the small window" : "back from the small window"));
+    }
+
     @Override
     public void doFrame(long frameTimeNanos) {
         Choreographer.getInstance().postFrameCallback(this);
         long now = System.currentTimeMillis();
+        smallWindowTick(now);
         if (closing && !Guest.running()) {
             finishAndRemoveTask();
             return;

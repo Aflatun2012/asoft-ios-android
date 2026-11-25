@@ -54,9 +54,33 @@ final class SetupRecord {
         return step.isEmpty() ? "its start" : step;
     }
 
-    /** The step's name for the screens: "Build the iOS disk". */
-    static String label(boolean a26, String step) {
-        return a26 ? label26(step) : label16(step);
+    /** What the screen calls step @step of PhoneSetupHosted ("hosted27:decrypt"). */
+    private static String labelHosted(String step) {
+        for (String[] s : PhoneSetupHosted.STEPS) {
+            if ((PhoneSetupHosted.GROUP + ":" + s[0]).equals(step)) {
+                return s[1];
+            }
+        }
+        return step.isEmpty() ? "its start" : step;
+    }
+
+    /** The step's name for the screens: "Build the iOS disk". @target is "ios16", "a26" or "hosted27" (SetupService.State.target). */
+    static String label(String target, String step) {
+        return SetupService.HOSTED27.equals(target) ? labelHosted(step) : "a26".equals(target) ? label26(step) : label16(step);
+    }
+
+    /** What the record calls the system a run of @target made: "iOS 27", "iOS 26" / "watchOS" (by @step) or "iOS 16". */
+    static String system(String target, String step) {
+        return SetupService.HOSTED27.equals(target) ? "iOS 27" : "a26".equals(target) ? system26(step) : "iOS 16";
+    }
+
+    /**
+     * The header's "os" of a run of @target. iOS 27 has no Guest number: 27 is its own version, and it is also
+     * Guest.WATCH's. That cannot be read as the watch here: CrashReport reads a record's os for guest records only
+     * (latestFor, pendingFor), and a setup record has the kind "setup".
+     */
+    static int osValue(String target, String step) {
+        return SetupService.HOSTED27.equals(target) ? 27 : "a26".equals(target) ? os26(step) : Guest.IOS16;
     }
 
     /** The steps that boot iOS or watchOS itself (Guest.startSetup, Guest.start): their QEMU's logs are the run folder's. */
@@ -70,23 +94,24 @@ final class SetupRecord {
      * started (its helper runs since then are the ones that failed in it); @runSince: when the run started.
      * Returns the record's id, null when none could be written.
      */
-    static String write(Context c, boolean a26, String step, int pct, String text, Throwable e, String error, long logAt,
+    static String write(Context c, String target, String step, int pct, String text, Throwable e, String error, long logAt,
             long stepSince, long runSince) {
         try {
-            return writeNow(c, a26, step, pct, text, e, error, logAt, stepSince, runSince);
+            return writeNow(c, target, step, pct, text, e, error, logAt, stepSince, runSince);
         } catch (RuntimeException x) {
             AppLog.note(c, "setup record not written: " + x);
             return null;
         }
     }
 
-    private static String writeNow(Context c, boolean a26, String step, int pct, String text, Throwable e, String error,
+    private static String writeNow(Context c, String target, String step, int pct, String text, Throwable e, String error,
             long logAt, long stepSince, long runSince) {
         long now = System.currentTimeMillis();
-        String system = a26 ? system26(step) : "iOS 16";
-        String label = label(a26, step);
+        boolean a26 = "a26".equals(target), hosted = SetupService.HOSTED27.equals(target);
+        String system = system(target, step);
+        String label = label(target, step);
         LinkedHashMap<String, String> h = new LinkedHashMap<>();
-        h.put("os", String.valueOf(a26 ? os26(step) : Guest.IOS16));
+        h.put("os", String.valueOf(osValue(target, step)));
         h.put("guest", system);
         h.put("what", system + " setup stopped at " + label);
         h.put("cause", error == null ? String.valueOf(e) : error);
@@ -102,11 +127,16 @@ final class SetupRecord {
                     + " QEMU's RSS up to %s", r.job, r.how(), r.failure(), CrashReport.duration(r.endedMs - r.startedMs),
                     CrashText.describeStatus(r.status), mb(r.lowestAvailKb), mb(r.peakRssKb)));
         }
-        h.put("engine", Guest.nativeMissing().isEmpty()
-                ? "native EL0 possible" + (Helper.useNative(c) ? "" : " (turned off)") : "TCG only (the CPU lacks " + Guest.nativeMissing() + ")");
-        h.put("helper RAM", String.format(Locale.ROOT, "%d MiB for this phone's %s jobs (the phone has %.1f GB)",
-                Helper.ramMiB(c, a26 ? Helper.FLOOR_WORK_IN_RAM : Helper.FLOOR_IOS16), a26 ? "iOS 26 / watchOS" : "iOS 16",
-                Helper.phoneRam(c) / 1e9));
+        if (hosted) {
+            // no helper VM and no QEMU in this setup: what a report needs is which build it fetched and how far it got
+            hostedFacts(c, h);
+        } else {
+            h.put("engine", Guest.nativeMissing().isEmpty()
+                    ? "native EL0 possible" + (Helper.useNative(c) ? "" : " (turned off)") : "TCG only (the CPU lacks " + Guest.nativeMissing() + ")");
+            h.put("helper RAM", String.format(Locale.ROOT, "%d MiB for this phone's %s jobs (the phone has %.1f GB)",
+                    Helper.ramMiB(c, a26 ? Helper.FLOOR_WORK_IN_RAM : Helper.FLOOR_IOS16), a26 ? "iOS 26 / watchOS" : "iOS 16",
+                    Helper.phoneRam(c) / 1e9));
+        }
         h.put("app", CrashReport.appVersion(c));
         h.put("phone", CrashReport.phone());
         h.put("network", NetFacts.describe(c));
@@ -156,6 +186,24 @@ final class SetupRecord {
             AppLog.note(c, "setup record " + id + " (" + runs.size() + " failed helper runs)");
         }
         return id;
+    }
+
+    /** The hosted setup's own facts: the pinned build, which steps are done, the lowest free space of the run. */
+    private static void hostedFacts(Context c, LinkedHashMap<String, String> h) {
+        try {
+            h.put("build", PhoneSetupHosted.plan(c).title());
+        } catch (java.io.IOException | RuntimeException x) {
+            h.put("build", "not read: " + x.getMessage());
+        }
+        StringBuilder done = new StringBuilder();
+        for (String[] st : PhoneSetupHosted.STEPS) {
+            done.append(done.length() == 0 ? "" : ", ").append(st[0]).append(PhoneSetupHosted.done(c, st[0]) ? " yes" : " no");
+        }
+        h.put("steps done", done.toString());
+        if (PhoneSetupHosted.startFree > 0) {
+            h.put("space this run", String.format(Locale.ROOT, "%.1f GB free at the start, %.1f at the lowest", PhoneSetupHosted.startFree / 1e9,
+                    PhoneSetupHosted.lowestFree / 1e9));
+        }
     }
 
     /** The record of an import (Set up's file from the PC) that failed with @error; @logAt as above. */

@@ -3,8 +3,9 @@ package com.asoft.ios;
 import java.util.Locale;
 
 /**
- * The failures that are their own answer (OwnAnswerTest): the phone has too little room for a setup, or the file
- * picked for an import is empty or ends early. The message says all there is to say and nothing in the app's
+ * The failures that are their own answer (OwnAnswerTest): the phone has too little room for a setup, the file
+ * picked for an import is empty or ends early, or the hosted setup waits for the kernel file or for the helper files
+ * (and the kernel kit) that are not online yet. The message says all there is to say and nothing in the app's
  * logs would add to it, so these stops write no record (no Share log, no Report on GitHub, no notice); the
  * message alone is shown. One place holds the texts, so the code that throws them and the code that
  * recognizes them cannot drift apart. Everything else keeps its record. Pure, so it is tested without Android.
@@ -28,7 +29,11 @@ final class OwnAnswer {
 
     /** Whether @message is one of these answers: a stop that gets no record. False for null and for every other message. */
     static boolean is(String message) {
-        return message != null && (message.startsWith(NO_ROOM) || message.contains(FILE_ENDS_EARLY) || message.contains(NOT_A_BUNDLE));
+        return message != null && (message.startsWith(NO_ROOM) || message.contains(FILE_ENDS_EARLY) || message.contains(NOT_A_BUNDLE)
+                // the hosted setup's stops that wait for something outside the app: the kernel file the user brings, the
+                // helper files and the kernel kit that their owner has not put online yet
+                || message.contains(HostedKernelImport.NEEDED) || message.contains(HostedKit.NOT_PUBLISHED)
+                || message.contains(HostedKit.KERNEL_NOT_PUBLISHED));
     }
 
     /** The import's status line for a failure with @message: the empty or short file gets its own words, the rest "Not set up: " + message. */

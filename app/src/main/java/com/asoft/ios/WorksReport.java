@@ -22,8 +22,8 @@ import java.util.Locale;
  *
  * Kept: files/devices.json (the last fetched list) and files/works/GUEST.json (the guest's good run, WorksRun)
  * with the preferences file "works": listAt (when the list was fetched), dismissed.GUEST / opened.GUEST (the app
- * version the user said "Not now" or opened the report on), setup.ios16 / setup.a26 (SetupTimes of the last finished
- * setup). The list is fetched with the update check (UpdateCheck.check), at most once a day, and only while the
+ * version the user said "Not now" or opened the report on), setup.ios16 / setup.a26 / setup.hosted27 (SetupTimes of
+ * the last finished setup). The list is fetched with the update check (UpdateCheck.check), at most once a day, and only while the
  * update check is on. Nothing is sent by the app: the issue is the user's to read and submit.
  */
 final class WorksReport {
@@ -40,7 +40,13 @@ final class WorksReport {
     }
 
     static String guestKey(int os) {
-        return os == Guest.WATCH ? TestedPhones.WATCH : os == Guest.IOS26 ? TestedPhones.IOS26 : TestedPhones.IOS16;
+        return os == Guest.WATCH ? TestedPhones.WATCH : os == Guest.IOS26 ? TestedPhones.IOS26
+                : os == HostedService.OS ? TestedPhones.IOS27 : TestedPhones.IOS16;
+    }
+
+    /** @os' bit in the offers (offered): 1 iOS 26, 2 iOS 16, 4 watchOS, 8 iOS 27. */
+    static int bit(int os) {
+        return os == Guest.IOS26 ? 1 : os == Guest.IOS16 ? 2 : os == HostedService.OS ? 8 : 4;
     }
 
     /** The app's version name; a good run belongs to it. */
@@ -165,6 +171,24 @@ final class WorksReport {
         }
     }
 
+    /**
+     * HostedService's line of an iOS 27 run (WorksRun.hosted): kept once iOS has drawn its first picture (@firstFrameS after
+     * xnuhost's start) and the run has lived GOOD_ALIVE_S, and updated after that.
+     */
+    static synchronized void keepHosted(Context c, int firstFrameS, int aliveS, int ramMiB, String screen, int thermalMax,
+            long lowestAvailMb, String limit) {
+        String app = version(c);
+        WorksRun r = WorksRun.hosted(app, firstFrameS, aliveS, ramMiB, screen, thermalMax, lowestAvailMb, limit);
+        if (r == null) {
+            return;
+        }
+        WorksRun old = run(c, TestedPhones.IOS27);
+        write(c, TestedPhones.IOS27, r);
+        if (old == null || !old.good(app)) {
+            changed();
+        }
+    }
+
     private static void write(Context c, String guest, WorksRun r) {
         File f = runFile(c, guest), tmp = new File(f.getPath() + ".tmp");
         try {
@@ -190,18 +214,23 @@ final class WorksReport {
 
     // -- the setup
 
-    /** A setup run of @a26 (iOS 26 / watchOS) or iOS 16 finished: what it took. */
-    static void setupDone(Context c, boolean a26, SetupTimes t) {
-        prefs(c).edit().putString(a26 ? "setup.a26" : "setup.ios16", t.toJson()).apply();
+    /** A setup run of @target ("ios16", "a26": iOS 26 / watchOS, or "hosted27": iOS 27's image set) finished: what it took. */
+    static void setupDone(Context c, String target, SetupTimes t) {
+        prefs(c).edit().putString(setupKey(target), t.toJson()).apply();
+    }
+
+    /** The preference that keeps the last finished setup's times of @target: "setup.ios16", "setup.a26" or "setup.hosted27". */
+    static String setupKey(String target) {
+        return SetupService.HOSTED27.equals(target) ? "setup.hosted27" : "a26".equals(target) ? "setup.a26" : "setup.ios16";
     }
 
     // -- the offer
 
-    /** Which guests the home screen offers the report for now (bit: 1 iOS 26, 2 iOS 16, 4 watchOS); set by refresh. */
+    /** Which guests the home screen offers the report for now (bit(os)); set by refresh. */
     private static volatile int offered;
 
     static boolean offered(int os) {
-        return (offered & (os == Guest.IOS26 ? 1 : os == Guest.IOS16 ? 2 : 4)) != 0;
+        return (offered & bit(os)) != 0;
     }
 
     /** The offers are worked out at most this often, and at once after changed(). */
@@ -217,9 +246,9 @@ final class WorksReport {
     }
 
     /**
-     * The three offers: the list is parsed once, the run files read once, and the GPU check's log (GpuCheck.last
+     * The four offers: the list is parsed once, the run files read once, and the GPU check's log (GpuCheck.last
      * rebuilds its whole report) read once, and only when iOS 26 or the watch could be offered at all: a list is
-     * there and one of their runs is good.
+     * there and one of their runs is good (iOS 16's and iOS 27's keys are the SoC alone, TestedPhones.gpuKey).
      */
     private static int workOut(Context c) {
         String app = version(c);
@@ -230,20 +259,20 @@ final class WorksReport {
             return 0;
         }
         String soc = soc();
-        int[] oses = {Guest.IOS26, Guest.IOS16, Guest.WATCH};
-        WorksRun[] runs = new WorksRun[3];
+        int[] oses = {Guest.IOS26, Guest.IOS16, Guest.WATCH, HostedService.OS};
+        WorksRun[] runs = new WorksRun[oses.length];
         boolean gpuNeeded = false;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < oses.length; i++) {
             runs[i] = run(c, guestKey(oses[i]));
-            gpuNeeded |= oses[i] != Guest.IOS16 && runs[i] != null && runs[i].good(app);
+            gpuNeeded |= TestedPhones.gpuKey(guestKey(oses[i])) && runs[i] != null && runs[i].good(app);
         }
         String gpu = gpuNeeded ? GpuCheck.last(c).gpu : "";
         int m = 0;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < oses.length; i++) {
             String guest = guestKey(oses[i]);
-            if (WorksOffer.offer(now, listAt, list, soc, oses[i] == Guest.IOS16 ? "" : gpu, guest, runs[i], app,
+            if (WorksOffer.offer(now, listAt, list, soc, TestedPhones.gpuKey(guest) ? gpu : "", guest, runs[i], app,
                     p.getString("dismissed." + guest, ""), p.getString("opened." + guest, ""))) {
-                m |= oses[i] == Guest.IOS26 ? 1 : oses[i] == Guest.IOS16 ? 2 : 4;
+                m |= bit(oses[i]);
             }
         }
         return m;
@@ -285,7 +314,7 @@ final class WorksReport {
 
     private static void mark(Context c, String key, int os) {
         prefs(c).edit().putString(key + guestKey(os), version(c)).apply();
-        offered &= ~(os == Guest.IOS26 ? 1 : os == Guest.IOS16 ? 2 : 4);
+        offered &= ~bit(os);
         changed();
     }
 
@@ -298,6 +327,7 @@ final class WorksReport {
             if (r == null) {
                 return;
             }
+            // (iOS 27's key is the SoC, but the name, when the iOS 26 GPU check has one, still goes into its report)
             GpuCheck.Result g = TestedPhones.IOS16.equals(guest) ? null : GpuCheck.last(c);
             WorksText.In in = new WorksText.In();
             in.guest = guest;
@@ -314,7 +344,15 @@ final class WorksReport {
             in.gpu = g == null ? "" : g.gpu;
             in.driver = g == null ? "" : g.driver;
             in.counter = CounterFreq.text().replace("counter: ", "");
-            in.setup = SetupTimes.fromJson(prefs(c).getString(os == Guest.IOS16 ? "setup.ios16" : "setup.a26", ""));
+            in.setup = SetupTimes.fromJson(prefs(c).getString(setupKey(os == Guest.IOS16 ? "ios16"
+                    : os == HostedService.OS ? SetupService.HOSTED27 : "a26"), ""));
+            if (os == HostedService.OS) {
+                // the facts iOS 27's gate decides on: the kernel (its GPU driver) and the engine's own check (kept per app version
+                // and engine: no new run of it here unless that changed)
+                in.kernel = HostedDevice.kernelRelease();
+                HostedSelftest.Result st = HostedDevice.selftest(c);
+                in.engineCheck = st == null ? "" : st.summary();
+            }
             String maker = Build.MANUFACTURER == null || Build.MANUFACTURER.isEmpty() ? ""
                     : Character.toUpperCase(Build.MANUFACTURER.charAt(0)) + Build.MANUFACTURER.substring(1);
             String title = WorksText.title(maker + " " + Build.MODEL, in.soc, in.gpu, guest);

@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "about": "The maintainer's flags for the rooted mode's ports, read by the app when a rooted Start is asked for. An entry can only warn or block a port, by its folder under ports/device; it can never start a phone that has no port or clear a port's own needs_update. 'warn' and 'block' are short sentences. See ports/README.md.",
+  "ports": {}
+}

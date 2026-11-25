@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "mode": "hosted XNU, rootless (iOS 27); the engine is OneiOS's xnuhost, started in its overlay mode",
+  "engine": {
+    "file": "libxnuhost.so",
+    "size": 13246176,
+    "sha256": "69f3698cd300781b1787707043d712da711f058a801812ca8340817a38527bfc",
+    "session_abi": 1,
+    "source": {
+      "tree": "OneiOS 0.1.82-s25 sources + the local commits in /root/asoft-rootless/oneios-k2 (branch k2-overlay, WSL ios-emu; the K0/K1 engine's 19 commits, then a base commit of the copy's untracked sources, then K2: --mode overlay, wifi=user, the review fixes, the NAT's DNS counters)",
+      "commit": "bfdc036caa18657921ea2e37f65a63974194a163",
+      "subject": "wifi=user: the guest's DNS is counted and said in the log",
+      "pushed": false
+    },
+    "build": "tmp-k2 (D:\\asoft-android\\k2\\build-k2.sh): make build/android/xnuhost SLIRP=/root/asoft-rootless/slirp-deps/prefix (runtime/bridges/user/deps/build-deps.sh: libffi 3.4.6, pcre2 10.44, glib 2.80.5, libslirp 4.8.0 + patch 0001, static, NDK r29 API 30), llvm-strip; a clean rebuild gave the same hash",
+    "shipped_in": "debug builds only (app/src/debug/jniLibs, gitignored): pull-xnuhost.sh puts it there and checks this hash"
+  },
+  "audio_helper": {
+    "file": "liboneiosaudio.so",
+    "size": 30264,
+    "sha256": "48f9c3957ecdc9c8f0658c15cb920f25eeca15b4d3312e485c6eaf0678294442",
+    "what": "the AAudio helper of the overlay mode (runtime/bridges/audio/aaudio_helper.c, the same program as the rooted mode's oneios-audio), an ELF executable under a library's name: xnuhost starts it from beside its own libxnuhost.so, the only place an app may execute from",
+    "source": "k2-overlay bfdc036c, the same bytes as from 28fc46e2 (runtime/bridges/Makefile: build/android/liboneiosaudio.so, llvm-strip)",
+    "shipped_in": "debug builds only, with the engine: pull-xnuhost.sh"
+  },
+  "screen": {
+    "library": "libxhscreen.so",
+    "source": "app/src/main/cpp/xhscreen.c (adapted from OneiOS runtime/display/src/jni.c) + xhd.c / xhd.h (as they are)",
+    "origin_commit": "68834630e5f7808314339e7ddf85f16b13c98cb9"
+  }
+}

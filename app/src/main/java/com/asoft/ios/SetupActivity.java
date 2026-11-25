@@ -28,12 +28,16 @@ import java.io.InputStream;
  */
 public class SetupActivity extends Activity {
     private static final int PICK = 1;
+    /** The hosted setup's kernel file and its hash list (SetupHostedScreen.takePicked). */
+    static final int PICK_KERNEL = 2, PICK_KERNEL_HASHES = 3;
     private LinearLayout box;
     private TextView status;
     private ProgressBar bar;
     private volatile boolean busy;
     private SetupScreen fromApple;
     private Setup26Screen from26;
+    /** iOS 27's section (the dev build on the S25 Ultra only, HostedDevice.panelShown), null elsewhere. */
+    private SetupHostedScreen hosted;
     private View section26;
     /** "iOS 26 is set up" with its one action, home: shown when a setup (or an import) has finished. */
     private LinearLayout doneBanner;
@@ -44,26 +48,49 @@ public class SetupActivity extends Activity {
         @Override
         public void run() {
             showDone();
+            pollSmallWindow();
+            if (small) {
+                showSmall();
+                closeSmallWhenDone();
+            }
             ui.postDelayed(this, 700);
         }
     };
+    /**
+     * The page's small window (picture-in-picture, SmallWindow): left while a setup or an import runs, the page stays on
+     * the display as a small card that says how far it is, so Android keeps the setup on all the cores. The page itself
+     * is hidden in it; the card is three lines.
+     */
+    private ScrollView scroll;
+    private LinearLayout smallBox;
+    private TextView smallTitle, smallDetail;
+    private ProgressBar smallBar;
+    private boolean small, pipHasIt, pipSent, pipWant;
+    /** The card's shape: a wide one, three short lines. */
+    private static final int SMALL_W = 16, SMALL_H = 9;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         DevNight.apply(this);
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.BLACK);
         scroll.setFitsSystemWindows(true);
         box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 32));
         scroll.addView(box);
-        setContentView(scroll);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        root.addView(scroll, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        root.addView(smallCard(), new android.widget.FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        pipHasIt = getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
         show();
-        // the home screen's "Set up iOS 26 or watchOS": open at that part, not at iOS 16's. The parts above it
-        // change size after the first layout, so it follows that part's place for 3 s, until the first touch
-        if (state == null && getIntent().getBooleanExtra(EXTRA_IOS26, false)) {
+        // the home screen's "Set up iOS 26 or watchOS" (and iOS 27's panel): open at that part, not at iOS 16's. The parts
+        // above it change size after the first layout, so it follows that part's place for 3 s, until the first touch
+        boolean toHosted = getIntent().getBooleanExtra(EXTRA_HOSTED, false);
+        if (state == null && (getIntent().getBooleanExtra(EXTRA_IOS26, false) || toHosted)) {
             long until = android.os.SystemClock.uptimeMillis() + 3000;
             boolean[] touched = {false};
             scroll.setOnTouchListener((v, e) -> {
@@ -79,7 +106,8 @@ public class SetupActivity extends Activity {
                     }
                     // (the section sits inside Setup26Screen's column: its place in the page is the sum up to the page)
                     int y = 0;
-                    for (View v = section26; v != null && v != box && v.getParent() instanceof View; v = (View) v.getParent()) {
+                    View target = toHosted && hosted != null ? hosted.section() : section26;
+                    for (View v = target; v != null && v != box && v.getParent() instanceof View; v = (View) v.getParent()) {
                         y += v.getTop();
                     }
                     scroll.scrollTo(0, Math.max(0, y - 24));
@@ -90,6 +118,8 @@ public class SetupActivity extends Activity {
 
     /** Intent extra: open at iOS 26 and watchOS from Apple. */
     static final String EXTRA_IOS26 = "ios26";
+    /** Intent extra: open at iOS 27 (the hosted mode's section, where it is shown). */
+    static final String EXTRA_HOSTED = "hosted27";
 
     @Override
     protected void onResume() {
@@ -97,13 +127,181 @@ public class SetupActivity extends Activity {
         if (!busy) {
             show();                     // a file may have arrived over adb meanwhile
         }
+        // (back from the small window the follower still runs: one, not two)
+        ui.removeCallbacks(follow);
         ui.post(follow);
     }
 
     @Override
     protected void onPause() {
-        ui.removeCallbacks(follow);
+        // the small window is a paused page that is still seen: its card is followed until onStop
+        if (!isInPictureInPictureMode()) {
+            ui.removeCallbacks(follow);
+        }
         super.onPause();
+    }
+
+    /** The small window shown again (the phone woke): no onResume comes for it, so its card is followed from here. */
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (isInPictureInPictureMode()) {
+            ui.removeCallbacks(follow);
+            ui.post(follow);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        ui.removeCallbacks(follow);
+        super.onStop();
+    }
+
+    // -- the small window
+
+    private View smallCard() {
+        smallBox = new LinearLayout(this);
+        smallBox.setOrientation(LinearLayout.VERTICAL);
+        smallBox.setGravity(Gravity.CENTER);
+        smallBox.setBackgroundColor(Color.BLACK);
+        smallBox.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        smallTitle = new TextView(this);
+        smallTitle.setTextSize(10);
+        smallTitle.setTextColor(Color.WHITE);
+        smallTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        smallTitle.setGravity(Gravity.CENTER);
+        smallBox.addView(smallTitle);
+        smallBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        smallBar.setMax(100);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = Ui.dp(this, 4);
+        blp.bottomMargin = Ui.dp(this, 4);
+        smallBox.addView(smallBar, blp);
+        smallDetail = new TextView(this);
+        smallDetail.setTextSize(9);
+        smallDetail.setTextColor(Ui.DIM);
+        smallDetail.setGravity(Gravity.CENTER);
+        smallDetail.setMaxLines(2);
+        smallBox.addView(smallDetail);
+        smallBox.setVisibility(View.GONE);
+        return smallBox;
+    }
+
+    /** A setup runs in its service, or an import in this page. */
+    private boolean somethingRuns() {
+        return busy || SetupService.state.running;
+    }
+
+    private boolean smallWindowWanted() {
+        return SmallWindow.wanted(SetupService.smallWindow(this), pipHasIt, somethingRuns());
+    }
+
+    private android.app.PictureInPictureParams smallWindowParams(boolean want) {
+        android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(new android.util.Rational(SMALL_W, SMALL_H));
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            // Android 12 and later make the window themselves when the page is left
+            b.setAutoEnterEnabled(want);
+        }
+        return b.build();
+    }
+
+    /** Tells Android whether to make the small window when the page is left; sent again only when that changed. */
+    private void pollSmallWindow() {
+        if (!pipHasIt || small) {
+            return;
+        }
+        boolean want = smallWindowWanted();
+        if (pipSent && want == pipWant) {
+            return;
+        }
+        try {
+            setPictureInPictureParams(smallWindowParams(want));
+            pipSent = true;
+            pipWant = want;
+        } catch (RuntimeException e) {
+            // Android takes no picture-in-picture for this page here: it is left as before
+            pipHasIt = false;
+            AppLog.note(this, "setup page: no small window on this phone: " + e);
+        }
+    }
+
+    /** "step 3 of 12, 42%" of the setup that runs now, as the page's sections say it; null when there is none. */
+    private String progressNow() {
+        SetupService.State s = SetupService.state;
+        if (SetupService.HOSTED27.equals(s.target)) {
+            return SetupState.runningHosted(this);
+        }
+        if (!"a26".equals(s.target)) {
+            return SetupState.running(this, Guest.IOS16);
+        }
+        // iOS 26 and watchOS in one run: the one whose own steps run now (the other says it waits)
+        String i = SetupState.running(this, Guest.IOS26), w = SetupState.running(this, Guest.WATCH);
+        return i != null && !i.startsWith("waits") ? i : w != null ? w : i;
+    }
+
+    /** The card's three lines for the import or the setup that runs (or just ended). */
+    private void showSmall() {
+        SetupService.State s = SetupService.state;
+        int pct;
+        if (busy) {
+            smallTitle.setText("Bringing it in from the PC");
+            smallDetail.setText(status.getText());
+            pct = bar.isIndeterminate() ? -1 : bar.getProgress() / 10;
+        } else if (!s.running && (importDone != null || importRecord != null)) {
+            // the import that ran in this page has ended ("iOS 16 is set up (212 s)."), or stopped
+            smallTitle.setText(importDone != null ? importDone : "The import stopped");
+            smallDetail.setText(importDone != null ? "done" : "open to see why");
+            pct = -1;
+        } else {
+            smallTitle.setText(SetupService.title(s.target, s.finished && !s.running && s.error == null));
+            smallDetail.setText(SmallWindow.setupDetail(s.running, s.finished, s.error, s.paused, s.held, s.waitingForWifi,
+                    s.waitingForNetwork, s.running ? progressNow() : null, s.pct));
+            pct = s.pct;
+        }
+        boolean runs = somethingRuns();
+        smallBar.setVisibility(runs ? View.VISIBLE : View.GONE);
+        smallBar.setIndeterminate(runs && pct < 0);
+        if (pct >= 0) {
+            smallBar.setProgress(Math.min(100, pct));
+        }
+    }
+
+    /** When (uptime ms) the card first showed a run that had ended well; 0 while one runs, or after a stop. */
+    private long smallEndedAt;
+    private static final long SMALL_DONE_MS = 10_000;
+
+    /**
+     * The card of a run that ended well goes by itself ten seconds later: nothing is left for the window to keep fast, and
+     * the notification and the home screen say it is set up. A stop's card stays: its page says why.
+     */
+    private void closeSmallWhenDone() {
+        if (somethingRuns() || SetupService.state.error != null || importRecord != null) {
+            smallEndedAt = 0;
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (smallEndedAt == 0) {
+            smallEndedAt = now;
+        } else if (now - smallEndedAt > SMALL_DONE_MS) {
+            AppLog.note(this, "setup page: the small window closed after the run's end");
+            finish();
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inSmallWindow, android.content.res.Configuration newConfig) {
+        super.onPictureInPictureModeChanged(inSmallWindow, newConfig);
+        small = inSmallWindow;
+        smallEndedAt = 0;
+        scroll.setVisibility(inSmallWindow ? View.GONE : View.VISIBLE);
+        smallBox.setVisibility(inSmallWindow ? View.VISIBLE : View.GONE);
+        if (inSmallWindow) {
+            showSmall();
+            ui.removeCallbacks(follow);
+            ui.post(follow);
+        }
+        AppLog.note(this, "setup page: " + (inSmallWindow ? "in the small window" : "back from the small window"));
     }
 
     /**
@@ -127,10 +325,25 @@ public class SetupActivity extends Activity {
     /**
      * Left by the Home button or the recents (not by a picker or Logs): with nothing running here, the page closes, so the
      * launcher icon lands on the home screen, which shows a running setup on its device. An import from a file runs in this page.
+     * While a setup or an import runs the page stays instead, as its small window (unless that setting is off): Android 12
+     * and later make the window themselves when they were told to in time, else the page asks for it here.
      */
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
+        if (smallWindowWanted()) {
+            if (isInPictureInPictureMode()) {
+                return;
+            }
+            boolean armed = android.os.Build.VERSION.SDK_INT >= 31 && pipSent && pipWant;
+            try {
+                if (armed || enterPictureInPictureMode(smallWindowParams(true))) {
+                    return;
+                }
+            } catch (RuntimeException e) {
+                AppLog.note(this, "setup page: no small window: " + e);
+            }
+        }
         if (!busy) {
             finish();
         }
@@ -140,10 +353,17 @@ public class SetupActivity extends Activity {
     private void showDone() {
         SetupService.State s = SetupService.state;
         String text = importDone;
+        String tail = " Start it from the home screen.";
         if (text == null && s.finished && !s.running && s.error == null) {
-            text = "a26".equals(s.target) ? setUpNames() : "iOS 16 is set up.";
+            if (SetupService.HOSTED27.equals(s.target)) {
+                // (iOS 27 starts only from a whole set: the four setup steps alone leave out the Data seed and the kernel)
+                text = HostedSetupText.banner(hosted != null && hosted.setOk());
+                tail = "";
+            } else {
+                text = "a26".equals(s.target) ? setUpNames() : "iOS 16 is set up.";
+            }
         }
-        doneText.setText(text == null ? "" : text + " Start it from the home screen.");
+        doneText.setText(text == null ? "" : text + tail);
         doneBanner.setVisibility(text == null || busy || s.running ? View.GONE : View.VISIBLE);
     }
 
@@ -245,6 +465,13 @@ public class SetupActivity extends Activity {
         box.addView(from26.view());     // (view() takes it out of its old parent: call it only here)
         section26 = from26.ios26Section();
         Ui.line(this, box, 22, 22);
+        if (HostedDevice.panelShown(this)) {
+            if (hosted == null) {
+                hosted = new SetupHostedScreen(this);
+            }
+            box.addView(hosted.view());
+            Ui.line(this, box, 22, 22);
+        }
         pcSection();
     }
 
@@ -291,6 +518,12 @@ public class SetupActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == PICK_KERNEL || req == PICK_KERNEL_HASHES) {
+            if (hosted != null && res == RESULT_OK && data != null && data.getData() != null) {
+                hosted.takePicked(data.getData(), req == PICK_KERNEL_HASHES);
+            }
+            return;
+        }
         if (req != PICK || res != RESULT_OK || data == null || data.getData() == null) {
             return;
         }

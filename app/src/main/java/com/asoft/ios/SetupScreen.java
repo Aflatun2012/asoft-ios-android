@@ -222,9 +222,9 @@ final class SetupScreen {
         free.setText(freeLine);
         free.setTextColor(freeBytes < need ? ORANGE : DIM);
 
-        boolean mine = !"a26".equals(s.target);
+        boolean mine = "ios16".equals(s.target);
         boolean running = s.running && mine;
-        boolean other = s.running && !mine;       // the iOS 26 / watchOS install runs: one install at a time
+        boolean other = s.running && !mine;       // the iOS 26 / watchOS or the iOS 27 install runs: one install at a time
         boolean all = PhoneSetup.done(a, "firststart");
         boolean started = PhoneSetup.work(a).isDirectory();
         // set up: the Apple route finished its first start, or a bundle from the PC was brought in (no work folder)
@@ -258,7 +258,7 @@ final class SetupScreen {
         if (complete) {
             info = "Start it from the home screen: it comes up in about 10 s.";
         } else if (other) {
-            info = "iOS 26 or watchOS is being set up: one install at a time.";
+            info = ("a26".equals(s.target) ? "iOS 26 or watchOS" : "iOS 27") + " is being set up: one install at a time.";
         } else if (running && s.held && s.holdNote != null) {
             info = s.holdNote;      // a hot or flat phone holds the build: say so (HoldRule)
         } else if (running) {

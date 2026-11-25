@@ -1,0 +1,109 @@
+umask 077
+# ASoftware iOS launcher (R-3). Handed to "su -c" as one text; only the placeholders below are filled in.
+S='@STAGE@'
+SHX='@SH@'
+PR='@PROC@'
+OU='@UID@'
+OW='@OWNER@'
+SHA='@SHA256@'
+BYTES='@BYTES@'
+set -- @ARGS@
+VERB=$1
+ROOT=$S/bin/asoft_root.sh
+PARENT=${S%/*}
+
+answer() {
+  printf '%s\n' "$1"
+}
+
+# roots PATH: R-2.1 (not a link, owner OU, no group-write, no other-write)
+roots() {
+  [ -L "$1" ] && return 1
+  r=$(stat -c '%u %A' "$1" 2>/dev/null) || return 1
+  [ "${r%% *}" = "$OU" ] || return 1
+  case ${r#* } in ?????w*|????????w*) return 1 ;; esac
+  return 0
+}
+
+# sha_of FILE: the SHA-256 of a file, empty when it cannot be read
+sha_of() {
+  h=$(sha256sum "$1" 2>/dev/null)
+  printf '%s' "${h%% *}"
+}
+
+# has_mount TABLE: the table lists the stage as a mount point or a mount point under it
+has_mount() {
+  awk -v s="$S" '$5 == s || index($5, s "/") == 1 { f = 1 } END { exit !f }' "$1" 2>/dev/null
+}
+
+# table_ok TABLE: the table is readable and has a line for "/"
+table_ok() {
+  awk '$5 == "/" { f = 1 } END { exit !f }' "$1" 2>/dev/null
+}
+
+if [ -d "$PARENT" ] && [ ! -L "$PARENT" ] && [ -d "$S" ] && [ ! -L "$S" ] && [ -d "$S/bin" ] && [ ! -L "$S/bin" ] \
+  && [ -f "$ROOT" ] && roots "$PARENT" && roots "$S" && roots "$S/bin" && roots "$ROOT" \
+  && [ "$(sha_of "$ROOT")" = "$SHA" ]; then
+  exec "$SHX" "$ROOT" "$@"
+fi
+
+if [ "$VERB" = status ] && [ ! -e "$S" ] && [ ! -L "$S" ]; then
+  answer '@@RESULT stage none'
+  answer '@@OK status'
+  exit 0
+fi
+
+if [ "$VERB" != setup ] && [ "$VERB" != status ]; then
+  answer '@@REFUSED the root script is not in place or has changed; set the mode up again'
+  exit 2
+fi
+
+# install the root script from standard input (R-3.5)
+# step 0: only root can make, rename or exchange anything in the stage's parent folder (R-2.3)
+if [ ! -d "$PARENT" ] || [ -L "$PARENT" ] || ! roots "$PARENT"; then
+  answer '@@REFUSED the rooted mode needs the stage'"'"'s parent folder (/data/adb) as root made it'
+  exit 2
+fi
+if ! table_ok "$PR/1/mountinfo" || ! table_ok "$PR/self/mountinfo"; then
+  answer '@@REFUSED could not read the mount tables of init and of this shell'
+  exit 2
+fi
+if has_mount "$PR/1/mountinfo" || has_mount "$PR/self/mountinfo"; then
+  answer '@@REFUSED the stage has a mount on it or below it; a restart of the phone clears it'
+  exit 2
+fi
+if [ -L "$S" ] || { [ -e "$S" ] && [ ! -d "$S" ]; }; then
+  answer '@@REFUSED the stage is a link or not a folder'
+  exit 2
+fi
+if [ ! -d "$S" ]; then
+  mkdir -p "$S" 2>/dev/null || { answer '@@FAILED the stage folder cannot be created'; exit 4; }
+fi
+if ! chown "$OW" "$S" 2>/dev/null || ! chmod 0700 "$S" 2>/dev/null; then
+  answer '@@FAILED could not set owner and mode of the stage folder'
+  exit 4
+fi
+if [ -e "$S/bin" ] || [ -L "$S/bin" ]; then
+  if [ -L "$S/bin" ] || [ ! -d "$S/bin" ] || ! roots "$S/bin"; then
+    mv "$S/bin" "$S/bin.old-$(date +%s)-$$" 2>/dev/null || { answer '@@FAILED the old bin folder cannot be renamed'; exit 4; }
+  fi
+fi
+if [ ! -d "$S/bin" ]; then
+  mkdir "$S/bin" 2>/dev/null && chown "$OW" "$S/bin" 2>/dev/null && chmod 0700 "$S/bin" 2>/dev/null \
+    || { answer '@@FAILED the bin folder cannot be created'; exit 4; }
+fi
+NEW=$ROOT.new
+rm -f "$NEW"
+( set -C; head -c "$BYTES" > "$NEW" ) 2>/dev/null
+n=$(stat -c %s "$NEW" 2>/dev/null)
+if [ "$n" != "$BYTES" ] || [ "$(sha_of "$NEW")" != "$SHA" ]; then
+  rm -f "$NEW"
+  answer '@@REFUSED the root script came in damaged or short'
+  exit 2
+fi
+if ! chown "$OW" "$NEW" 2>/dev/null || ! chmod 0700 "$NEW" 2>/dev/null || ! mv "$NEW" "$ROOT" 2>/dev/null; then
+  rm -f "$NEW"
+  answer '@@FAILED could not put the root script in place'
+  exit 4
+fi
+exec "$SHX" "$ROOT" "$@"

@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout box;
     private final Panel p26 = new Panel(Guest.IOS26), p16 = new Panel(Guest.IOS16), pWatch = new Panel(Guest.WATCH);
-    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, updateValue, logsValue, footer, engineLog;
+    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, setupWindowValue, updateValue, logsValue, footer, engineLog;
     private LinearLayout updateBar, advanced;
     private TextView updateText, updateNote, updateGet, updateDismiss;
     /**
@@ -301,6 +301,15 @@ public class MainActivity extends Activity {
         return root;
     }
 
+    /** iOS 27, the hosted XNU mode: a panel that follows itself (HostedPanel); the dev build on the S25 Ultra only. */
+    private boolean buildHostedPanel() {
+        if (HostedDevice.panelShown(this)) {
+            box.addView(new HostedPanel(this), new LinearLayout.LayoutParams(-1, -2));
+            return true;
+        }
+        return false;
+    }
+
     /** A rounded group of rows. */
     private LinearLayout group(LinearLayout to, int topPx) {
         LinearLayout g = new LinearLayout(this);
@@ -412,8 +421,10 @@ public class MainActivity extends Activity {
         box.addView(powerWarn, wlp);
         powerWarn.setVisibility(View.GONE);
 
+        // iOS 27 (the hosted mode, dev build on the S25 Ultra only) goes first: it is the one that runs on the phone itself
+        boolean hostedFirst = buildHostedPanel();
         box.addView(buildPanel(p26, "iOS 26", DeviceView.ISLAND, new int[] {0xff5a9bff, 0xff4a5df0, 0xff5b36cf}),
-                new LinearLayout.LayoutParams(-1, -2));
+                hostedFirst ? top(new LinearLayout.LayoutParams(-1, -2), dp(12)) : new LinearLayout.LayoutParams(-1, -2));
         box.addView(buildPanel(p16, "iOS 16", DeviceView.HOME, new int[] {0xff5ad1c8, 0xff2f8fe0, 0xff3a56c9}),
                 top(new LinearLayout.LayoutParams(-1, -2), dp(12)));
         box.addView(buildPanel(pWatch, "watchOS", DeviceView.WATCH, null), top(new LinearLayout.LayoutParams(-1, -2), dp(12)));
@@ -424,6 +435,9 @@ public class MainActivity extends Activity {
         setupScreenValue = row(settings, "Keep screen on during setup", v -> toggleSetupScreen());
         wadbValue = row(settings, "Wireless debugging", v -> wirelessDebugging());
         ((View) wadbValue.getParent()).setVisibility(WirelessAdb.supported() ? View.VISIBLE : View.GONE);
+        // (a system's own settings, its small window among them, are in its panel's menu; the setup's are here)
+        setupWindowValue = row(settings, "Small window during setup", v -> toggleSetupWindow());
+        ((View) setupWindowValue.getParent()).setVisibility(hasSmallWindow() ? View.VISIBLE : View.GONE);
         updateValue = row(settings, "Check for updates", v -> {
             UpdateCheck.setEnabled(this, !UpdateCheck.enabled(this));
             showUpdate();
@@ -648,6 +662,9 @@ public class MainActivity extends Activity {
             m.getMenu().add(0, 2, 0, "Screen: " + (Guest.scale26(this) == 2 ? "2x (faster)" : "3x (sharp)"));
         }
         m.getMenu().add(0, 3, 0, "Memory: " + Guest.ramMiB(this, os) / 1024 + " GB");
+        if (hasSmallWindow()) {
+            m.getMenu().add(0, 8, 0, SmallWindow.menuItem(Guest.smallWindow(this, os)));
+        }
         CrashReport.Record crash = CrashReport.latestFor(this, os);     // (three small files)
         if (crash != null) {
             m.getMenu().add(0, 6, 0, "Report the last crash…");
@@ -665,6 +682,7 @@ public class MainActivity extends Activity {
                 case 4: askErase(os); break;
                 case 6: CrashReport.show(this, crash); break;
                 case 7: installIpa(); break;
+                case 8: toggleSmallWindow(os); break;
                 default: askRemove(os);
             }
             return true;
@@ -1435,6 +1453,7 @@ public class MainActivity extends Activity {
         boolean can = MemoryCleaner.supported(this);
         freeRamValue.setText(can ? MemoryCleaner.enabled(this) ? "On" : "Off" : "Pair first");
         setupScreenValue.setText(SetupService.keepScreen(this) ? "On" : "Off");
+        setupWindowValue.setText(SmallWindow.label(SetupService.smallWindow(this)));
         int records = CrashReport.files(this).size();
         logsValue.setText(records == 0 ? "" : records == 1 ? "1 record" : records + " records");
         String pairing = WadbPairService.state;
@@ -1474,6 +1493,37 @@ public class MainActivity extends Activity {
      * The setup's screen wake lock: the display stays on while a setup runs, even with another screen showing,
      * so Android does not move the app to its slow cores when the screen sleeps. Default on; off here.
      */
+    /** The phone has picture-in-picture (a low-memory phone may not): the small window's settings are shown only then. */
+    private boolean hasSmallWindow() {
+        return getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE);
+    }
+
+    /** The small window of @os's screen (SmallWindow, Guest.smallWindow): on or off; the open screen reads it at once. */
+    private void toggleSmallWindow(int os) {
+        boolean on = Guest.smallWindow(this, os);
+        String name = Guest.osName(os);
+        new AlertDialog.Builder(this)
+                .setTitle(name + " in a small window: " + SmallWindow.label(on))
+                .setMessage(SmallWindow.explain(name))
+                .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> Guest.setSmallWindow(this, os, !on))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** The setup page's small window (SmallWindow, SetupService.smallWindow): on or off. */
+    private void toggleSetupWindow() {
+        boolean on = SetupService.smallWindow(this);
+        new AlertDialog.Builder(this)
+                .setTitle("Small window during setup: " + SmallWindow.label(on))
+                .setMessage(SmallWindow.setupExplain())
+                .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> {
+                    SetupService.setSmallWindow(this, !on);
+                    showSettings();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void toggleSetupScreen() {
         if (SetupService.keepScreen(this)) {
             SetupService.setKeepScreen(this, false);

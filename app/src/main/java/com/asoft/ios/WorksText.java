@@ -23,7 +23,8 @@ final class WorksText {
     private static final int MAX_LINE = 300;
 
     static String guestName(String guest) {
-        return TestedPhones.WATCH.equals(guest) ? "watchOS" : TestedPhones.IOS16.equals(guest) ? "iOS 16" : "iOS 26";
+        return TestedPhones.WATCH.equals(guest) ? "watchOS" : TestedPhones.IOS16.equals(guest) ? "iOS 16"
+                : TestedPhones.IOS27.equals(guest) ? "iOS 27" : "iOS 26";
     }
 
     /** "Works: Samsung SM-S938B (SM8750, Adreno (TM) 830): iOS 26" */
@@ -34,6 +35,8 @@ final class WorksText {
     /** What the report is made of; "" or -1 where it is not known. */
     static final class In {
         String guest = "", app = "", android = "", phoneRam = "", soc = "", gpu = "", driver = "", counter = "";
+        /** iOS 27 only: the kernel's release (uname) and what the engine's own check of the phone found (HostedSelftest) */
+        String kernel = "", engineCheck = "";
         WorksRun run;
         /** the last finished setup of this guest's group on this phone, null = none */
         SetupTimes.Kept setup;
@@ -58,6 +61,9 @@ final class WorksText {
 
     /** The fact lines, most important first: a cut takes the last ones. */
     static List<String> facts(In in) {
+        if (TestedPhones.IOS27.equals(in.guest)) {
+            return hostedFacts(in);
+        }
         List<String> f = new ArrayList<>();
         WorksRun r = in.run;
         f.add("App: " + in.app);
@@ -68,15 +74,7 @@ final class WorksText {
         f.add("Counter: " + in.counter);
         f.add("Guest: " + guestName(in.guest) + (r.ramMiB > 0 ? ", " + r.ramMiB + " MiB RAM" : "")
                 + (r.screen.isEmpty() ? "" : ", screen " + r.screen));
-        if (in.setup != null) {
-            StringBuilder s = new StringBuilder("Setup: ").append(dur(in.setup.totalS)).append(" in total");
-            String sep = " (";
-            for (Map.Entry<String, Integer> e : in.setup.stepsS.entrySet()) {
-                s.append(sep).append(e.getKey()).append(" ").append(dur(e.getValue()));
-                sep = ", ";
-            }
-            f.add(s.append(in.setup.stepsS.isEmpty() ? "" : ")").toString());
-        }
+        addSetup(f, in.setup);
         if (r.coldS >= 0) {
             f.add("Cold boot: first frame of the live view " + dur(r.coldS) + " after QEMU started");
         }
@@ -96,12 +94,77 @@ final class WorksText {
         if (r.lowestAvailMb >= 0) {
             f.add("MemAvailable: " + r.lowestAvailMb + " MB at the lowest");
         }
+        return cut(f);
+    }
+
+    private static void addSetup(List<String> f, SetupTimes.Kept setup) {
+        if (setup == null) {
+            return;
+        }
+        StringBuilder s = new StringBuilder("Setup: ").append(dur(setup.totalS)).append(" in total");
+        String sep = " (";
+        for (Map.Entry<String, Integer> e : setup.stepsS.entrySet()) {
+            s.append(sep).append(e.getKey()).append(" ").append(dur(e.getValue()));
+            sep = ", ";
+        }
+        f.add(s.append(setup.stepsS.isEmpty() ? "" : ")").toString());
+    }
+
+    private static List<String> cut(List<String> f) {
         for (int i = 0; i < f.size(); i++) {
             if (f.get(i).length() > MAX_LINE) {
                 f.set(i, f.get(i).substring(0, MAX_LINE - 1) + "…");
             }
         }
         return f;
+    }
+
+    /**
+     * iOS 27's fact lines (the hosted XNU mode: OneiOS's xnuhost on the phone's own kernel, no QEMU). What decides whether a
+     * phone runs it is what its gate checks (HostedGate: the kernel and its GPU driver, the engine's check of the CPU, the
+     * memory) and Android's child process limit, so those come right after the phone; there is no vCPU sampler and no
+     * live-view fps.
+     */
+    private static List<String> hostedFacts(In in) {
+        List<String> f = new ArrayList<>();
+        WorksRun r = in.run;
+        f.add("App: " + in.app);
+        f.add("Android: " + in.android);
+        f.add("Phone RAM: " + in.phoneRam);
+        f.add("SoC: " + in.soc);
+        f.add("GPU: " + (in.gpu.isEmpty() ? "Adreno (its name comes from the iOS 26 GPU check, not run here)" : in.gpu)
+                + ", through the kernel's KGSL driver");
+        f.add("Kernel: " + (in.kernel.isEmpty() ? "unknown" : in.kernel));
+        f.add("Engine check: " + (in.engineCheck.isEmpty() ? "not kept" : in.engineCheck));
+        f.add("Child process limit: " + limitWords(r.limit));
+        f.add("Counter: " + in.counter);
+        f.add("Guest: iOS 27 (xnuhost)" + (r.ramMiB > 0 ? ", " + r.ramMiB + " MiB RAM" : "")
+                + (r.screen.isEmpty() ? "" : ", screen " + r.screen));
+        addSetup(f, in.setup);
+        if (r.coldS >= 0) {
+            f.add("Boot: iOS drew its first picture " + dur(r.coldS) + " after xnuhost started");
+        }
+        f.add("Thermal: " + (r.thermalMax < 0 ? "unknown"
+                : r.thermalMax + (r.thermalMax < THERMAL.length ? " (" + THERMAL[r.thermalMax] + ")" : "") + " at the highest during the run"));
+        f.add("Ran: " + dur(r.aliveS) + " when this was written");
+        if (r.lowestAvailMb >= 0) {
+            f.add("MemAvailable: " + r.lowestAvailMb + " MB at the lowest");
+        }
+        return cut(f);
+    }
+
+    /** Android's child process limit when an iOS 27 run started (HostedPhantom.State's name), in words. */
+    static String limitWords(String state) {
+        switch (state == null ? "" : state) {
+            case "NOT_APPLICABLE": return "none (Android 11 or older)";
+            case "MONITOR_OFF": return "off (Developer options)";
+            case "LIFTED": return "lifted through adb";
+            case "CANNOT_LIFT": return "on and cannot be lifted on this phone (started from the warning)";
+            case "SKIPPED": return "not checked (a dev build's setting)";
+            case "IN_FORCE": return "on";
+            case "ASSUMED_ON": return "maybe on (it could not be read)";
+            default: return "unknown";
+        }
     }
 
     /** The body: the intro, a blank line, @facts one per line, a blank line, the closing line. */
