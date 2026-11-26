@@ -45,6 +45,10 @@ public class K18SamplerTest {
         }
         assertTrue(K18Sampler.SCRIPT.startsWith("F=" + K18Sampler.OUT + ";"));
         assertTrue(K18Sampler.SCRIPT.contains("sleep 10\ndone\n"));
+        // per-process memory from jetsam_priority (ps gives other processes an rss of 0 in the guest)
+        assertTrue(K18Sampler.SCRIPT.contains("/usr/libexec/jetsam_priority -c -l") && !K18Sampler.SCRIPT.contains("ps -axo"));
+        // a backslash in the text block must reach bash as one (Pages\ free)
+        assertTrue(K18Sampler.SCRIPT.contains("Pages" + (char) 92 + " free*") && !K18Sampler.SCRIPT.contains("" + (char) 92 + (char) 92));
         // the tools the guest has (no grep, sed or awk there)
         assertFalse(K18Sampler.SCRIPT.contains("grep") || K18Sampler.SCRIPT.contains("awk") || K18Sampler.SCRIPT.contains("sed "));
     }
