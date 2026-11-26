@@ -82,11 +82,11 @@ final class StallHistory {
 
     /**
      * What the user reads after the known stall (MigrationWatch.Verdict.STALL_KNOWN) ended the boot: that it is the known one,
-     * and that a Resume, which starts the boot again from the step before, sometimes gets through but is no promise; the
+     * and that a Resume, which starts the boot again from the beginning, sometimes gets through but is no promise; the
      * report is what helps the developer.
      */
     static String userTextKnown(String what, int n) {
-        String s = what + " Resume starts this boot again from the step before and sometimes gets through, but it is no promise."
+        String s = what + " Resume starts this boot again from the beginning and sometimes gets through, but it is no promise."
                 + " A report helps: open Logs, share the log as a file and send it to the developer.";
         if (n >= SetupLimits.STALLS_BEFORE_REPORT) {
             s += " This is the " + ordinal(n) + " time in a row.";

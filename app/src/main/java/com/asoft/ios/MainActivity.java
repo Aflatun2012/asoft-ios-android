@@ -1734,7 +1734,7 @@ public class MainActivity extends Activity {
                         + "Android does not close iOS for lack of memory.\n\n"
                         + "1. Tap Pair: Developer options open.\n"
                         + "2. Wireless debugging (needs Wi-Fi): on, then \"Pair device with pairing code\".\n"
-                        + "3. A notification of this app asks for the six digits: type them there, without leaving that screen. (No reply field? Tap Wireless debugging here again and Type the code here.)\n\n"
+                        + "3. A notification of this app asks for the six digits: type them there, without leaving that screen. (No reply field? Put this app and Settings side by side in split screen, then here: Wireless debugging > Type the code here.)\n\n"
                         + "Only this app, on this phone, uses the pairing. After a restart of the phone Wireless debugging is "
                         + "off until you turn it on again.")
                 .setPositiveButton("Pair", (d, w) -> startPairing())

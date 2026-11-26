@@ -98,9 +98,9 @@ public class MigrationKnownStallTest {
     @Test
     public void theTextNamesTheKnownStallAndSaysAResumeSometimesGetsThrough() {
         String what = MigrationWatch.stallText(MigrationWatch.Verdict.STALL_KNOWN, 120);
-        assertTrue(what, what.contains("known stall") && what.contains("A#16") && what.contains("120"));
+        assertTrue(what, what.contains("known stall") && what.contains("issue #16") && !what.contains("A#16") && what.contains("120"));
         String first = StallHistory.userTextKnown(what, 1);
-        assertTrue(first, first.contains("from the step before and sometimes gets through") && first.contains("no promise") && !first.contains("unlikely") && first.contains("share the log as a file"));
+        assertTrue(first, first.contains("from the beginning and sometimes gets through") && first.contains("no promise") && !first.contains("unlikely") && first.contains("share the log as a file"));
         assertFalse(first, first.contains("Tap Resume"));
         assertFalse(first, first.contains("time in a row"));
         assertTrue(StallHistory.userTextKnown(what, 3).contains("third time in a row"));
