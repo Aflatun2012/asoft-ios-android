@@ -40,7 +40,8 @@ grep -q skip_system_app_migrator "$a/setup/scripts/ios26/root26-staged.py" \
     || { echo "$src: root26-staged.py has no skip_system_app_migrator; pull-setup.sh needs asoft-ios with 5369636 (pc-0.3.1)" >&2; exit 1; }
 # the apps job patches SpringBoard.migrator (jobs/ios26-apps.sh): it needs sbm-patch.py and the step bodies that copy
 # the binary out and back (asoft-ios k18-no-launch-images)
-[ -f "$a/setup/scripts/ios26/sbm-patch.py" ] && grep -q 'install/work/sbm' "$a/setup/steps/ios26/apps-put.sh"     || { echo "$src: no sbm-patch.py or apps-put.sh without SpringBoard.migrator; pull-setup.sh needs asoft-ios with the launch-image patch" >&2; exit 1; }
+[ -f "$a/setup/scripts/ios26/sbm-patch.py" ] && grep -q 'install/work/sbm' "$a/setup/steps/ios26/apps-put.sh" \
+    || { echo "$src: no sbm-patch.py or apps-put.sh without SpringBoard.migrator; pull-setup.sh needs asoft-ios with the launch-image patch" >&2; exit 1; }
 mkdir -p "$a/setup/phone/jobs"
 cp "$here"/setup/phone/*.sh "$here"/setup/phone/*.py "$a/setup/phone/"
 cp "$here"/setup/phone/jobs/*.sh "$a/setup/phone/jobs/"
