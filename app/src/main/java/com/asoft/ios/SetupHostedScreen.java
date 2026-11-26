@@ -203,10 +203,11 @@ final class SetupHostedScreen {
         said = "";
         boolean mine = SetupService.HOSTED27.equals(s.target);
         if (s.running && mine) {
-            if (s.paused) {
-                SetupService.startHosted(a);
-            } else {
-                SetupService.pause(a);
+            switch (PauseAfter.tap(s.paused, SetupService.pausable(s.step), s.pauseAfter)) {
+                case RESUME: SetupService.startHosted(a); break;
+                case PAUSE: SetupService.pause(a); break;
+                case PAUSE_AFTER: SetupService.pauseAfter(a); break;
+                default: SetupService.dropPauseAfter(a); break;
             }
             return;
         }
@@ -444,9 +445,10 @@ final class SetupHostedScreen {
         chooseHashes.setVisibility(askKernel ? View.VISIBLE : View.GONE);
         errorButtons.setVisibility(mine && s.error != null && s.record != null && !s.running ? View.VISIBLE : View.GONE);
 
-        // the buttons: only the download and the decrypt pause (the hash lists and the check would have to start over)
-        primary.setText(running ? (s.paused ? "Resume" : "Pause") : started ? "Resume" : "Set up");
-        primary.setVisibility(there || removing || running && !s.paused && !SetupService.pausable(s.step) ? View.GONE : View.VISIBLE);
+        // the buttons: only the download and the decrypt pause at once (the hash lists and the check would have to start over:
+        // there the button asks for a pause after the step)
+        primary.setText(running ? PauseAfter.label(s.paused, SetupService.pausable(s.step), s.pauseAfter) : started ? "Resume" : "Set up");
+        primary.setVisibility(there || removing ? View.GONE : View.VISIBLE);
         primary.setEnabled(!other);
         primary.setAlpha(other ? 0.4f : 1f);
         cancel.setVisibility(!there && !other && (running || started) ? View.VISIBLE : View.GONE);
@@ -499,6 +501,8 @@ final class SetupHostedScreen {
             details.setText(s.holdNote != null ? s.holdNote : "Paused");
         } else if (running && s.paused) {
             details.setText("Paused: what came stays, Resume goes on from there");
+        } else if (running && s.pauseAfter) {
+            details.setText(PauseAfter.PENDING_TEXT);
         } else {
             details.setText(fetching ? "Finding Apple's fastest servers…" : "");
         }

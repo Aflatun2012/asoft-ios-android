@@ -49,6 +49,14 @@ final class PhoneSetup {
          */
         default void hold(String note) {
         }
+
+        /**
+         * Called between two steps, when the next one is about to start (and only if it will run): the setup may ask for a
+         * pause there ("Pause after this step") by throwing IOException("stopped") after it has set its pause. Nothing is
+         * running at that moment, so nothing is stopped or held.
+         */
+        default void between() throws IOException {
+        }
     }
 
     static final String[] STEPS = {"ipsw", "payload", "disk", "pack", "install", "firststart"};
@@ -134,11 +142,13 @@ final class PhoneSetup {
         }
         File payload = new File(w, "payload.bin");
         if (!done(c, "payload")) {
+            p.between();
             payload(c, ios16, ipsw, payload, cpus, p, cancelled);
             setDone(c, "payload");
         }
         File root = new File(w, "root.qcow2"), scratch = new File(w, "scratch.qcow2");
         if (!done(c, "disk")) {
+            p.between();
             disk(c, ipsw, root, scratch, cpus, p, cancelled);
             setDone(c, "disk");
         }
@@ -147,6 +157,7 @@ final class PhoneSetup {
         scratch.delete();
         File disk = new File(w, "disk.qcow2");
         if (!done(c, "pack")) {
+            p.between();
             p.step("pack", -1, "Packing the iOS disk");
             disk.delete();
             String[] r = Emu.qemuImg(c, "convert", "-O", "qcow2", "-c", "-o", "compression_type=zstd", root.getPath(), disk.getPath());
@@ -158,6 +169,7 @@ final class PhoneSetup {
         }
         root.delete();
         if (!done(c, "install")) {
+            p.between();
             p.step("install", -1, "Setting iOS up in the app");
             try (FileOutputStream o = new FileOutputStream(new File(w, "asoft-bundle.json"))) {
                 JSONObject m = new JSONObject();
@@ -177,6 +189,7 @@ final class PhoneSetup {
             setDone(c, "install");
         }
         if (!done(c, "firststart")) {
+            p.between();
             firstStart(c, p, cancelled);
             setDone(c, "firststart");
         }
