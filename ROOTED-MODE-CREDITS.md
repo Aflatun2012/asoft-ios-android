@@ -302,6 +302,13 @@ So the only licence statement for the repository itself is a sentence in a plann
 carries the runtime package is published, that has to be settled with its author (a licence file, or written permission),
 and the package's NOTICE and the components' notices have to travel with it.
 
+Since 0.1.8 (the project owner's decision, 2026-11-25): every APK carries the engine and its helpers (`libxnuhost.so`,
+`liboneiosaudio.so`, `liboneiosdisplay.so`, `liboneios-display.so`, `liboneioscamera.so`, `oneios-display.dex`,
+`oneios-net.sh`), built from our copy of OneiOS's tree with our changes (the engine at `f3e9978` on the `rooted-d2`
+branch, the helpers at `bfdc036c` on `k2-overlay`; `app/src/main/assets/hosted/runtime.json` pins them). Root copies
+them into its stage (RootedRuntime), so the paragraph above about a set already on the phone no longer holds. The two
+kits are not in the APK: the iOS 27 setup downloads them. OneiOS is named in CREDITS.md and the README's licences.
+
 ## 4. Not licensing, but not ours
 
 - Apple's files (the image set, `kernel.kc`, anything from an IPSW) are not in git, not in the APK and not in the runtime

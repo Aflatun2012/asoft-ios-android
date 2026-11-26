@@ -445,6 +445,7 @@ public class MainActivity extends Activity {
         });
         row(settings, "Set up or add a system", v -> startActivity(new Intent(this, SetupActivity.class)));
         logsValue = row(settings, "Logs", v -> startActivity(new Intent(this, LogsActivity.class)));
+        row(settings, "Credits", v -> startActivity(new Intent(this, CreditsActivity.class)));
         row(settings, "Engine test", v -> advanced.setVisibility(advanced.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
 
         advanced = new LinearLayout(this);

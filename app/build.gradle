@@ -153,9 +153,32 @@ def generatePortData = tasks.register('generatePortData', GeneratePortData) {
     portsDir = rootProject.layout.projectDirectory.dir('ports')
     outDir = layout.buildDirectory.dir('generated/portdata')
 }
+// CREDITS.md (the repository's root) goes into the app as the asset credits/CREDITS.md: the credits page (CreditsActivity)
+// shows the same text GitHub shows, from the same file, so a release carries the credits it is published with.
+abstract class CopyCredits extends DefaultTask {
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getCredits()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutDir()
+
+    @TaskAction
+    void copy() {
+        File out = new File(outDir.get().asFile, 'credits')
+        out.mkdirs()
+        new File(out, 'CREDITS.md').bytes = credits.get().asFile.bytes
+    }
+}
+
+def copyCredits = tasks.register('copyCredits', CopyCredits) {
+    credits = rootProject.layout.projectDirectory.file('CREDITS.md')
+    outDir = layout.buildDirectory.dir('generated/credits')
+}
 androidComponents {
     onVariants(selector().all()) { variant ->
         variant.sources.java.addGeneratedSourceDirectory(generatePortData, { it.outDir })
+        variant.sources.assets.addGeneratedSourceDirectory(copyCredits, { it.outDir })
     }
 }
 
@@ -165,6 +188,8 @@ androidComponents {
 tasks.withType(Test).configureEach {
     inputs.dir('src/main/assets/rooted').withPropertyName('rootedScripts').withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir('src/test/sh').withPropertyName('rootedShSuite').withPathSensitivity(PathSensitivity.RELATIVE)
+    // CreditsTextTest reads the repository's CREDITS.md
+    inputs.file('../CREDITS.md').withPropertyName('credits').withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 dependencies {

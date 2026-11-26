@@ -9,6 +9,7 @@ version ([asoft-ios](https://github.com/alpersamur3/asoft-ios)). The licenses ar
 
 | Project | By | What it is here |
 | --- | --- | --- |
+| [OneiOS](https://github.com/akshaynexus/OneiOS) | akshaynexus | The engine iOS 27 runs on, with and without root: xnuhost and its display, audio, camera and network helpers, built from our copy with our changes. The two kits the iOS 27 setup downloads are built from its tree too. |
 | [QEMU](https://github.com/qemu/qemu) | the QEMU project | The machine iOS runs in. We build it from our fork with our patches. |
 | [qemu-sptm](https://github.com/jprx/qemu-sptm) | jprx | QEMU with Apple's SPTM, TXM and GXF: the machine iOS 26 and watchOS boot on, and the base of our fork. |
 | [darwin-vm](https://github.com/jprx/darwin-vm) | jprx | Its sysroot (a shell and file tools) runs the disk steps of the iOS 26 and watchOS setup. |
@@ -43,6 +44,16 @@ Read while building this. They showed the way more than once.
 - AOSP's adb and BoringSSL: the app's own adb client is written after them.
 - [termux-app](https://github.com/termux/termux-app)'s documentation of Android's child process
   limit.
+- [OneOS](https://github.com/akshaynexus/OneOS) (akshaynexus, a fork of
+  [fahadalijaved's](https://github.com/fahadalijaved/OneOS)), built on
+  [OneLineage](https://github.com/WeWaffles/OneLineage) (WeWaffles): how a rooted phone hands its
+  screen, touch, modem and sound to iOS 27 and takes them back. The rooted mode's code is written
+  anew; what it shares with OneOS (the root managers' names, the two phones, the engine's log lines)
+  is listed in [ROOTED-MODE-CREDITS.md](ROOTED-MODE-CREDITS.md).
+- Forks of this app by [Cod3Uchiha](https://github.com/Cod3Uchiha/asoft-ios-android) and
+  [Palexi-Debug](https://github.com/Palexi-Debug/asoft-ios-android-s22u-custom-support): the two
+  small speed-ups in 0.1.8 (fewer syncs while unpacking, no 6-second wait when Wireless debugging is
+  off) are their ideas.
 
 ## People
 
@@ -96,6 +107,17 @@ Ran a test build on their own phone and sent the result back:
 | Picking a file that is not a setup bundle | 0.1.7 | stena11092010-jpg (#171), dungmaxl123-cmd (#289), manaloken44-dot (#290), baoanf11-pixel (#293) |
 | A paused download is not an error; the setup's own run is off the Save and Turn off buttons | 0.1.7 | Talibbaidar (#155, #172) |
 | A crash on Unpair | 0.1.7 | Zetbus (#110) |
+| iOS 27 on the phone itself, from the question whether XNU could run the way UML does | 0.1.8 | realahmed7777 (#248) |
+| A setup notification's Cancel asks first instead of deleting the setup | 0.1.8 | kralrindo (#92) |
+| A phone restart during a setup keeps the logs' last lines | 0.1.8 | kralrindo (#92) |
+| Reports that took a healthy disk or console line for the cause | 0.1.8 | Danilka0550 (#300), jeromeheinen070-hue (#338), be3uchii (#350 to #354) |
+| A note while QEMU runs on slow cores only | 0.1.8 | be3uchii (#350) |
+| A signal 9 with memory to spare is no longer called a memory kill (Android 11 and older) | 0.1.8 | nateamog-oss (#346) |
+| A crash in another library's thread no longer closes the app | 0.1.8 | JONIMONI09 (#365) |
+| Each setup step that writes a disk keeps it in a layer of its own | 0.1.8 | JONIMONI09 (#367) |
+| Importing a zip or gzip file says it is not a setup file | 0.1.8 | stena11092010-jpg (#171), rskhsk455-create (#413, #414) |
+| The DataMigration wait ends 120 minutes after the stall starts, and says what it is | 0.1.8 | gaijin213 (#16), Hubitski (#65) |
+| The tested phones list matches the GPU names of the app's own driver | 0.1.8 | Gabrielwui33 (#321, #363) |
 | Windows: a stop when the GPU is lost | 0.3.1 | senna1992 (asoft-ios #12) |
 | Windows: WSL without a distro counts as installed | 0.3.1 | stormerxd (asoft-ios #6), cchunk357 (asoft-ios #11) |
 | Windows: the disk check repeats until it is clean | 0.3.1 | Superedsyt (asoft-ios #13) |

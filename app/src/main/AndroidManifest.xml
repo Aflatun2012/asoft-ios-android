@@ -69,6 +69,11 @@
             android:name=".LogsActivity"
             android:exported="false" />
 
+        <!-- the repository's CREDITS.md, which the build puts into the app (CreditsText.ASSET) -->
+        <activity
+            android:name=".CreditsActivity"
+            android:exported="false" />
+
         <!-- exported in the debug build only: adb starts it in tests -->
         <activity
             android:name=".ScreenActivity"
