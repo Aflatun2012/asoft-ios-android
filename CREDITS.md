@@ -52,6 +52,10 @@ fix's commit names. Names are GitHub logins. Everyone who sent a "works" report 
 
 ### Patches
 
+- [JONIMONI09](https://github.com/JONIMONI09): Wireless debugging's own-address check on Android 14 and
+  later, guards for zero-size screens and for a setup screen that is closing, scrolling Logs buttons
+  (#391, #392, #393, #395, in 0.1.8). Pause after this step, typing the pairing code in the app, the
+  saves screen and the app category are ideas from #371 and #372, written anew for 0.1.8.
 - [Hubitski](https://github.com/Hubitski): setup logs at any time, the memory sheet, keep the screen
   on, the thermal text (#184, in 0.1.7).
 - fasilfaezi: ran iOS 26 on a Mali GPU with our engine and sent what it took, and the cache
