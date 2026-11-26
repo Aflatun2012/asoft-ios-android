@@ -39,6 +39,8 @@ public class SetupService extends Service {
         volatile String error;                  // why it stopped, in plain words; null while it runs or when done
         volatile String record;                 // the record of that stop (SetupRecord), for the screens' Share log; null without one
         volatile boolean running, paused, waitingForWifi, waitingForNetwork, finished, held;
+        /** "Pause after this step" was asked on a step that cannot pause at once; the pause comes between that step and the next (PauseAfter). */
+        volatile boolean pauseAfter;
         volatile String holdNote;               // while held for heat or battery: why, in plain words (HoldRule.Hold.note)
         volatile String slowNote;               // after the screen went off, while QEMU may run on slow cores only (FirstStartDiag.slowCoresNote)
         volatile String target = "ios16";       // "ios16" (PhoneSetup), "a26" (PhoneSetup26: iOS 26 and/or watchOS) or "hosted27" (PhoneSetupHosted)
@@ -170,6 +172,19 @@ public class SetupService extends Service {
         c.startService(new Intent(c, SetupService.class).setAction("pause"));
     }
 
+    /**
+     * "Pause after this step", for a step that cannot pause at once: the step runs on untouched, and the setup pauses
+     * when it has ended, before the next one starts (PauseAfter). Resume then goes on with the next step.
+     */
+    static void pauseAfter(Context c) {
+        c.startService(new Intent(c, SetupService.class).setAction("pause-after"));
+    }
+
+    /** Takes that request back: the setup goes on through the step's end. */
+    static void dropPauseAfter(Context c) {
+        c.startService(new Intent(c, SetupService.class).setAction("pause-after-drop"));
+    }
+
     /** Cancel of whatever the service ran last (State.target): for the running service, which knows its own target. */
     static void cancel(Context c) {
         c.startService(new Intent(c, SetupService.class).setAction("cancel"));
@@ -218,6 +233,7 @@ public class SetupService extends Service {
         // text style shows all of it when the notification is expanded
         String slow = state.slowNote;
         String shown = worker != null && slow != null && !(state.held && state.holdNote != null) ? text + "\n" + slow : text;
+        shown = PauseAfter.noteText(shown, worker != null && state.pauseAfter, state.paused || pause);
         Notification.Builder n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title(state.target, state.finished))
@@ -236,6 +252,12 @@ public class SetupService extends Service {
                 n.addAction(new Notification.Action.Builder(null, state.paused || pause ? "Resume" : "Pause",
                         PendingIntent.getService(this, 1, new Intent(this, SetupService.class)
                                 .setAction(state.paused || pause ? "start" : "pause"), PendingIntent.FLAG_IMMUTABLE)).build());
+            } else {
+                // a step that cannot stop halfway: the pause comes when it has ended (or the request is taken back)
+                boolean asked = state.pauseAfter;
+                n.addAction(new Notification.Action.Builder(null, PauseAfter.label(false, false, asked),
+                        PendingIntent.getService(this, 3, new Intent(this, SetupService.class)
+                                .setAction(asked ? "pause-after-drop" : "pause-after"), PendingIntent.FLAG_IMMUTABLE)).build());
             }
             n.addAction(new Notification.Action.Builder(null, "Cancel",
                     // the page asks "Cancel the install?" first: a mis-tap here must not delete a whole setup. (Request code 2,
@@ -306,12 +328,28 @@ public class SetupService extends Service {
             case "pause":
                 if (pausable(state.step) || worker == null) {
                     pause = true;
+                    state.pauseAfter = false;       // the Pause itself is the stronger of the two
                     post("Pausing: " + state.text, state.pct);
+                }
+                break;
+            case "pause-after":
+                if (PauseAfter.canRequest(worker != null, state.paused, pause, pausable(state.step))) {
+                    state.pauseAfter = true;
+                    AppLog.note(this, "setup: pause after " + state.step + " asked");
+                    post(state.text + (state.pct >= 0 ? " (" + state.pct + "%)" : ""), state.pct);
+                }
+                break;
+            case "pause-after-drop":
+                if (state.pauseAfter) {
+                    state.pauseAfter = false;
+                    AppLog.note(this, "setup: pause after " + state.step + " taken back");
+                    post(state.text + (state.pct >= 0 ? " (" + state.pct + "%)" : ""), state.pct);
                 }
                 break;
             case "cancel":
                 cancel = true;
                 pause = false;
+                state.pauseAfter = false;
                 if (worker == null) {
                     // (a Cancel that names its target, cancel(c, target), is for that setup, whatever the service ran last)
                     String target = SetupCancel.target(intent == null ? null : intent.getStringExtra("what"), state.target);
@@ -438,6 +476,7 @@ public class SetupService extends Service {
             return;
         }
         cancel = false;
+        state.pauseAfter = false;
         state.error = null;
         state.record = null;
         state.slowNote = null;
@@ -582,6 +621,7 @@ public class SetupService extends Service {
                 state.error = "Stopped";
             } finally {
                 state.running = false;
+                state.pauseAfter = false;
                 state.paused = false;
                 state.held = false;
                 state.holdNote = null;
@@ -701,6 +741,20 @@ public class SetupService extends Service {
             @Override
             public void hold(String note) {
                 post(holdText(state, note), state.pct);
+            }
+
+            @Override
+            public void between() throws IOException {
+                // the step before has ended and the next has not begun: a pending "Pause after this step" pauses here, the
+                // same pause a Pause gives (the worker waits in its pause loop, Resume goes on with the next step)
+                if (!PauseAfter.takesEffect(state.pauseAfter, cancel)) {
+                    return;
+                }
+                state.pauseAfter = false;
+                pause = true;
+                stopWhy = SetupStop.PAUSE;
+                AppLog.note(SetupService.this, "setup: paused after " + state.step);
+                throw new IOException("stopped");
             }
 
             int logged;

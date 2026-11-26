@@ -362,6 +362,7 @@ final class PhoneSetupHosted {
                 if (done(c, s[0])) {
                     continue;
                 }
+                p.between();
                 if (cancelled.getAsBoolean()) {
                     throw new IOException("stopped");
                 }

@@ -331,6 +331,7 @@ final class PhoneSetup26 {
                     if (done(c, g, s[0])) {
                         continue;
                     }
+                    p.between();
                     if (cancelled.getAsBoolean()) {
                         throw new IOException("stopped");
                     }

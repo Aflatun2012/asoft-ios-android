@@ -179,10 +179,11 @@ final class Setup26Screen {
         said.remove(group);
         boolean inRun = SetupState.plan26(a, group, false) != null;
         if (s.running && mine() && inRun) {
-            if (s.paused) {
-                SetupService.startA26(a);
-            } else {
-                SetupService.pause(a);
+            switch (PauseAfter.tap(s.paused, SetupService.pausable(s.step), s.pauseAfter)) {
+                case RESUME: SetupService.startA26(a); break;
+                case PAUSE: SetupService.pause(a); break;
+                case PAUSE_AFTER: SetupService.pauseAfter(a); break;
+                default: SetupService.dropPauseAfter(a); break;
             }
             return;
         }
@@ -371,8 +372,9 @@ final class Setup26Screen {
         SetupSection.say(sec.error, said.getOrDefault(group, ""), RED);
 
         boolean other = s.running && !inRun;
-        primary.setText(installed ? "" : inRun ? (s.paused ? "Resume" : "Pause") : !pass ? "Check the GPU" : pending ? "Resume" : "Set up");
-        boolean noButton = installed || !inRun && failed || inRun && !s.paused && !SetupService.pausable(s.step);
+        primary.setText(installed ? "" : inRun ? PauseAfter.label(s.paused, SetupService.pausable(s.step), s.pauseAfter) : !pass ? "Check the GPU" : pending ? "Resume" : "Set up");
+        // (a step that cannot pause at once offers "Pause after this step" instead: no button is hidden for it)
+        boolean noButton = installed || !inRun && failed;
         primary.setVisibility(noButton ? View.GONE : View.VISIBLE);
         primary.setEnabled(!GpuCheck.running && !other);
         primary.setAlpha(GpuCheck.running || other ? 0.4f : 1f);
@@ -441,6 +443,8 @@ final class Setup26Screen {
                     : s.paused ? "Paused" : "Paused: the phone is hot. It goes on by itself when it cools down.";
         } else if (running && s.paused) {
             more = "Paused: what is done stays, Resume goes on from there";
+        } else if (running && s.pauseAfter) {
+            more = PauseAfter.PENDING_TEXT;
         } else if (running && s.slowNote != null) {
             more = s.slowNote;      // the screen is off and QEMU has slow cores only
         } else if (running && !PhoneSetup26.charging(a)) {

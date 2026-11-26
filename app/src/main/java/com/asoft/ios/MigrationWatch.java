@@ -122,7 +122,7 @@ final class MigrationWatch {
             case STALL_KNOWN:
                 // @silentMin is the minutes since the onset here
                 return "iOS stopped responding during its own setup " + silentMin + " min ago and has not come back. This is the known stall"
-                        + " (A#16 on GitHub): the boots that came out of it did so within 70 minutes, this one has gone " + silentMin + ".";
+                        + " (issue #16 on GitHub): the boots that came out of it did so within 70 minutes, this one has gone " + silentMin + ".";
             default:
                 return "";
         }

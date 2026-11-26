@@ -158,7 +158,11 @@ final class SetupScreen {
     private void onPrimary() {
         SetupService.State s = SetupService.state;
         if (s.running && !s.paused) {
-            SetupService.pause(a);
+            switch (PauseAfter.tap(false, SetupService.pausable(s.step), s.pauseAfter)) {
+                case PAUSE: SetupService.pause(a); break;
+                case PAUSE_AFTER: SetupService.pauseAfter(a); break;
+                default: SetupService.dropPauseAfter(a); break;
+            }
         } else if (Guest.running()) {
             s.record = null;
             s.error = "Close iOS first (side bar > Saves > Save and close): the setup needs its memory.";
@@ -283,9 +287,10 @@ final class SetupScreen {
         memory.setText(note == null ? "" : note);
         memory.setVisibility(running && note != null ? View.VISIBLE : View.GONE);
 
-        // the buttons: only the download pauses (a helper VM step or iOS's first start would have to start over)
-        primary.setText(running ? (s.paused ? "Resume" : "Pause") : started && !complete ? "Resume" : "Set up");
-        primary.setVisibility(complete || running && !s.paused && !"ipsw".equals(s.step) ? View.GONE : View.VISIBLE);
+        // the buttons: only the download pauses at once (a helper VM step or iOS's first start would have to start over: there
+        // the button asks for a pause after the step)
+        primary.setText(running ? PauseAfter.label(s.paused, SetupService.pausable(s.step), s.pauseAfter) : started && !complete ? "Resume" : "Set up");
+        primary.setVisibility(complete ? View.GONE : View.VISIBLE);
         primary.setEnabled(!other);
         primary.setAlpha(other ? 0.4f : 1f);
         cancel.setVisibility(!complete && !other && (running || started) ? View.VISIBLE : View.GONE);
@@ -323,6 +328,8 @@ final class SetupScreen {
             details.setText("Waiting for Wi-Fi (Download on Wi-Fi only is on)");
         } else if (s.paused && mine) {
             details.setText("Paused: what came stays, Resume goes on from there");
+        } else if (running && s.pauseAfter) {
+            details.setText(PauseAfter.PENDING_TEXT);
         } else {
             details.setText(fetching ? "Finding Apple's fastest servers…" : "");
         }

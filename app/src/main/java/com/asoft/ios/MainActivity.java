@@ -663,6 +663,7 @@ public class MainActivity extends Activity {
             m.getMenu().add(0, 2, 0, "Screen: " + (Guest.scale26(this) == 2 ? "2x (faster)" : "3x (sharp)"));
         }
         m.getMenu().add(0, 3, 0, "Memory: " + Guest.ramMiB(this, os) / 1024 + " GB");
+        m.getMenu().add(0, 9, 0, "Saves…");
         if (hasSmallWindow()) {
             m.getMenu().add(0, 8, 0, SmallWindow.menuItem(Guest.smallWindow(this, os)));
         }
@@ -684,11 +685,150 @@ public class MainActivity extends Activity {
                 case 6: CrashReport.show(this, crash); break;
                 case 7: installIpa(); break;
                 case 8: toggleSmallWindow(os); break;
+                case 9: openSaves(os); break;
                 default: askRemove(os);
             }
             return true;
         });
         m.show();
+    }
+
+    // -- Saves... (the card menu): a system's saves, with Rename and Delete
+
+    /** Why the saves of @os cannot be listed or deleted now (qemu-img needs the disk free), or null. */
+    private String savesBusy(int os) {
+        if (Guest.running() && Guest.os(this) == os) {
+            return "Close " + (os == Guest.WATCH ? "watchOS" : "iOS") + " first (side bar > Saves > Save and close).";
+        }
+        if (Ipa26.busy()) {
+            return "An .ipa is being installed: wait until it is done.";
+        }
+        if (SetupService.busy()) {
+            return "A setup is running: wait until it is done.";
+        }
+        return null;
+    }
+
+    /** The list comes from qemu-img: read off the UI thread, then shown. */
+    private void openSaves(int os) {
+        String busy = savesBusy(os);
+        if (busy != null) {
+            Toast.makeText(this, busy, Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            java.util.List<Guest.Snap> list = Guest.snapshots(this, os);
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    showSaves(os, list);
+                }
+            });
+        }, "saves-list").start();
+    }
+
+    private void showSaves(int os, java.util.List<Guest.Snap> list) {
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        android.widget.TextView info = new android.widget.TextView(this);
+        info.setText(list.isEmpty() ? "No saves yet." : "Tap a save to rename or delete it.");
+        info.setPadding(0, 0, 0, Ui.dp(this, 8));
+        box.addView(info);
+        AlertDialog[] dialog = new AlertDialog[1];
+        for (Guest.Snap snap : list) {
+            android.widget.Button row = new android.widget.Button(this);
+            row.setAllCaps(false);
+            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.setText(Guest.displayName(this, os, snap) + "\n" + snap.date + " · " + snap.size);
+            row.setOnClickListener(v -> {
+                dialog[0].dismiss();
+                saveActions(os, snap);
+            });
+            box.addView(row);
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(systemName(os) + " saves")
+                .setView(scroll)
+                .setPositiveButton("Close", null);
+        if (!list.isEmpty()) {
+            b.setNeutralButton("Delete all saves", (d, w) -> askDeleteAllSaves(os, list.size()));
+        }
+        dialog[0] = b.show();
+    }
+
+    /** One save: Rename (a display name only: the save keeps its own name in the disk) and Delete. */
+    private void saveActions(int os, Guest.Snap snap) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(Guest.displayName(this, os, snap))
+                .setMessage(snap.date + " · " + snap.size)
+                .setNeutralButton("Delete", (d, w) -> askDeleteSave(os, snap))
+                .setNegativeButton("Back", (d, w) -> openSaves(os));
+        if (SaveNames.renamable(snap.tag)) {
+            b.setPositiveButton("Rename", (d, w) -> askRenameSave(os, snap));
+        }
+        b.show();
+    }
+
+    private void askRenameSave(int os, Guest.Snap snap) {
+        android.widget.EditText name = new android.widget.EditText(this);
+        name.setSingleLine(true);
+        name.setText(Guest.displayName(this, os, snap));
+        name.setSelection(name.getText().length());
+        name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(SaveNames.MAX)});
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        box.addView(name);
+        new AlertDialog.Builder(this)
+                .setTitle("Rename the save")
+                .setMessage("Only the name shown in the app changes. Empty gives the save its own name back.")
+                .setView(box)
+                .setPositiveButton("Rename", (d, w) -> {
+                    Guest.setSaveName(this, os, snap.tag, name.getText().toString());
+                    openSaves(os);
+                })
+                .setNegativeButton("Cancel", (d, w) -> openSaves(os))
+                .show();
+    }
+
+    private void askDeleteSave(int os, Guest.Snap snap) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete the save \"" + Guest.displayName(this, os, snap) + "\"?")
+                .setMessage("It cannot be brought back. The installed system and its own data stay.")
+                .setPositiveButton("Delete", (d, w) -> deleteSaves(os, snap.tag))
+                .setNegativeButton("Cancel", (d, w) -> openSaves(os))
+                .show();
+    }
+
+    private void askDeleteAllSaves(int os, int count) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete all saves of " + systemName(os) + "?")
+                .setMessage((count == 1 ? "The one save goes" : "All " + count + " saves go") + ", the last close among them: the next start boots "
+                        + (os == Guest.WATCH ? "the watch" : "iOS") + " instead of loading one. It cannot be brought back. "
+                        + "The installed system and its own data stay.")
+                .setPositiveButton("Delete all", (d, w) -> deleteSaves(os, null))
+                .setNegativeButton("Cancel", (d, w) -> openSaves(os))
+                .show();
+    }
+
+    /** Deletes the save @tag, or every save of @os when @tag is null: qemu-img, off the UI thread; then the list again. */
+    private void deleteSaves(int os, String tag) {
+        String busy = savesBusy(os);
+        if (busy != null) {
+            Toast.makeText(this, busy, Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            String why = tag == null ? Guest.deleteAllSaves(this, os) : Guest.deleteSave(this, os, tag);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                Toast.makeText(this, why == null ? "Deleted" : "Not deleted: " + why, Toast.LENGTH_LONG).show();
+                openSaves(os);
+            });
+        }, "saves-delete").start();
     }
 
     private void bootCold(int os) {
@@ -1559,6 +1699,7 @@ public class MainActivity extends Activity {
                     .setTitle("Pairing")
                     .setMessage(WadbPairService.state)
                     .setPositiveButton("Open Developer options", (d, w) -> openDeveloperOptions())
+                    .setNeutralButton("Type the code here", (d, w) -> typePairingCode())
                     .setNegativeButton("Close", null)
                     .show();
             return;
@@ -1594,12 +1735,65 @@ public class MainActivity extends Activity {
                         + "Android does not close iOS for lack of memory.\n\n"
                         + "1. Tap Pair: Developer options open.\n"
                         + "2. Wireless debugging (needs Wi-Fi): on, then \"Pair device with pairing code\".\n"
-                        + "3. A notification of this app asks for the six digits: type them there, without leaving that screen.\n\n"
+                        + "3. A notification of this app asks for the six digits: type them there, without leaving that screen. (No reply field? Put this app and Settings side by side in split screen, then here: Wireless debugging > Type the code here.)\n\n"
                         + "Only this app, on this phone, uses the pairing. After a restart of the phone Wireless debugging is "
                         + "off until you turn it on again.")
                 .setPositiveButton("Pair", (d, w) -> startPairing())
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /**
+     * "Type the code here" while a pairing runs: the six digits of Settings' pairing dialog (and its port, when the
+     * service has not found it) typed in the app, for phones whose notification has no reply field and for split screen.
+     * The service pairs with them as it does for the notification's reply; its port and its search stay as they are.
+     */
+    private void typePairingCode() {
+        if (!WadbPairService.running()) {
+            Toast.makeText(this, "The pairing is not running: tap Pair first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean askPort = !WadbPairService.portFound;
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, Ui.dp(this, 8), pad, 0);
+        android.widget.EditText code = new android.widget.EditText(this);
+        code.setHint("Six digits");
+        code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        code.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(12)});
+        box.addView(code);
+        android.widget.EditText port = new android.widget.EditText(this);
+        port.setHint("Port (the number after the colon)");
+        port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        port.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(6)});
+        if (askPort) {
+            box.addView(port);
+        }
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Pairing code")
+                .setMessage(askPort ? "Type the six digits Settings shows in its pairing dialog, and the port next to the IP address "
+                        + "(as in 192.168.1.5:37215, the port is 37215)." : "Type the six digits Settings shows in its pairing dialog.")
+                .setView(box)
+                .setPositiveButton("Pair", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlg.show();
+        // (the dialog stays open on a wrong entry, so that it can be corrected)
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            PairingInput in = PairingInput.parse(code.getText().toString(), askPort ? port.getText().toString() : "", askPort);
+            if (!in.ok()) {
+                (in.portError ? port : code).setError(in.error);
+                return;
+            }
+            if (!WadbPairService.running()) {
+                dlg.dismiss();
+                return;
+            }
+            WadbPairService.type(this, in.code, in.port);
+            dlg.dismiss();
+            Toast.makeText(this, "Pairing…", Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void startPairing() {
