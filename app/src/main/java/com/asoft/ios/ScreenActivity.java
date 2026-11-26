@@ -582,7 +582,7 @@ public class ScreenActivity extends Activity implements SurfaceHolder.Callback, 
             row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             int os = Guest.os(this);
             boolean back = Guest.isQuick(snap.tag) && (wayBack || Guest.otherHardware(this, os, snap.tag));
-            row.setText((back ? "Go back to the save of " + when(snap) : snap.label())
+            row.setText((back ? "Go back to the save of " + when(snap) : Guest.displayName(this, os, snap))
                     + "\n" + snap.date + " · " + snap.size + " · " + Guest.hardware(this, os, snap.tag));
             row.setOnClickListener(v -> {
                 dialog[0].dismiss();
@@ -668,18 +668,18 @@ public class ScreenActivity extends Activity implements SurfaceHolder.Callback, 
 
     private void saveActions(Guest.Snap snap) {
         new android.app.AlertDialog.Builder(this)
-                .setTitle(snap.label())
+                .setTitle(Guest.displayName(this, Guest.os(this), snap))
                 .setMessage(snap.date + " · " + snap.size + "\n\n"
                         + (Guest.running() ? "Loading it replaces the iOS running now: what happened since its last save is lost."
                                 : "Loading it starts iOS from that moment."))
                 .setPositiveButton("Load", (d, w) -> {
-                    status.setText("Loading \"" + snap.label() + "\"…");
+                    status.setText("Loading \"" + Guest.displayName(this, Guest.os(this), snap) + "\"…");
                     restart.setVisibility(View.GONE);
                     report.setVisibility(View.GONE);
                     GuestService.load(this, snap.tag);
                 })
                 .setNeutralButton("Delete", (d, w) -> new android.app.AlertDialog.Builder(this)
-                        .setMessage("Delete the save \"" + snap.label() + "\"?")
+                        .setMessage("Delete the save \"" + Guest.displayName(this, Guest.os(this), snap) + "\"?")
                         .setPositiveButton("Delete", (d2, w2) -> new Thread(() -> {
                             String why = Guest.deleteSnapshot(this, snap.tag);
                             runOnUiThread(() -> toast(why == null ? "Deleted" : "Not deleted: " + why));

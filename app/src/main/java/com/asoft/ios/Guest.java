@@ -1045,8 +1045,96 @@ final class Guest {
         return t.isEmpty() || isQuick(t) ? null : t;
     }
 
+    /** The display name the user gave the save @tag of @forOs's disk (Saves... > Rename), or null: only a name shown, the tag is unchanged. */
+    static String saveName(Context c, int forOs, String tag) {
+        return c.getSharedPreferences(SaveNames.PREFS, Context.MODE_PRIVATE).getString(SaveNames.key(diskName(c, forOs), tag), null);
+    }
+
+    /** Keeps @name (cleaned, SaveNames.clean) as the display name of that save; null or empty takes it away. */
+    static void setSaveName(Context c, int forOs, String tag, String name) {
+        String clean = SaveNames.clean(name);
+        android.content.SharedPreferences.Editor e = c.getSharedPreferences(SaveNames.PREFS, Context.MODE_PRIVATE).edit();
+        if (clean == null) {
+            e.remove(SaveNames.key(diskName(c, forOs), tag));
+        } else {
+            e.putString(SaveNames.key(diskName(c, forOs), tag), clean);
+        }
+        e.apply();
+    }
+
+    /** What a save is called on screen: its display name, else its own name (Snap.label). */
+    static String displayName(Context c, int forOs, Snap s) {
+        return SaveNames.display(saveName(c, forOs, s.tag), s.label());
+    }
+
+    /** The display names of @forOs's disk go with it (an erase). */
+    private static void forgetSaveNames(Context c, int forOs) {
+        android.content.SharedPreferences p = c.getSharedPreferences(SaveNames.PREFS, Context.MODE_PRIVATE);
+        android.content.SharedPreferences.Editor e = p.edit();
+        for (String k : SaveNames.keysOfDisk(p.getAll().keySet(), diskName(c, forOs))) {
+            e.remove(k);
+        }
+        e.apply();
+    }
+
+    /**
+     * Drops the save @tag of @forOs's user disk with qemu-img, with its side files and its display name (the Saves
+     * screen: any system of the menu, not only the current one). Only while that system's QEMU is not running: iOS has
+     * the disk open then (Guest.deleteSnapshot goes through QMP for that). Never touches the disk itself. Not on the UI
+     * thread. Null when it is gone (a save that was gone already counts), else why not.
+     */
+    static String deleteSave(Context c, int forOs, String tag) {
+        if (running() && runningOs == forOs) {
+            return "Close iOS first (side bar > Saves > Save and close)";
+        }
+        String disk = diskName(c, forOs);
+        try {
+            String[] r = Emu.qemuImg(c, "snapshot", "-d", tag, userDisk(c, forOs).getPath());
+            if (!"0".equals(r[0]) && !r[1].contains("not found")) {
+                return r[1].trim();
+            }
+        } catch (IOException e) {
+            return e.toString();
+        }
+        // the snapshot is gone: its notes beside the disk and its name go too
+        for (String n : SaveNames.sideFiles(disk, tag)) {
+            new File(c.getFilesDir(), n).delete();
+        }
+        setSaveName(c, forOs, tag, null);
+        return null;
+    }
+
+    /**
+     * Drops every save of @forOs (named ones and both quick slots), as deleteSave does each; the quick save's "way back" mark
+     * goes with it. Null when all are gone, else the first reason.
+     */
+    static String deleteAllSaves(Context c, int forOs) {
+        List<String> tags = new ArrayList<>();
+        for (Snap s : snapshots(c, forOs)) {
+            tags.add(s.tag);
+        }
+        // (snapshots() lists only the newer quick slot: the older one, left by a save's last second, goes too)
+        for (String q : new String[] {QUICK, QUICK_B}) {
+            if (!tags.contains(q)) {
+                tags.add(q);
+            }
+        }
+        String first = null;
+        for (String t : tags) {
+            String why = deleteSave(c, forOs, t);
+            if (why != null && first == null) {
+                first = why;
+            }
+        }
+        if (first == null) {
+            setQuickStale(c, forOs, false);
+        }
+        return first;
+    }
+
     /** Drops a saved state; with iOS running through QMP, else with qemu-img. Not on the UI thread. */
     static String deleteSnapshot(Context c, String tag) {
+        setSaveName(c, os(c), tag, null);
         savedLedsFile(c, tag).delete();
         savedCpusFile(c, tag).delete();
         savedClockFile(c, tag).delete();
@@ -1315,6 +1403,7 @@ final class Guest {
     static void erase(Context c, int forOs) {
         userDisk(c, forOs).delete();
         thumbFile(c, forOs).delete();
+        forgetSaveNames(c, forOs);
         String prefix = diskName(c, forOs) + ".";
         Ipa26.forget(c, prefix.substring(0, prefix.length() - 1) + ".qcow2");
         File[] f = c.getFilesDir().listFiles((d, n) -> n.startsWith(prefix)

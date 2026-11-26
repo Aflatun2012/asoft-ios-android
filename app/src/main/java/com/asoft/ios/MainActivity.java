@@ -662,6 +662,7 @@ public class MainActivity extends Activity {
             m.getMenu().add(0, 2, 0, "Screen: " + (Guest.scale26(this) == 2 ? "2x (faster)" : "3x (sharp)"));
         }
         m.getMenu().add(0, 3, 0, "Memory: " + Guest.ramMiB(this, os) / 1024 + " GB");
+        m.getMenu().add(0, 9, 0, "Saves…");
         if (hasSmallWindow()) {
             m.getMenu().add(0, 8, 0, SmallWindow.menuItem(Guest.smallWindow(this, os)));
         }
@@ -683,11 +684,150 @@ public class MainActivity extends Activity {
                 case 6: CrashReport.show(this, crash); break;
                 case 7: installIpa(); break;
                 case 8: toggleSmallWindow(os); break;
+                case 9: openSaves(os); break;
                 default: askRemove(os);
             }
             return true;
         });
         m.show();
+    }
+
+    // -- Saves... (the card menu): a system's saves, with Rename and Delete
+
+    /** Why the saves of @os cannot be listed or deleted now (qemu-img needs the disk free), or null. */
+    private String savesBusy(int os) {
+        if (Guest.running() && Guest.os(this) == os) {
+            return "Close " + (os == Guest.WATCH ? "watchOS" : "iOS") + " first (side bar > Saves > Save and close).";
+        }
+        if (Ipa26.busy()) {
+            return "An .ipa is being installed: wait until it is done.";
+        }
+        if (SetupService.busy()) {
+            return "A setup is running: wait until it is done.";
+        }
+        return null;
+    }
+
+    /** The list comes from qemu-img: read off the UI thread, then shown. */
+    private void openSaves(int os) {
+        String busy = savesBusy(os);
+        if (busy != null) {
+            Toast.makeText(this, busy, Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            java.util.List<Guest.Snap> list = Guest.snapshots(this, os);
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    showSaves(os, list);
+                }
+            });
+        }, "saves-list").start();
+    }
+
+    private void showSaves(int os, java.util.List<Guest.Snap> list) {
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        android.widget.TextView info = new android.widget.TextView(this);
+        info.setText(list.isEmpty() ? "No saves yet." : "Tap a save to rename or delete it.");
+        info.setPadding(0, 0, 0, Ui.dp(this, 8));
+        box.addView(info);
+        AlertDialog[] dialog = new AlertDialog[1];
+        for (Guest.Snap snap : list) {
+            android.widget.Button row = new android.widget.Button(this);
+            row.setAllCaps(false);
+            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.setText(Guest.displayName(this, os, snap) + "\n" + snap.date + " · " + snap.size);
+            row.setOnClickListener(v -> {
+                dialog[0].dismiss();
+                saveActions(os, snap);
+            });
+            box.addView(row);
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(systemName(os) + " saves")
+                .setView(scroll)
+                .setPositiveButton("Close", null);
+        if (!list.isEmpty()) {
+            b.setNeutralButton("Delete all saves", (d, w) -> askDeleteAllSaves(os, list.size()));
+        }
+        dialog[0] = b.show();
+    }
+
+    /** One save: Rename (a display name only: the save keeps its own name in the disk) and Delete. */
+    private void saveActions(int os, Guest.Snap snap) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(Guest.displayName(this, os, snap))
+                .setMessage(snap.date + " · " + snap.size)
+                .setNeutralButton("Delete", (d, w) -> askDeleteSave(os, snap))
+                .setNegativeButton("Back", (d, w) -> openSaves(os));
+        if (SaveNames.renamable(snap.tag)) {
+            b.setPositiveButton("Rename", (d, w) -> askRenameSave(os, snap));
+        }
+        b.show();
+    }
+
+    private void askRenameSave(int os, Guest.Snap snap) {
+        android.widget.EditText name = new android.widget.EditText(this);
+        name.setSingleLine(true);
+        name.setText(Guest.displayName(this, os, snap));
+        name.setSelection(name.getText().length());
+        name.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(SaveNames.MAX)});
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        box.addView(name);
+        new AlertDialog.Builder(this)
+                .setTitle("Rename the save")
+                .setMessage("Only the name shown in the app changes. Empty gives the save its own name back.")
+                .setView(box)
+                .setPositiveButton("Rename", (d, w) -> {
+                    Guest.setSaveName(this, os, snap.tag, name.getText().toString());
+                    openSaves(os);
+                })
+                .setNegativeButton("Cancel", (d, w) -> openSaves(os))
+                .show();
+    }
+
+    private void askDeleteSave(int os, Guest.Snap snap) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete the save \"" + Guest.displayName(this, os, snap) + "\"?")
+                .setMessage("It cannot be brought back. The installed system and its own data stay.")
+                .setPositiveButton("Delete", (d, w) -> deleteSaves(os, snap.tag))
+                .setNegativeButton("Cancel", (d, w) -> openSaves(os))
+                .show();
+    }
+
+    private void askDeleteAllSaves(int os, int count) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete all saves of " + systemName(os) + "?")
+                .setMessage((count == 1 ? "The one save goes" : "All " + count + " saves go") + ", the last close among them: the next start boots "
+                        + (os == Guest.WATCH ? "the watch" : "iOS") + " instead of loading one. It cannot be brought back. "
+                        + "The installed system and its own data stay.")
+                .setPositiveButton("Delete all", (d, w) -> deleteSaves(os, null))
+                .setNegativeButton("Cancel", (d, w) -> openSaves(os))
+                .show();
+    }
+
+    /** Deletes the save @tag, or every save of @os when @tag is null: qemu-img, off the UI thread; then the list again. */
+    private void deleteSaves(int os, String tag) {
+        String busy = savesBusy(os);
+        if (busy != null) {
+            Toast.makeText(this, busy, Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            String why = tag == null ? Guest.deleteAllSaves(this, os) : Guest.deleteSave(this, os, tag);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                Toast.makeText(this, why == null ? "Deleted" : "Not deleted: " + why, Toast.LENGTH_LONG).show();
+                openSaves(os);
+            });
+        }, "saves-delete").start();
     }
 
     private void bootCold(int os) {
