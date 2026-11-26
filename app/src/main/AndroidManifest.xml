@@ -35,6 +35,7 @@
 
     <application
         android:name=".AsoftApp"
+        android:appCategory="productivity"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
