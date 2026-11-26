@@ -1558,6 +1558,7 @@ public class MainActivity extends Activity {
                     .setTitle("Pairing")
                     .setMessage(WadbPairService.state)
                     .setPositiveButton("Open Developer options", (d, w) -> openDeveloperOptions())
+                    .setNeutralButton("Type the code here", (d, w) -> typePairingCode())
                     .setNegativeButton("Close", null)
                     .show();
             return;
@@ -1593,12 +1594,65 @@ public class MainActivity extends Activity {
                         + "Android does not close iOS for lack of memory.\n\n"
                         + "1. Tap Pair: Developer options open.\n"
                         + "2. Wireless debugging (needs Wi-Fi): on, then \"Pair device with pairing code\".\n"
-                        + "3. A notification of this app asks for the six digits: type them there, without leaving that screen.\n\n"
+                        + "3. A notification of this app asks for the six digits: type them there, without leaving that screen. (No reply field? Tap Wireless debugging here again and Type the code here.)\n\n"
                         + "Only this app, on this phone, uses the pairing. After a restart of the phone Wireless debugging is "
                         + "off until you turn it on again.")
                 .setPositiveButton("Pair", (d, w) -> startPairing())
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /**
+     * "Type the code here" while a pairing runs: the six digits of Settings' pairing dialog (and its port, when the
+     * service has not found it) typed in the app, for phones whose notification has no reply field and for split screen.
+     * The service pairs with them as it does for the notification's reply; its port and its search stay as they are.
+     */
+    private void typePairingCode() {
+        if (!WadbPairService.running()) {
+            Toast.makeText(this, "The pairing is not running: tap Pair first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean askPort = !WadbPairService.portFound;
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, Ui.dp(this, 8), pad, 0);
+        android.widget.EditText code = new android.widget.EditText(this);
+        code.setHint("Six digits");
+        code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        code.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(12)});
+        box.addView(code);
+        android.widget.EditText port = new android.widget.EditText(this);
+        port.setHint("Port (the number after the colon)");
+        port.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        port.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(6)});
+        if (askPort) {
+            box.addView(port);
+        }
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Pairing code")
+                .setMessage(askPort ? "Type the six digits Settings shows in its pairing dialog, and the port next to the IP address "
+                        + "(as in 192.168.1.5:37215, the port is 37215)." : "Type the six digits Settings shows in its pairing dialog.")
+                .setView(box)
+                .setPositiveButton("Pair", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        dlg.show();
+        // (the dialog stays open on a wrong entry, so that it can be corrected)
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            PairingInput in = PairingInput.parse(code.getText().toString(), askPort ? port.getText().toString() : "", askPort);
+            if (!in.ok()) {
+                (in.portError ? port : code).setError(in.error);
+                return;
+            }
+            if (!WadbPairService.running()) {
+                dlg.dismiss();
+                return;
+            }
+            WadbPairService.type(this, in.code, in.port);
+            dlg.dismiss();
+            Toast.makeText(this, "Pairing…", Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void startPairing() {

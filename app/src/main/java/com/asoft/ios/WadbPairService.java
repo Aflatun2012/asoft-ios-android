@@ -28,6 +28,8 @@ public class WadbPairService extends Service {
 
     /** What the pairing is doing, for the app's own screen; null when no pairing runs. */
     static volatile String state;
+    /** Whether the service has found the pairing dialog's port (AdbMdns): the app's code dialog then does not ask for it. */
+    static volatile boolean portFound;
 
     private AdbMdns mdns;
     private volatile int port = -1;
@@ -41,6 +43,14 @@ public class WadbPairService extends Service {
 
     static boolean running() {
         return state != null;
+    }
+
+    /**
+     * The code typed in the app's own dialog (PairingInput), for the running service: it pairs as it does for the
+     * notification's reply. Port 0 means the one the service found; a typed port is used for this pairing only.
+     */
+    static void type(Context c, String code, int port) {
+        c.startService(new Intent(c, WadbPairService.class).setAction("typed").putExtra("code", code).putExtra("port", port));
     }
 
     @Override
@@ -92,6 +102,13 @@ public class WadbPairService extends Service {
             finish(null);
             return START_NOT_STICKY;
         }
+        if ("typed".equals(action)) {
+            // from the app's dialog: only for a pairing that runs and is not pairing now (no restart of the search)
+            if (state != null && !done && !pairing) {
+                pairWith(intent.getStringExtra("code"), intent.getIntExtra("port", 0));
+            }
+            return START_NOT_STICKY;
+        }
         if ("code".equals(action)) {
             Bundle b = RemoteInput.getResultsFromIntent(intent);
             CharSequence typed = b == null ? null : b.getCharSequence(KEY_CODE);
@@ -121,6 +138,7 @@ public class WadbPairService extends Service {
                 return;
             }
             port = p;
+            portFound = p > 0;
             if (p > 0) {
                 show("The pairing dialog is open: type its six digits here (Enter the code).", true);
             } else {
@@ -145,7 +163,13 @@ public class WadbPairService extends Service {
                 // the found port then
             }
         }
-        if (code.length() != 6) {
+        pairWith(code, p);
+    }
+
+    /** Pairs with the six digits of @code on @given, or on the found port when @given is 0 or less; says what is missing otherwise. */
+    private void pairWith(String code, int given) {
+        int p = given > 0 ? given : port;
+        if (code == null || code.length() != 6) {
             show("The code has six digits. Type it again (Enter the code).", true);
             return;
         }
@@ -188,6 +212,7 @@ public class WadbPairService extends Service {
                     finish(text);
                 } else if (!done) {
                     port = -1;      // that dialog is gone; its successor is announced anew
+                    portFound = false;
                     show(text, false);
                 }
             });
@@ -198,6 +223,7 @@ public class WadbPairService extends Service {
     private void finish(String last) {
         done = true;
         state = null;
+        portFound = false;
         main.removeCallbacks(giveUp);
         if (mdns != null) {
             mdns.stop();
@@ -213,6 +239,7 @@ public class WadbPairService extends Service {
     @Override
     public void onDestroy() {
         state = null;
+        portFound = false;
         main.removeCallbacks(giveUp);
         if (mdns != null) {
             mdns.stop();
