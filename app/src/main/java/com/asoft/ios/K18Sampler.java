@@ -18,8 +18,8 @@ import java.util.Locale;
  *
  * The script runs in the guest's bash in the background (nohup, its output in a file, so the console stays quiet)
  * and writes one line about every 10 s: the epoch, vm_stat's page counts (free, active, inactive, speculative,
- * wired down, occupied by compressor; pages of 16 KB) and name=pid:footprint:footprint_peak:limit (kB) of the
- * processes of the minute-16 peak from /usr/libexec/jetsam_priority -c -l (the migrator plugins'
+ * wired down, occupied by compressor; pages of 16 KB) and name=pid:footprint:footprint_peak (kB):jetsam band:dirty
+ * state of the processes of the minute-16 peak from /usr/libexec/jetsam_priority -c -l (the migrator plugins'
  * com.apple.migrationpluginwrapper, iconservicesagent with its ~47 MB jetsam limit, backboardd, splashboardd,
  * SpringBoard, datamigrator, lsd); the first line is jetsam_priority's CSV header ("#H"). A changed pid is a kill and
  * a respawn. (ps gives every other process an rss of 0 there: no task port.) The guest has no grep, sed or awk:
@@ -45,8 +45,8 @@ final class K18Sampler {
             if [ "$l" = @ ];then m=h
             elif [ $m = v ];then case "$l" in Pages\\ free*|Pages\\ active*|Pages\\ inactive*|Pages\\ spec*|Pages\\ wired*|Pages\\ occupied*) k=${l%%:*};k=${k#Pages };v=${l##* };s="$s ${k// /}=${v%.}";;esac
             else l=${l//[\\" ]/};IFS=, read -r -a R<<<"$l"
-            case ",$l," in *,pid,*) ip=;in=;if=;ik=;il=;for n in "${!R[@]}";do case "${R[$n]}" in pid)ip=$n;;name)in=$n;;footprint)if=$n;;footprint_peak)ik=$n;;limit|active_limit)[ -z "$il" ]&&il=$n;;esac;done;[ $i = 0 ]&&echo "#H $l">>$F;continue;;esac
-            [ -n "$in" ]&&case "${R[$in]}" in *migration*|*iconserv*|backboardd|splashboardd|SpringBoard|*datami*|lsd) s="$s ${R[$in]}=${R[$ip]}:${R[$if]}:${R[$ik]}:${R[$il]}";;esac
+            case ",$l," in *,pid,*) ip=;in=;if=;ik=;ir=;id=;for n in "${!R[@]}";do case "${R[$n]}" in pid)ip=$n;;name)in=$n;;footprint)if=$n;;footprint_peak)ik=$n;;priority)ir=$n;;dirty)id=$n;;esac;done;[ $i = 0 ]&&echo "#H $l">>$F;continue;;esac
+            [ -n "$in" ]&&case "${R[$in]}" in *migration*|*iconserv*|backboardd|splashboardd|SpringBoard|*datami*|lsd) s="$s ${R[$in]}=${R[$ip]}:${R[$if]}:${R[$ik]}:${R[$ir]}:${R[$id]}";;esac
             fi
             done<$T
             echo "$s">>$F
