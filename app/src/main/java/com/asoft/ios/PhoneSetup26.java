@@ -1322,6 +1322,11 @@ final class PhoneSetup26 {
                     + " do echo \" $f:\"; tr -c '[:print:]' ' ' < $f | tr -s ' ' | head -c 1500; done", 90_000, 60_000);
             SystemAppMigrator.State sam = SystemAppMigrator.state(info);
             AppLog.note(c, "setup26: " + SystemAppMigrator.describe(sam) + "; migrators: " + (info == null ? "(no answer)" : info.trim()));
+            // K18, debug builds with phone/k18-sampler: the guest's memory every 10 s (K18Sampler)
+            boolean sampler = K18Sampler.on(c);
+            if (sampler) {
+                K18Sampler.start(c, con);
+            }
             long t1 = System.currentTimeMillis();
             long lastDiag = -1;
             boolean diagOff = false;
@@ -1442,6 +1447,9 @@ final class PhoneSetup26 {
             }
             AppLog.note(c, "setup26: DataMigration done after " + (System.currentTimeMillis() - t1) / 1000 + " s");
             run.inLoop = false;
+            if (sampler) {
+                K18Sampler.fetch(c, con, "dm-done");
+            }
             long t2 = System.currentTimeMillis();
             while (System.currentTimeMillis() - t2 < 6 * 60_000L) {
                 if (cancelled.getAsBoolean()) {
@@ -1455,6 +1463,9 @@ final class PhoneSetup26 {
             AppLog.note(c, "setup26: " + tick.tick((int) ((System.currentTimeMillis() - t1) / 60_000), "end of PosterBoard's wait", framesShown(c),
                     (android.os.SystemClock.elapsedRealtime() - android.os.SystemClock.uptimeMillis() - suspend0) / 1000,
                     (System.currentTimeMillis() - t0) / 1000) + ", " + hostText(c, late.takeMax()));
+            if (sampler) {
+                K18Sampler.fetch(c, con, "boot-end");
+            }
             p.step("ios26:wallpaper", 98, "Saving the disk");
             saveBoot(c, con, in(c, "root.qcow2"), "ios26:wallpaper");
             new File(work(c), "phone/stalls.txt").delete();        // a finished boot ends the count of stalls
