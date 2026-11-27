@@ -903,6 +903,7 @@ CTL=$STAGE/control
 SESS=$STAGE/session
 LOG=$STAGE/return.log
 OUTCOME=$STAGE/return.outcome
+CAUSE=$STAGE/return.cause
 CGL=/sys/fs/cgroup/asoft_session
 CG=$TR$CGL
 
@@ -961,6 +962,62 @@ put1() { { printf '%s\n' "$2" > "$1"; } 2>/dev/null; }
 
 # outcome <kind> <text>: the one line of return.outcome (R-7.40)
 outcome() { put1 "$OUTCOME" "$1 $(now) $2"; }
+
+# record_cause: R-7.8a. Why this return runs and whether iOS had drawn, as the one line of return.cause:
+# "<cause> <epoch> <booted|notbooted>[ <detail>]". Written once for a session (the session's rebuild removes the
+# file): a return that goes on in a dead one's place does not write it again. session/ is the guest's, so the
+# request is read bounded and never through a link, and "ready" counts only as a regular file. Never a reason
+# to stop.
+record_cause() {
+  if [ -e "$CAUSE" ] || [ -L "$CAUSE" ]; then return 0; fi
+  rc_c=manual
+  rc_d=
+  case $WHO in
+    app) rc_c=app ;;
+    keys-direct) rc_c=keys ;;
+    switch-not-armed|switch-failed) rc_c=failed; rc_d=$WHO ;;
+    watcher)
+      rc_c=failed
+      rd1 "$CTL/watch.why"
+      case $RD in
+        request) rc_c=asked ;;
+        engine) rc_c=engine ;;
+        nostart) rc_c=nostart ;;
+        'noready '*) rc_c=noready; rc_d=${RD#noready } ;;
+        'failed '*) rc_d=${RD#failed } ;;
+      esac
+      ;;
+  esac
+  # a request that says where it came from decides, whoever runs the return
+  if [ -f "$SESS/return.request" ] && [ ! -L "$SESS/return.request" ]; then
+    rc_r=$(timeout 2 head -c 200 "$SESS/return.request" 2>/dev/null | tr -c ' -~' ' ')
+    case $rc_r in
+      'keys:'*) rc_c=keys; rc_d= ;;
+      'the guest asked'*) rc_c=guest; rc_d= ;;
+      *) case $rc_c in asked|manual) rc_c=asked; rc_d=$rc_r ;; esac ;;
+    esac
+  fi
+  rc_b=notbooted
+  if [ -f "$SESS/ready" ] && [ ! -L "$SESS/ready" ]; then rc_b=booted; fi
+  rc_d=$(printf '%s' "$rc_d" | tr -c ' -~' ' ' | cut -c 1-120)
+  rc_d=${rc_d%"${rc_d##*[! ]}"}
+  put1 "$CAUSE" "$rc_c $(now) $rc_b${rc_d:+ $rc_d}"
+  return 0
+}
+
+# tell_app: R-7.42. Android is up: one broadcast to the app's own receiver with the lines of return.outcome and
+# return.cause, so that the app can say how the session ended. In the background, bounded, its result unread:
+# never a reason to stop, and nothing waits for it. Without a usable bin/app.path nothing is sent.
+tell_app() {
+  app_load || return 0
+  rd1 "$OUTCOME"
+  ta_o=$RD
+  rd1 "$CAUSE"
+  ta_c=$RD
+  a_run_bg timeout 20 am broadcast --user 0 -n "$PKG/com.asoft.ios.RootedReturnReceiver" -a com.asoft.ios.ROOTED_RETURN \
+    --es outcome "$ta_o" --es cause "$ta_c"
+  return 0
+}
 
 # ---- the reboot procedure (R-7.39) -------------------------------------------------------------
 
@@ -1536,6 +1593,7 @@ step1() {
     finished
     say "the session ended before the framework was stopped; nothing needs restoring"
     put1 "$CTL/state" returned
+    tell_app
     exit 0
   fi
 }
@@ -2143,6 +2201,7 @@ if ! tools_work; then failsafe "F-25: grep -l -F or ls -l does not work on /proc
 take_lock
 if ! put1 "$CTL/returning.lock/pid" "$$"; then failsafe "F-26: the return's pid cannot be written into its lock"; fi
 if ! put1 "$CTL/state" returning; then failsafe "F-26: the state cannot be written in the control folder"; fi
+record_cause
 take_stop_lock
 arm_guard
 return_port
@@ -2158,4 +2217,5 @@ outcome inplace "$BOOTID"
 finished
 say "Android was restored in place (SELinux $(getenforce))"
 put1 "$CTL/state" returned
+tell_app
 exit 0

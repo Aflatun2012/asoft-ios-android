@@ -502,8 +502,15 @@ final class RootedJob {
             int limit = RootedDev.on(app) && returnMax >= RootedLauncher.RETURN_MIN && returnMax <= RootedLauncher.RETURN_MAX
                     ? returnMax : RootedLauncher.RETURN_MAX;
             step("Starting iOS 27…");
-            must(root, RootedLauncher.Verb.START, Arrays.asList(Integer.toString(versionCode), "1", c.runtime.xnuhost,
-                    Integer.toString(c.runtime.sessionAbi), render, Integer.toString(limit)), null, 600_000);
+            // From here on a session may be open that this app cannot watch: how it ends is told afterwards.
+            RootedReturnNote.armed(app);
+            try {
+                must(root, RootedLauncher.Verb.START, Arrays.asList(Integer.toString(versionCode), "1", c.runtime.xnuhost,
+                        Integer.toString(c.runtime.sessionAbi), render, Integer.toString(limit)), null, 600_000);
+            } catch (Failed | RuntimeException e) {
+                RootedReturnNote.said(app);
+                throw e;
+            }
             return "Starting iOS 27. The boot screen comes up, then iOS: a minute or more."
                     + (limit < RootedLauncher.RETURN_MAX ? " It comes back by itself after " + limit + " s unless iOS is up by then." : "")
                     + (noBoot == null ? "" : " (No boot screen: " + noBoot + ".)");

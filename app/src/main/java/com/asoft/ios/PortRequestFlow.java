@@ -17,7 +17,9 @@ import java.util.List;
 
 /**
  * The port request, as the screens start it: for a phone that has no port, and for a port that needs an update (its
- * maintainer's flag, or an Android version it was not run on). The steps: say what is read and ask; ask root (RootedGrant);
+ * maintainer's flag, or an Android version it was not run on). A phone without a port that fails a floor no port can change
+ * (PortRequest.blocking) is told so and gets no request: before root is asked for what the app reads itself, and after the
+ * reading for the GPU. The steps: say what is read and ask; ask root (RootedGrant);
  * without root, say that root is needed and stop (no issue); with root, read the phone read-only (PortProbe, through
  * RootedShell), show the whole text, and only then open GitHub's new-issue page with the summary and the packed facts in the
  * link (PortRequest). Nothing is sent by the app and nothing goes to the clipboard. What can be tested without a phone is in
@@ -38,6 +40,45 @@ final class PortRequestFlow {
     }
 
     private static void start(Activity a, PortRequest.Kind kind, PortFile port, String why) {
+        if (kind != PortRequest.Kind.NEW_PORT) {
+            ask(a, kind, port, why);
+            return;
+        }
+        // The engine's own check needs no root: a phone it already rules out is not asked for root.
+        AlertDialog checking = waiting(a, "Checking this phone", "A moment.");
+        new Thread(() -> {
+            String blocked = null;
+            try {
+                PortProbe.App app = new PortProbe.App();
+                app.selftest = HostedDevice.selftest(a);
+                PortFacts f = new PortFacts();
+                PortProbe.host(f, app, new ArrayList<String>());
+                blocked = PortRequest.blockedText(PortRequest.floors(f));
+            } catch (RuntimeException e) {
+                // not read: the request goes on, and the reading as root decides
+            }
+            final String text = blocked;
+            a.runOnUiThread(() -> {
+                if (checking.isShowing()) {
+                    checking.dismiss();
+                }
+                if (gone(a)) {
+                    return;
+                }
+                if (text != null) {
+                    blocked(a, text);
+                } else {
+                    ask(a, kind, port, why);
+                }
+            });
+        }, "port-request-floors").start();
+    }
+
+    private static void blocked(Activity a, String text) {
+        new AlertDialog.Builder(a).setTitle(PortRequest.BLOCKED_TITLE).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
+    private static void ask(Activity a, PortRequest.Kind kind, PortFile port, String why) {
         new AlertDialog.Builder(a)
                 .setTitle(kind == PortRequest.Kind.UPDATE ? PortRequest.ASK_TITLE_UPDATE : PortRequest.ASK_TITLE_NEW)
                 .setMessage(PortRequest.askText(kind, why))
@@ -82,8 +123,10 @@ final class PortRequestFlow {
         AlertDialog reading = waiting(a, "Collecting the facts", "Read only. It takes a few seconds.");
         new Thread(() -> {
             PortRequest.Draft draft;
+            String blocked;
             try {
                 PortFacts facts = PortProbe.collect(rootReader(), appFacts(a), requestLines(kind, port, why));
+                blocked = kind == PortRequest.Kind.NEW_PORT ? PortRequest.blockedText(PortRequest.floors(facts)) : null;
                 draft = PortRequest.build(facts, kind, why);
             } catch (RuntimeException e) {
                 a.runOnUiThread(() -> {
@@ -99,11 +142,17 @@ final class PortRequestFlow {
                 return;
             }
             final PortRequest.Draft done = draft;
+            final String stop = blocked;
             a.runOnUiThread(() -> {
                 if (reading.isShowing()) {
                     reading.dismiss();
                 }
-                if (!gone(a)) {
+                if (gone(a)) {
+                    return;
+                }
+                if (stop != null) {
+                    blocked(a, stop);
+                } else {
                     preview(a, done);
                 }
             });

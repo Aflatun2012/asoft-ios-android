@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- only for RootedBootReceiver, which is off until a rooted start -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Free memory while iOS runs (MemoryCleaner): other apps' background processes, Android 13 and older -->
@@ -55,6 +57,21 @@
         <activity
             android:name=".RootedActivity"
             android:exported="${testExported}" />
+
+        <!-- how a rooted session ended (RootedReturnNote). The first gets the return script's word: not exported, so only
+             root and the system can send it. The second sees a restart of the phone during a session: off here, switched on
+             by a rooted start and off again by the notice, so the app starts at boot only then. -->
+        <receiver
+            android:name=".RootedReturnReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".RootedBootReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- picture-in-picture: the page's small window while a setup runs (SmallWindow); the size changes are handled
              because the small window makes them, and a recreated page would lose an import's progress -->

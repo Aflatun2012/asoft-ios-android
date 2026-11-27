@@ -6,7 +6,8 @@ import android.content.SharedPreferences;
 /**
  * What the rooted mode keeps on the phone, in its own preferences file: that root was allowed once, iOS 27's start
  * mode, the app version whose warnings the user has read, what the next start takes (the render size, the frame rate,
- * the frame counter) and the marker of the image set root last listed.
+ * the frame counter), the marker of the image set root last listed, and a started session that nothing has accounted for
+ * yet (RootedReturnNote).
  */
 final class RootedPrefs {
     private final SharedPreferences p;
@@ -21,6 +22,39 @@ final class RootedPrefs {
 
     private void putBoolean(String key, boolean value) {
         p.edit().putBoolean(key, value).apply();
+    }
+
+    /** A rooted session was started and nothing has said yet how it ended. */
+    boolean sessionPending() {
+        return p.contains("session_boot");
+    }
+
+    /** The phone's boot count when that session was started. */
+    int sessionBootCount() {
+        return p.getInt("session_boot", 0);
+    }
+
+    /** When it was started, in epoch seconds: a return recorded before that is an earlier session's. */
+    long sessionAt() {
+        return p.getLong("session_at", 0);
+    }
+
+    /** Written at once: the app is ended seconds after a start. */
+    void sessionStarted(int bootCount, long epochSeconds) {
+        p.edit().putInt("session_boot", bootCount).putLong("session_at", epochSeconds).remove("session_inplace").commit();
+    }
+
+    /** Android's framework came up again in the same boot: that session came back in place. */
+    void sessionCameBackInPlace() {
+        putBoolean("session_inplace", true);
+    }
+
+    boolean sessionBackInPlace() {
+        return getBoolean("session_inplace");
+    }
+
+    void sessionSaid() {
+        p.edit().remove("session_boot").remove("session_at").remove("session_inplace").apply();
     }
 
     /** Root was allowed at least once (the entry stays on home even where the su file is hidden again). */
@@ -58,9 +92,12 @@ final class RootedPrefs {
         return RootedLauncher.screen(fast(), hz60(), fps());
     }
 
-    /** The render size: fast (two thirds of each side, @2x) or full. Kept as the word "fast" or "full", as before. */
+    /**
+     * The render size: fast (two thirds of each side, @2x) or full. Kept as the word "fast" or "full", as before. Fast until
+     * the user chooses full: about half of the GPU's work for a frame, and a cooler phone.
+     */
     boolean fast() {
-        return "fast".equals(p.getString("render", null));
+        return !"full".equals(p.getString("render", null));
     }
 
     void setFast(boolean v) {

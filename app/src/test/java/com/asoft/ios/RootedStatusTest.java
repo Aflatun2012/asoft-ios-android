@@ -265,6 +265,32 @@ public class RootedStatusTest {
     }
 
     @Test
+    public void causeRows() {
+        RootedStatus a = parse(l("outcome inplace 9 boot-id", "cause keys 8 booted"), l());
+        assertEquals("keys", a.lastCause.word);
+        assertEquals(8, a.lastCause.at);
+        assertTrue(a.lastCause.booted);
+        assertNull(a.lastCause.detail);
+        assertEquals("inplace", a.lastReturn);
+        RootedStatus b = parse(l("cause noready 8 notbooted 600"), l());
+        assertEquals("noready", b.lastCause.word);
+        assertFalse(b.lastCause.booted);
+        assertEquals("600", b.lastCause.detail);
+        assertEquals("a test  asked", parse(l("cause asked 8 booted a test  asked"), l()).lastCause.detail);
+        // no row (an older script), "none", and lines of another form: nothing is said
+        assertNull(parse(l("outcome inplace 9 boot-id"), l()).lastCause);
+        assertNull(parse(l("cause none"), l()).lastCause);
+        for (String bad : new String[] {"cause", "cause garbage", "cause keys", "cause keys 8", "cause keys 8 maybe", "cause  keys 8 booted",
+                "cause KEYS 8 booted", "cause inplace 8 booted"}) {
+            assertNull(bad, parse(l(bad), l()).lastCause);
+        }
+        // a later well-formed row replaces an earlier one; a malformed one does not; "none" does
+        assertEquals("guest", parse(l("cause keys 8 booted", "cause guest 9 booted"), l()).lastCause.word);
+        assertEquals("keys", parse(l("cause keys 8 booted", "cause garbage"), l()).lastCause.word);
+        assertNull(parse(l("cause keys 8 booted", "cause none"), l()).lastCause);
+    }
+
+    @Test
     public void malformedOutcomeRows() {
         String[] bad = {"outcome", "outcome garbage", "outcome garbage 1 x", "outcome inplace", "outcome inplace x y",
                 "outcome inplace -1 y", "outcome inplace 1234567890123456789 y", "outcome  inplace 1 y",

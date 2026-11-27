@@ -1712,6 +1712,8 @@ step_one() {
   ls -t "$STAGE/logs" 2> /dev/null | grep '^xnuhost-.*\.log$' | tail -n +6 | while read -r s1_f; do
     rm -f "$STAGE/logs/$s1_f"
   done
+  # why the last session came back is that session's (R-7.40a): a new session starts without it
+  rm -f "$STAGE/return.cause"
   rm -rf "$SESS" "$CONTROL"
   # the Data store is the app's own folder (R-14.1): never made or changed here
   s1_list="$CONTROL/base $CONTROL/keys $SESS/tmp"
@@ -2337,10 +2339,13 @@ end_display_helper() {
 
 # ---- the watcher (R-6.15) ---------------------------------------------------------------------------------
 
-# watcher_go <why>: the watcher's one way out. Run the return as a child; when it does not succeed the watcher
-# restarts the phone itself (a restart is always a correct way back).
+# watcher_go <code> <why>: the watcher's one way out. The code (request, engine, nostart, "noready <seconds>",
+# "failed <state>") is left in control/watch.why for the return's record of why it runs (R-7.8a). Run the return
+# as a child; when it does not succeed the watcher restarts the phone itself (a restart is always a correct way
+# back).
 watcher_go() {
-  say "watcher: $1; returning"
+  say "watcher: $2; returning"
+  { printf '%s\n' "$1" > "$CONTROL/watch.why"; } 2> /dev/null
   end_display_helper
   a_return watcher
   wg_rc=$?
@@ -2370,9 +2375,9 @@ watcher_phase_one() {
     read_state "$CONTROL/state"
     [ "$STATE" = starting ] || break
     if request_exists; then
-      watcher_go "the return request came before the guest was started ($(request_head))"
+      watcher_go request "the return request came before the guest was started ($(request_head))"
     fi
-    if [ $w1_n -ge 120 ]; then watcher_go "the session did not start the guest within 120 s"; fi
+    if [ $w1_n -ge 120 ]; then watcher_go nostart "the session did not start the guest within 120 s"; fi
     nap 1
     w1_n=$((w1_n + 1))
   done
@@ -2382,7 +2387,7 @@ watcher_phase_one() {
       say "watcher: state '$STATE' means a return has begun or finished; the watcher ends"
       exit 0
       ;;
-    *) watcher_go "the session ended in state '$STATE'" ;;
+    *) watcher_go "failed state ${STATE:-none}" "the session ended in state '$STATE'" ;;
   esac
 }
 
@@ -2406,15 +2411,15 @@ watcher_phase_two() {
         exit 0
         ;;
     esac
-    if request_exists; then watcher_go "a return was asked ($(request_head))"; fi
+    if request_exists; then watcher_go request "a return was asked ($(request_head))"; fi
     if ! watcher_engine_alive; then
-      watcher_go "the engine ${WE_PID:-?} has exited; the end of its log: $(tail_joined "$SESS/xnuhost.log" 3 300)"
+      watcher_go engine "the engine ${WE_PID:-?} has exited; the end of its log: $(tail_joined "$SESS/xnuhost.log" 3 300)"
     fi
     if [ $w2_ready = 0 ]; then
       if [ -e "$SESS/ready" ]; then
         w2_ready=1
       elif [ "$1" -gt 0 ] && [ $w2_t -ge "$1" ]; then
-        watcher_go "no ready sign from the guest after $1 s"
+        watcher_go "noready $1" "no ready sign from the guest after $1 s"
       fi
     fi
     if [ $((w2_t % 10)) = 0 ]; then

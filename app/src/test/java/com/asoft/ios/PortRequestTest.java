@@ -3,6 +3,7 @@ package com.asoft.ios;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.net.URLDecoder;
@@ -58,7 +59,8 @@ public class PortRequestTest {
                 "| GPU | Adreno830, kgsl yes, udmabuf yes |", "| Panel | 1440x3120, 60/120 Hz, density 640 |",
                 "| Why | this phone has no port |", "**Floors no port can change:** pass.", "Pointer authentication (PAC): pass (yes)",
                 "Memory pages of 16 KB or smaller: pass (4096)", "An address space of 39 bits or more: pass (39 bits)",
-                "An Adreno GPU through KGSL: pass (kgsl yes, Adreno830)", "/dev/udmabuf: pass (yes)", "Root: pass"}) {
+                "An Adreno GPU through KGSL: pass (kgsl yes, Adreno830)", "Root: pass (this request ran as root).",
+                "**Also read (these stop nothing):** Code from shared memory, as the app: yes; /dev/udmabuf: yes."}) {
             assertTrue(part + " in\n" + summary, summary.contains(part));
         }
         assertFalse(summary.contains("Shortened"));
@@ -238,8 +240,55 @@ public class PortRequestTest {
         java.util.Map<String, List<String>> a = PortFixtures.s25Answers(5, 0);
         a.put("gpu", Arrays.asList("@@values", "@@files"));
         PortFacts mali = PortProbe.collect(PortFixtures.root(a, null), PortFixtures.app());
-        assertEquals("fail", PortRequest.floors(mali).get(5).result);
-        assertEquals("fail", PortRequest.floors(mali).get(6).result);
+        List<PortRequest.Floor> m = PortRequest.floors(mali);
+        assertEquals("An Adreno GPU through KGSL", m.get(4).what);
+        assertEquals("fail", m.get(4).result);
+        assertEquals("/dev/udmabuf", m.get(7).what);
+        assertEquals("fail", m.get(7).result);
+    }
+
+    @Test
+    public void onlyAHardFloorThatFailedStopsARequest() {
+        // the S25: nothing blocks
+        assertTrue(PortRequest.blocking(PortRequest.floors(PortFixtures.s25Facts())).isEmpty());
+        assertNull(PortRequest.blockedText(PortRequest.floors(PortFixtures.s25Facts())));
+        // no /dev/udmabuf and no code from shared memory for the app: read, said, and nothing is stopped
+        java.util.Map<String, List<String>> a = PortFixtures.s25Answers(5, 0);
+        List<String> gpu = new ArrayList<>(a.get("gpu"));
+        gpu.remove("/dev/udmabuf");
+        a.put("gpu", gpu);
+        PortProbe.App app = PortFixtures.app();
+        app.selftest.memfdExec = "no";
+        PortFacts soft = PortProbe.collect(PortFixtures.root(a, null), app);
+        assertEquals("no", soft.get(PortFacts.GPU, "udmabuf"));
+        assertTrue(PortRequest.blocking(PortRequest.floors(soft)).isEmpty());
+        assertEquals("pass", PortRequest.floorsVerdict(PortRequest.floors(soft)));
+        String body = PortRequest.build(soft, PortRequest.Kind.NEW_PORT, null).body;
+        assertTrue(body, body.contains("**Also read (these stop nothing):** Code from shared memory, as the app: no; /dev/udmabuf: no."));
+        // nothing read at all: nothing blocks
+        assertTrue(PortRequest.blocking(PortRequest.floors(new PortFacts())).isEmpty());
+        // no PAC and a 64 KB page: both are named, with what the phone has
+        PortProbe.App old = PortFixtures.app();
+        old.selftest.pac = "no";
+        old.selftest.pageSize = 65536;
+        PortFacts bad = PortProbe.collect(PortFixtures.root(PortFixtures.s25Answers(5, 0), null), old);
+        assertEquals(2, PortRequest.blocking(PortRequest.floors(bad)).size());
+        String text = PortRequest.blockedText(PortRequest.floors(bad));
+        assertTrue(text, text.contains("this phone lacks 2 of them"));
+        assertTrue(text, text.contains("\u2022 Pointer authentication (PAC) (this phone: no)"));
+        assertTrue(text, text.contains("\u2022 Memory pages of 16 KB or smaller (this phone: 65536)"));
+        assertTrue(text, text.contains("no request was made and nothing was sent"));
+        // what the app reads without root is enough to stop before root is asked: the host section alone
+        PortFacts early = new PortFacts();
+        PortProbe.host(early, old, new ArrayList<String>());
+        assertEquals(2, PortRequest.blocking(PortRequest.floors(early)).size());
+        // another GPU than an Adreno: one floor
+        java.util.Map<String, List<String>> g = PortFixtures.s25Answers(5, 0);
+        g.put("gpu", Arrays.asList("@@values", "@@files"));
+        PortFacts mali = PortProbe.collect(PortFixtures.root(g, null), PortFixtures.app());
+        String one = PortRequest.blockedText(PortRequest.floors(mali));
+        assertTrue(one, one.contains("this phone lacks one of them"));
+        assertTrue(one, one.contains("\u2022 An Adreno GPU through KGSL (this phone: kgsl no)"));
     }
 
     // ---- the words ----

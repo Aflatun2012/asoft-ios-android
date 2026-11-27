@@ -142,6 +142,7 @@ _status_expect() {
 @@RESULT session none never
 @@RESULT store none
 @@RESULT outcome none
+@@RESULT cause none
 @@OK status
 EOF
 }
@@ -254,6 +255,50 @@ test_T20() {
   assert_out_line "@@RESULT outcome none"
 }
 reg T-20 outcome_row
+
+_cause_row() { # file content -> the cause row of status
+  printf '%s\n' "$1" > "$STAGE/return.cause"
+  run_root status
+  grep '^@@RESULT cause ' "$OUTF"
+}
+
+# R-4.4 item 9: the line of return.cause, only with one of the nine cause words
+test_T20c() {
+  good_phone
+  run_root status
+  assert_out_line "@@RESULT cause none"
+  for _c in keys guest asked app engine noready nostart failed manual; do
+    assert_eq "@@RESULT cause $_c 7 booted" "$(_cause_row "$_c 7 booted")"
+  done
+  assert_eq "@@RESULT cause noready 9 notbooted 600" "$(_cause_row 'noready 9 notbooted 600')"
+  assert_eq "@@RESULT cause asked 9 booted a test asked" "$(_cause_row 'asked 9 booted a test asked')"
+  assert_eq "@@RESULT cause none" "$(_cause_row 'garbage')"
+  assert_eq "@@RESULT cause none" "$(_cause_row 'keys')"
+  assert_eq "@@RESULT cause none" "$(_cause_row 'keysx 1 booted')"
+  assert_eq "@@RESULT cause none" "$(_cause_row 'inplace 1 x')"
+  _long=$(awk 'BEGIN { printf "asked 1 booted "; for (i = 0; i < 385; i++) printf "q" }')
+  _row=$(_cause_row "$_long")
+  assert_eq 400 ${#_long}
+  assert_eq $((15 + 200)) ${#_row} "the row is the tag, cause and 200 characters"
+  # only the first line counts; the outcome row is still there, before it
+  printf 'keys 5 booted\nsecond line\n' > "$STAGE/return.cause"
+  printf 'inplace 5 first\n' > "$STAGE/return.outcome"
+  run_root status
+  assert_out_line "@@RESULT cause keys 5 booted"
+  assert_eq "@@RESULT outcome inplace 5 first|@@RESULT cause keys 5 booted|@@OK status" "$(tail -n 3 "$OUTF" | tr '\n' '|' | sed 's/|$//')"
+  # an empty file, a missing file, a link
+  true > "$STAGE/return.cause"
+  run_root status
+  assert_out_line "@@RESULT cause none"
+  rm -f "$STAGE/return.cause"
+  run_root status
+  assert_out_line "@@RESULT cause none"
+  printf 'keys 9 booted\n' > "$T/elsewhere"
+  ln -s "$T/elsewhere" "$STAGE/return.cause"
+  run_root status
+  assert_out_line "@@RESULT cause none"
+}
+reg T-20c cause_row
 
 # make control files: <boot id> <state>
 _ctl() {

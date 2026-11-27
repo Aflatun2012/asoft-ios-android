@@ -212,6 +212,7 @@ test_T39() {
   put_file "$STAGE/session/xnuhost.log" "an earlier session"
   put_file "$STAGE/session/ready"
   put_file "$STAGE/session/return.request" "old"
+  put_file "$STAGE/return.cause" "keys 1 booted"
   mkdir -p "$STAGE/control/stop.lock"
   put_file "$STAGE/control/state" returned
   _i=1
@@ -235,6 +236,7 @@ test_T39() {
   case $_moved in */xnuhost-17000[0-9]*.log) ;; *) fail "the old session log was not moved to xnuhost-<epoch>.log: $_moved" ;; esac
   assert_nofile "$STAGE/session/ready"
   assert_nofile "$STAGE/session/return.request"
+  assert_nofile "$STAGE/return.cause" "the last session's cause is gone with the rebuild"
   assert_nofile "$STAGE/control/stop.lock"
   assert_file_eq "$STAGE/control/state" running
   assert_eq 0 "$(wc -c < "$STAGE/session/xnuhost.log" | tr -d ' ')" "the new session log starts empty"

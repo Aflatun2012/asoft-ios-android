@@ -579,6 +579,11 @@ public class RootedActivity extends Activity {
 
     /** How the last session ended and its logs: the second half of the page, once there has been one. */
     private void lastSession(RootedJob.State s, RootedStatus st) {
+        // the page says how the session that was started ended: no notice is owed for it any more
+        RootedPrefs kept = new RootedPrefs(this);
+        if (kept.sessionPending() && st.answered && !st.sessionOpen && st.lastReturn != null && st.lastReturnAt >= kept.sessionAt()) {
+            RootedReturnNote.said(this);
+        }
         if (st.lastReturn == null && (s.logs == null || s.logs.isEmpty())) {
             return;
         }
@@ -590,6 +595,10 @@ public class RootedActivity extends Activity {
             row(g, RootedLogs.returnLine(st.lastReturn),
                     st.lastReturn.equals("failsafe") && st.lastReturnDetail != null ? st.lastReturnDetail : "",
                     st.lastReturnAt > 0 ? when(st.lastReturnAt) : "", null);
+            // why it came back and whether iOS had started (return.cause is that session's; a session that is open has none)
+            if (st.lastCause != null && !st.sessionOpen) {
+                row(g, RootedReturn.why(st.lastCause), RootedReturn.booted(st.lastCause), "", null);
+            }
         }
         String ending = "";
         if (s.logs != null) {

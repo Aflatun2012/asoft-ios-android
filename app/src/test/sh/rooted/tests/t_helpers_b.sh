@@ -162,6 +162,57 @@ test_T57b() {
 }
 reg T-57b watcher_limit_words
 
+# what each way out leaves in control/watch.why for the return's record of why (R-6.15.4)
+test_T57e() {
+  # phase 1: a request; the guest never started; another state; an empty state
+  hp_phone
+  printf '%s\n' starting > "$STAGE/control/state"
+  printf '%s\n' 'asked by a test' > "$STAGE/session/return.request"
+  hp_watch 600
+  assert_returned "asked by a test"
+  assert_file_eq "$STAGE/control/watch.why" request
+  hp_phone
+  printf '%s\n' starting > "$STAGE/control/state"
+  hp_watch 600
+  assert_returned "within 120 s"
+  assert_file_eq "$STAGE/control/watch.why" nostart
+  hp_phone
+  printf '%s\n' weird > "$STAGE/control/state"
+  hp_watch 600
+  assert_returned "state 'weird'"
+  assert_file_eq "$STAGE/control/watch.why" "failed state weird"
+  hp_phone
+  true > "$STAGE/control/state"
+  hp_watch 600
+  assert_returned "state ''"
+  assert_file_eq "$STAGE/control/watch.why" "failed state none"
+  # phase 2: a request; the engine's end; no ready in time
+  hp_phone
+  hp_engine
+  hp_request_after 2
+  hp_watch 600
+  assert_returned "a return was asked"
+  assert_file_eq "$STAGE/control/watch.why" request
+  hp_phone
+  hp_engine
+  hook_nap_after 2 "rm -rf \"\$ASOFT_TEST_ROOT/proc/4000\""
+  hp_watch 600
+  assert_returned "the engine 4000 has exited"
+  assert_file_eq "$STAGE/control/watch.why" engine
+  hp_phone
+  hp_engine
+  hp_watch 40
+  assert_returned "no ready sign from the guest after 40 s"
+  assert_file_eq "$STAGE/control/watch.why" "noready 40"
+  # another return's business: the watcher says nothing
+  hp_phone
+  printf '%s\n' returning > "$STAGE/control/state"
+  hp_watch 600
+  assert_not_returned
+  assert_nofile "$STAGE/control/watch.why"
+}
+reg T-57e watcher_says_why
+
 test_T58() {
   hp_phone
   hp_engine

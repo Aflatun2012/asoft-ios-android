@@ -1213,6 +1213,15 @@ verb_status() {
     esac
   fi
   if [ -n "$_oc" ]; then result "outcome $_oc"; else result "outcome none"; fi
+  _cc=
+  if [ -f "$STAGE/return.cause" ] && is_roots "$STAGE/return.cause"; then
+    rd1 "$STAGE/return.cause"
+    case $RD in
+      'keys '*|'guest '*|'asked '*|'app '*|'engine '*|'noready '*|'nostart '*|'failed '*|'manual '*)
+        _cc=$(printf '%s' "$RD" | clean_bytes | cut -c 1-200) ;;
+    esac
+  fi
+  if [ -n "$_cc" ]; then result "cause $_cc"; else result "cause none"; fi
   finish_ok status
 }
 
@@ -1233,7 +1242,7 @@ verb_setup() {
   for _d in control session; do
     if [ -L "$STAGE/$_d" ]; then refuse "$_d is a link"; fi
   done
-  check_stage_files start.log return.log return.outcome start.log.new return.log.new return.outcome.new
+  check_stage_files start.log return.log return.outcome return.cause start.log.new return.log.new return.outcome.new
   result "stage present"
   finish_ok setup
 }

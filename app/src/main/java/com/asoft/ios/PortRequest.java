@@ -74,45 +74,86 @@ final class PortRequest {
 
     // ---- the floors no port can change ----
 
-    /** One floor of the mode: what, whether the phone passes ("pass", "fail" or "not read"), and the number or word it had. */
+    /**
+     * One thing the mode needs of a phone: what, whether the phone passes ("pass", "fail" or "not read"), the number or word it
+     * had, and whether it is hard: the processor's, the kernel build's or the GPU's, which no port and no setting can change.
+     */
     static final class Floor {
         final String what;
         final String result;
         final String detail;
+        final boolean hard;
 
-        Floor(String what, String result, String detail) {
+        Floor(String what, String result, String detail, boolean hard) {
             this.what = what;
             this.result = result;
             this.detail = detail;
+            this.hard = hard;
         }
     }
 
+    /**
+     * The floors, hard ones first: PAC, the page size, the address space, seccomp and an Adreno through KGSL are hard, and a
+     * phone that fails one of them gets no request ({@link #blocking}). The two after them are read for whoever writes the
+     * port and stop nothing: "code from shared memory" is what the app may do, which need not be what root may do, and where
+     * there is no /dev/udmabuf the engine gives the GPU the guest's pages by address (its gpu-pages=auto).
+     */
     static List<Floor> floors(PortFacts f) {
         List<Floor> out = new ArrayList<>();
         String pac = f.get(PortFacts.HOST, "pac");
         out.add(new Floor("Pointer authentication (PAC)", pac == null || pac.equals("unknown") ? "not read" : pac.startsWith("yes")
-                ? "pass" : "fail", pac == null ? "" : firstWord(pac)));
+                ? "pass" : "fail", pac == null ? "" : firstWord(pac), true));
         Long page = number(f.get(PortFacts.HOST, "page"));
         out.add(new Floor("Memory pages of 16 KB or smaller", page == null || page < 0 ? "not read" : page <= 16384 ? "pass" : "fail",
-                page == null || page < 0 ? "" : String.valueOf(page)));
+                page == null || page < 0 ? "" : String.valueOf(page), true));
         Long va = number(f.get(PortFacts.HOST, "va_bits"));
         out.add(new Floor("An address space of 39 bits or more", va == null || va < 0 ? "not read" : va >= 39 ? "pass" : "fail",
-                va == null || va < 0 ? "" : va + " bits"));
+                va == null || va < 0 ? "" : va + " bits", true));
         String sec = f.get(PortFacts.HOST, "seccomp");
         out.add(new Floor("System-call trapping (seccomp)", sec == null || sec.equals("unknown") ? "not read" : sec.equals("yes")
-                ? "pass" : "fail", sec == null ? "" : sec));
-        String mem = f.get(PortFacts.HOST, "exec_memfd");
-        out.add(new Floor("Code can run from shared memory", mem == null || mem.equals("unknown") ? "not read" : mem.equals("yes")
-                ? "pass" : "fail", mem == null ? "" : mem));
+                ? "pass" : "fail", sec == null ? "" : sec, true));
         String kgsl = f.get(PortFacts.GPU, "kgsl_node");
         String model = f.get(PortFacts.GPU, "gpu_model");
         boolean adreno = model != null && model.toLowerCase(Locale.ROOT).contains("adreno");
         out.add(new Floor("An Adreno GPU through KGSL", kgsl == null ? "not read" : kgsl.equals("yes") && adreno ? "pass" : "fail",
-                (kgsl == null ? "" : "kgsl " + kgsl) + (model == null || model.isEmpty() ? "" : ", " + model)));
+                (kgsl == null ? "" : "kgsl " + kgsl) + (model == null || model.isEmpty() ? "" : ", " + model), true));
+        out.add(new Floor("Root", "pass", "this request ran as root", true));
+        String mem = f.get(PortFacts.HOST, "exec_memfd");
+        out.add(new Floor("Code from shared memory, as the app", mem == null || mem.equals("unknown") ? "not read"
+                : mem.equals("yes") ? "pass" : "fail", mem == null ? "" : mem, false));
         String dma = f.get(PortFacts.GPU, "udmabuf");
-        out.add(new Floor("/dev/udmabuf", dma == null ? "not read" : dma.equals("yes") ? "pass" : "fail", dma == null ? "" : dma));
-        out.add(new Floor("Root", "pass", "this request ran as root"));
+        out.add(new Floor("/dev/udmabuf", dma == null ? "not read" : dma.equals("yes") ? "pass" : "fail", dma == null ? "" : dma,
+                false));
         return out;
+    }
+
+    /** The hard floors this phone fails, in order; a floor that was not read is never one of them. */
+    static List<Floor> blocking(List<Floor> floors) {
+        List<Floor> out = new ArrayList<>();
+        for (Floor fl : floors) {
+            if (fl.hard && fl.result.equals("fail")) {
+                out.add(fl);
+            }
+        }
+        return out;
+    }
+
+    static final String BLOCKED_TITLE = "A port cannot help on this phone";
+
+    /** What a phone that fails a hard floor is told in place of a request; null when it fails none (the request goes on). */
+    static String blockedText(List<Floor> floors) {
+        List<Floor> bad = blocking(floors);
+        if (bad.isEmpty()) {
+            return null;
+        }
+        StringBuilder b = new StringBuilder("iOS 27 needs things of a phone that no port can add, and this phone lacks "
+                + (bad.size() == 1 ? "one" : String.valueOf(bad.size())) + " of them:\n");
+        for (Floor x : bad) {
+            b.append("\n\u2022 ").append(x.what).append(x.detail.isEmpty() ? "" : " (this phone: " + x.detail + ")");
+        }
+        b.append("\n\nThey come from the phone's processor, its kernel and its GPU, so no request was made and nothing was "
+                + "sent. This is about iOS 27 only: what iOS 16 and iOS 26 need is checked on their own.");
+        return b.toString();
     }
 
     private static String firstWord(String s) {
@@ -128,10 +169,13 @@ final class PortRequest {
         }
     }
 
-    /** "pass" for every floor read and passed, "fail" for any failed, else "not read". */
+    /** Of the hard floors: "pass" when every one was read and passed, "fail" for any that failed, else "not read". */
     static String floorsVerdict(List<Floor> floors) {
         boolean unread = false;
         for (Floor fl : floors) {
+            if (!fl.hard) {
+                continue;
+            }
             if (fl.result.equals("fail")) {
                 return "fail";
             }
@@ -280,10 +324,17 @@ final class PortRequest {
         out.add("");
         List<Floor> floors = floors(f);
         StringBuilder fl = new StringBuilder("**Floors no port can change:** " + floorsVerdict(floors) + ". ");
+        StringBuilder also = new StringBuilder("**Also read (these stop nothing):** ");
         for (Floor x : floors) {
-            fl.append(x.what).append(": ").append(x.result).append(x.detail.isEmpty() ? "" : " (" + x.detail + ")").append("; ");
+            if (x.hard) {
+                fl.append(x.what).append(": ").append(x.result).append(x.detail.isEmpty() ? "" : " (" + x.detail + ")").append("; ");
+            } else {
+                also.append(x.what).append(": ").append(x.detail.isEmpty() ? "not read" : x.detail).append("; ");
+            }
         }
         out.add(fl.toString().replaceAll("; $", "."));
+        out.add("");
+        out.add(also.toString().replaceAll("; $", "."));
         if (!notes.isEmpty()) {
             out.add("");
             out.add("_Shortened to fit GitHub's link: " + String.join("; ", notes) + "._");

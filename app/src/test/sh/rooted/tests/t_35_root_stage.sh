@@ -131,7 +131,7 @@ test_S03() {
   # R-4.5: links and special files in the stage are refused by setup and start (named), never written through
   good_phone
   printf 'victim\n' > "$T/victim"
-  for _f in start.log return.log return.outcome start.log.new return.log.new return.outcome.new; do
+  for _f in start.log return.log return.outcome return.cause start.log.new return.log.new return.outcome.new; do
     for _kind in link dangling fifo hard; do
       rm -f "$STAGE/$_f"
       case $_kind in

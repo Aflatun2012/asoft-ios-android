@@ -51,6 +51,8 @@ final class RootedStatus {
     final long lastReturnAt;
     /** The rest of the outcome line; null when none. */
     final String lastReturnDetail;
+    /** Why that session came back and whether iOS had drawn (the cause row, R-4.4 item 9); null = not said. */
+    final RootedReturn.Cause lastCause;
 
     /** One JSON file of the set as {@code status} passed it through. */
     static final class Json {
@@ -72,7 +74,8 @@ final class RootedStatus {
             String resetprop, String model, String device, String soc, boolean runtimePresent, boolean imagePresent,
             Json runtimeJson, Json manifestJson, boolean sessionOpen, String sessionState, String lastReturn,
             long lastReturnAt, String lastReturnDetail, String runtimeList, boolean imageListsSaid,
-            boolean imageListsPresent, String store) {
+            boolean imageListsPresent, String store, RootedReturn.Cause lastCause) {
+        this.lastCause = lastCause;
         this.runtimeList = runtimeList;
         this.imageListsSaid = imageListsSaid;
         this.imageListsPresent = imageListsPresent;
@@ -122,6 +125,7 @@ final class RootedStatus {
         String lastReturn = null;
         long lastReturnAt = 0;
         String lastReturnDetail = null;
+        RootedReturn.Cause lastCause = null;
 
         List<String> res = results == null ? Collections.<String>emptyList() : results;
         for (String row : res) {
@@ -137,6 +141,18 @@ final class RootedStatus {
                         lastReturn = o[0];
                         lastReturnAt = Long.parseLong(o[1]);
                         lastReturnDetail = o[2];
+                    }
+                }
+                continue;
+            }
+            // The cause line's detail is free text too. A line that is not of the form says nothing.
+            if (row != null && row.startsWith("cause ")) {
+                if (row.equals("cause none")) {
+                    lastCause = null;
+                } else {
+                    RootedReturn.Cause said = RootedReturn.cause(row.substring("cause ".length()));
+                    if (said != null) {
+                        lastCause = said;
                     }
                 }
                 continue;
@@ -236,7 +252,7 @@ final class RootedStatus {
         return new RootedStatus(answered, stagePresent, Collections.unmodifiableMap(scripts), busybox, resetprop,
                 model, device, soc, runtimePresent, imagePresent, runtimeJson, manifestJson, sessionOpen,
                 sessionState, lastReturn, lastReturnAt, lastReturnDetail, runtimeList, imageListsSaid, imageListsPresent,
-                store);
+                store, lastCause);
     }
 
     /** The Data store is owed to the app (R-14.8): a rooted session left its files with root's owner. */

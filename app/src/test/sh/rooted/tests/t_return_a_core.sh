@@ -47,6 +47,19 @@ test_T70() {
     fi
     assert_inplace
     assert_out_contains "return to Android, asked by $_who; state 'running'"
+    # why, by the caller (R-7.8a), and the word to the app as the last act (R-7.42)
+    case $_who in
+      app) _cw=app ;;
+      keys-direct) _cw=keys ;;
+      manual) _cw=manual ;;
+      watcher) _cw=failed ;;
+      switch-failed) _cw='failed [0-9]+ booted switch-failed' ;;
+    esac
+    case $_cw in *booted*) ;; *) _cw="$_cw [0-9]+ booted" ;; esac
+    assert_match "^$_cw\$" "$(ret_cause)" "return.cause of $_who"
+    assert_trace_order '^WRITE /sys/power/wake_unlock asoft_return$' \
+      "^RUN timeout 20 am broadcast --user 0 -n com.asoft.ios.dev/com.asoft.ios.RootedReturnReceiver -a com.asoft.ios.ROOTED_RETURN --es outcome inplace [0-9]+ $(ret_boot_id) --es cause $_cw\$"
+    assert_trace_count '^RUN timeout 20 am broadcast ' 1
     assert_trace_order \
       '^SIGNAL KILL -20002$' \
       '^SIGNAL KILL 20001$' \
@@ -84,6 +97,98 @@ test_T70() {
   done
 }
 reg T-70 return_in_place_all_callers
+
+# ret_cause: the line of return.cause
+ret_cause() { cat "$STAGE/return.cause" 2>/dev/null; }
+
+# _cause_case <who> <watch.why or -> <request text, - for none, EMPTY for an empty file> <expected ERE after the epoch>
+_cause_case() {
+  ret_reset
+  ret_session
+  if [ "$2" != - ]; then printf '%s\n' "$2" > "$STAGE/control/watch.why"; fi
+  case $3 in
+    -) ;;
+    EMPTY) true > "$STAGE/session/return.request" ;;
+    *) printf '%s\n' "$3" > "$STAGE/session/return.request" ;;
+  esac
+  ret_run "$1"
+  assert_inplace
+  _cc_e=${4%% *}
+  _cc_r=${4#"$_cc_e"}
+  assert_match "^$_cc_e [0-9]+$_cc_r\$" "$(ret_cause)" "return.cause for $1, watch.why '$2', request '$3'"
+}
+
+# R-7.8a: the cause for every way a session comes back, and whether iOS had drawn
+test_T70c() {
+  _cause_case watcher request 'keys: both volume keys held for 3 s at 2026-01-01 00:00:00' 'keys booted'
+  _cause_case watcher request 'keys: both volume keys seen down for 3 s (poll) at 2026-01-01 00:00:00' 'keys booted'
+  _cause_case watcher request 'the guest asked to return' 'guest booted'
+  _cause_case watcher request 'a test asked' 'asked booted a test asked'
+  _cause_case watcher request EMPTY 'asked booted'
+  _cause_case watcher engine - 'engine booted'
+  _cause_case watcher nostart - 'nostart booted'
+  _cause_case watcher 'noready 600' - 'noready booted 600'
+  _cause_case watcher 'failed state weird' - 'failed booted state weird'
+  _cause_case watcher 'something else' - 'failed booted'
+  # the engine wrote its request and ended: the watcher saw the request or the end first, the request decides
+  _cause_case watcher engine 'the guest asked to return' 'guest booted'
+  # a watcher that names another reason is not overruled by a request without an origin
+  _cause_case watcher engine 'a test asked' 'engine booted'
+  _cause_case keys-direct - 'keys: both volume keys held for 3 s at 2026-01-01 00:00:00' 'keys booted'
+  _cause_case manual - 'by hand' 'asked booted by hand'
+  _cause_case app - 'a test asked' 'app booted'
+  # iOS had not drawn: no ready, or a ready that is not a regular file
+  ret_reset
+  ret_session
+  rm -f "$STAGE/session/ready"
+  printf '%s\n' 'noready 40' > "$STAGE/control/watch.why"
+  ret_run watcher
+  assert_inplace
+  assert_match '^noready [0-9]+ notbooted 40$' "$(ret_cause)"
+  ret_reset
+  ret_session
+  rm -f "$STAGE/session/ready"
+  ln -s "$STAGE/session/xnuhost.log" "$STAGE/session/ready"
+  ret_run app
+  assert_inplace
+  assert_match '^app [0-9]+ notbooted$' "$(ret_cause)"
+  # the request is the guest's: read bounded, cleaned, cut at 120; a link is not read
+  ret_reset
+  ret_session
+  _q=$(awk 'BEGIN { for (i = 0; i < 300; i++) printf "q" }')
+  printf 'odd\001\tbytes %s\n' "$_q" > "$STAGE/session/return.request"
+  printf '%s\n' request > "$STAGE/control/watch.why"
+  ret_run watcher
+  assert_inplace
+  _line=$(ret_cause)
+  assert_match '^asked [0-9]+ booted odd  bytes q+$' "$_line"
+  _d=${_line#asked * booted }
+  assert_eq 120 ${#_d} "the detail is cut at 120"
+  ret_reset
+  ret_session
+  printf '%s\n' 'keys: a secret elsewhere' > "$TW/secret"
+  ln -s "$TW/secret" "$STAGE/session/return.request"
+  ret_run manual
+  assert_inplace
+  assert_match '^manual [0-9]+ booted$' "$(ret_cause)"
+  # the first return of a session says why: an existing line is left as it is
+  ret_reset
+  ret_session
+  printf '%s\n' 'keys 5 booted' > "$STAGE/return.cause"
+  ret_run app
+  assert_inplace
+  assert_eq 'keys 5 booted' "$(ret_cause)"
+  assert_trace_order "^RUN timeout 20 am broadcast .* --es outcome inplace [0-9]+ $(ret_boot_id) --es cause keys 5 booted\$"
+  # no usable app.path: nothing is sent, and the return still ends in place
+  ret_reset
+  ret_session
+  rm -f "$STAGE/bin/app.path"
+  ret_run app
+  assert_inplace
+  assert_no_trace 'am broadcast'
+  assert_match '^app [0-9]+ booted$' "$(ret_cause)"
+}
+reg T-70c return_cause
 
 # R-7.11 item 1: a reader whose process group is the return's own (the return was started without setsid) is ended by
 # its pid only, never by its group; the other readers are ended by group and pid
@@ -238,6 +343,9 @@ test_T73() {
   assert_nofile "$STAGE/control/guard.pid"
   assert_eq '' "$(cat "$T/sys/power/wake_lock")"
   assert_out_contains "before the framework was stopped"
+  assert_match '^failed [0-9]+ booted switch-not-armed$' "$(ret_cause)"
+  assert_trace_order '^WRITE /sys/power/wake_unlock asoft_return$' \
+    '^RUN timeout 20 am broadcast --user 0 -n com.asoft.ios.dev/com.asoft.ios.RootedReturnReceiver -a com.asoft.ios.ROOTED_RETURN --es outcome inplace [0-9]+ Android was never stopped --es cause failed [0-9]+ booted switch-not-armed$'
 }
 reg T-73 early_path_android_never_stopped
 
