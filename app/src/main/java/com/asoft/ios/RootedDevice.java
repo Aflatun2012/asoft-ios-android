@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -72,12 +73,13 @@ final class RootedDevice {
         return "Not supported on this phone yet: it is made for " + names(catalog) + ", and this is " + phone.describe() + ".";
     }
 
-    /** "the A", "the A and the B", "the A, the B and the C". */
+    /** "the A", "the A and the B", "the A, the B and the C", by name ("the Galaxy S25" before "the Galaxy S25 Ultra"). */
     private static String names(PortCatalog catalog) {
         List<String> names = new ArrayList<>();
         for (PortFile p : catalog.ports) {
             names.add("the " + p.name);
         }
+        Collections.sort(names);
         if (names.isEmpty()) {
             return "no phone";
         }

@@ -1,0 +1,50 @@
+# Samsung Galaxy S25 (the base model): nobody has switched this phone to iOS 27 with this app, so every row is untested.
+# The facts are from the phone's shipped firmware (S931BXXUCDZIF) and a probe of one, as NoNameBuilder/OneiOS and
+# xaxaapple/s25ver found them and akshaynexus/OneiOS records them: pa1q, SM8750 (platform sun), the same SoC, kernel 6.6
+# and Adreno 830 as the Galaxy S25 Ultra, and a 1080x2340 panel (S6E3FAE) at 120 Hz, 360x780 points at scale 3.
+
+[port]
+format     = 1
+name       = "Galaxy S25"
+maintainer = "alpersamur3"
+tier       = "experimental"
+runtime    = "bfdc036caa18"
+tested_sdk = []
+uses       = ["vendor/samsung-oneui/rom", "soc/qcom/_family"]
+reviewed   = ["thermal"]
+
+[match]
+model_prefix = ["SM-S931"]
+device       = "pa1q"
+soc          = "SM8750"
+
+[panel]
+width  = 1080
+height = 2340
+hz     = 120
+scale  = 3
+
+[status]
+boot   = "untested"
+touch  = "untested"
+gpu3d  = "untested"
+audio  = "untested"
+wifi   = "untested"
+calls  = "untested"
+sms    = "untested"
+data   = "untested"
+camera = "untested"
+return = "untested"
+
+[notes]
+boot   = "never started with this app"
+touch  = "an STM controller here; its input name is not known"
+camera = "does not work on the S25 Ultra either"
+
+# The SoC's steps are the Galaxy S25 Ultra's: the same SM8750 and kernel, whose CPU zones trip passive at 105 C and hot at
+# 125 C, so the defaults would tell iOS "trapping" at every throttle. The case is another phone's (smaller, another
+# battery), so the case steps, the engine's steps and the host's own limits stay the defaults. Looser than the defaults,
+# so [port] reviewed names thermal.
+[thermal]
+soc      = [1100, 1150]
+soc_hyst = 30

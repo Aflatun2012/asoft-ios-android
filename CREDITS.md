@@ -53,6 +53,12 @@ Read while building this. They showed the way more than once.
   rooted mode's scripts are our own; the way they behave comes from these. What it still shares with
   OneOS (the root managers' names, the two phones, the engine's log lines) is in
   [ROOTED-MODE-CREDITS.md](ROOTED-MODE-CREDITS.md).
+- The phone records of [OneiOS](https://github.com/akshaynexus/OneiOS) (akshaynexus) and the forks
+  that read those phones: [YMGPwcca's](https://github.com/YMGPwcca/OneiOS) for the Galaxy S26 Ultra,
+  [NoNameBuilder's](https://github.com/NoNameBuilder/OneiOS) and
+  [xaxaapple's s25ver](https://github.com/xaxaapple/s25ver) for the Galaxy S25. The rooted mode's
+  ports for these two phones (0.1.8) are made from those facts, among them the S26 Ultra's two CPU
+  zones that are trip values, not sensors.
 
 ## People
 

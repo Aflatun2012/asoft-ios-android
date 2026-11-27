@@ -124,7 +124,7 @@ test_T05() {
   grep -q '^# DEVICES-BEGIN$' "$_f" || fail "no DEVICES-BEGIN line"
   grep -q '^# DEVICES-END$' "$_f" || fail "no DEVICES-END line"
   _b=$(awk '/^# DEVICES-BEGIN$/ { f = 1; next } /^# DEVICES-END$/ { f = 0 } f' "$_f")
-  assert_eq "SM-S928 e3q SM8650${EOL}SM-S938 pa3q SM8750" "$_b" "devices block"
+  assert_eq "SM-S928 e3q SM8650${EOL}SM-S948 m3q SM8850${EOL}SM-S931 pa1q SM8750${EOL}SM-S938 pa3q SM8750" "$_b" "devices block"
   # nowhere else in any script
   for _g in $(script_files); do
     _hits=$(awk '/^# DEVICES-BEGIN$/ { f = 1; next } /^# DEVICES-END$/ { f = 0; next } !f' "$_g" \

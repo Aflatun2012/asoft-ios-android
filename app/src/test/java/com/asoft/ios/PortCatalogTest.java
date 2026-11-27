@@ -7,8 +7,10 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.Test;
 
@@ -20,6 +22,16 @@ public class PortCatalogTest {
 
     private static final String S25 = "device/samsung/pa3q/port.toml";
     private static final String S24 = "device/samsung/e3q/port.toml";
+    private static final String S26U = "device/samsung/m3q/port.toml";
+    private static final String S25BASE = "device/samsung/pa1q/port.toml";
+
+    private static List<String> paths(PortCatalog c) {
+        List<String> out = new ArrayList<>();
+        for (PortFile p : c.ports) {
+            out.add(p.path);
+        }
+        return out;
+    }
 
     // ---- the build puts the repository's files into the app ----
 
@@ -38,7 +50,7 @@ public class PortCatalogTest {
     public void theBuiltInCatalogHasNoProblems() {
         PortCatalog c = PortCatalog.builtin();
         assertEquals(c.problems.toString(), 0, c.problems.size());
-        assertEquals(Arrays.asList(S24, S25), Arrays.asList(c.ports.get(0).path, c.ports.get(1).path));
+        assertEquals(Arrays.asList(S24, S26U, S25BASE, S25), paths(c));
     }
 
     // ---- the gate ----
@@ -49,6 +61,9 @@ public class PortCatalogTest {
         assertNull(RootedDevice.whyNot(phone("SM-S938U1", "pa3q", "SM8750")));
         assertNull(RootedDevice.whyNot(phone("SM-S928B", "e3q", "SM8650")));
         assertTrue(RootedDevice.fits(phone("SM-S928N", "e3q", "SM8650")));
+        assertNull(RootedDevice.whyNot(phone("SM-S931B", "pa1q", "SM8750")));
+        assertNull(RootedDevice.whyNot(phone("SM-S948B", "m3q", "SM8850")));
+        assertNotNull(RootedDevice.whyNot(phone("SM-S948B", "m3q", "SM8750")));
         assertNotNull(RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8550")));
         assertNotNull(RootedDevice.whyNot(phone("SM-S937B", "pa3q", "SM8750")));
         assertNotNull(RootedDevice.whyNot(phone("SM-S938B", "pa3q", "SM8650")));
@@ -103,7 +118,7 @@ public class PortCatalogTest {
             uses += p.contains("uses vendor/samsung-oneui/rom, which is not there") ? 1 : 0;
         }
         assertTrue(c.problems.toString(), layerNamed);
-        assertEquals("each phone that uses the layer says so", 2, uses);
+        assertEquals("each phone that uses the layer says so", PortFiles.devices().size(), uses);
     }
 
     @Test
@@ -111,8 +126,7 @@ public class PortCatalogTest {
         Map<String, String> all = new LinkedHashMap<>(PortFiles.all());
         all.put(S25, PortFiles.text(S25).replace("bind_nas   = 69", "bind_nas   = 700"));
         PortCatalog c = PortCatalog.of(PortFiles.schema(), all);
-        assertEquals(1, c.ports.size());
-        assertEquals(S24, c.ports.get(0).path);
+        assertEquals(Arrays.asList(S24, S26U, S25BASE), paths(c));
         assertEquals(c.problems.toString(), 1, c.problems.size());
         assertTrue(c.problems.get(0), c.problems.get(0).startsWith(S25 + ": [modem] bind_nas is 700"));
     }
@@ -146,9 +160,30 @@ public class PortCatalogTest {
 
     @Test
     public void theReasonNamesThePortsPhones() throws IOException {
-        assertTrue(RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8550")).contains("the Galaxy S24 Ultra and the Galaxy S25 Ultra"));
+        assertTrue(RootedDevice.whyNot(phone("SM-S918B", "dm3q", "SM8550")).contains("the Galaxy S24 Ultra, the Galaxy S25, the Galaxy S25 Ultra and the Galaxy S26 Ultra"));
         assertEquals("iOS 27 runs on the Galaxy S25 Ultra (pa3q, SM8750); this SM-S938 is pa3qxx, SM8750.",
                 RootedDevice.whyNot(phone("SM-S938B", "pa3qxx", "SM8750")));
+    }
+
+    @Test
+    public void theS26UltraLeavesItsTripZonesOutAndTheS25TakesTheS25UltrasSocSteps() {
+        PortFile s26 = RootedDevice.portOf(phone("SM-S948B", "m3q", "SM8850"));
+        assertNotNull(s26);
+        // cpu-hw-trip-0 and cpu-hw-trip-1 read 105 C always there: no prefix of the list may take them
+        assertEquals("cpu-0-,cpu-1-,cpuss-", s26.conf.get("thermal.zone_cpu"));
+        for (String z : s26.conf.get("thermal.zone_cpu").split(",")) {
+            assertFalse(z, "cpu-hw-trip-0".startsWith(z));
+        }
+        assertEquals("950,1050", s26.conf.get("thermal.soc"));
+        assertEquals("/sys/class/kgsl/kgsl-3d0", s26.conf.get("gpu.sysfs"));
+        assertTrue(s26.conf.bytes().length <= PortConf.MAX_BYTES);
+        PortFile s25 = RootedDevice.portOf(phone("SM-S931B", "pa1q", "SM8750"));
+        assertNotNull(s25);
+        assertEquals("1100,1150", s25.conf.get("thermal.soc"));
+        assertEquals("390,420,440,460,500", s25.conf.get("thermal.skin"));
+        assertEquals(Arrays.asList("1080", "2340", "120", "3"), Arrays.asList(s25.conf.get("panel.width"),
+                s25.conf.get("panel.height"), s25.conf.get("panel.hz"), s25.conf.get("panel.scale")));
+        assertTrue(s25.conf.bytes().length <= PortConf.MAX_BYTES);
     }
 
     /** The layer files of ports/ and the given port files (path, text, path, text ...). */

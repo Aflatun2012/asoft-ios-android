@@ -1,0 +1,54 @@
+# Samsung Galaxy S26 Ultra: nobody has switched this phone to iOS 27 with this app, so every row is untested.
+# The facts are the ones YMGPwcca/OneiOS read on its own SM-S948B (S948BXXS4BZIG, Android 17, One UI 9.0, kernel 6.12,
+# 2026-11-16 to 22), as akshaynexus/OneiOS records them: m3q, SM8850 (platform canoe), 8 Oryon cores (cpu0-5 and
+# cpu6-7), Adreno 840 on /dev/kgsl-3d0, a 1440x3120 panel at 120 Hz, sec_touchscreen, sec_e-pen, sec_vibrator_inputff.
+
+[port]
+format     = 1
+name       = "Galaxy S26 Ultra"
+maintainer = "alpersamur3"
+tier       = "experimental"
+runtime    = "bfdc036caa18"
+tested_sdk = []
+uses       = ["vendor/samsung-oneui/rom", "soc/qcom/_family"]
+
+[match]
+model_prefix = ["SM-S948"]
+device       = "m3q"
+soc          = "SM8850"
+
+[panel]
+width  = 1440
+height = 3120
+hz     = 120
+scale  = 3
+
+[status]
+boot   = "untested"
+touch  = "untested"
+gpu3d  = "untested"
+audio  = "untested"
+wifi   = "untested"
+calls  = "untested"
+sms    = "untested"
+data   = "untested"
+camera = "untested"
+return = "untested"
+
+[notes]
+boot   = "never started with this app"
+return = "the way back to One UI was never run on this phone"
+calls  = "the modem bridge was found on the SM8750 only"
+sms    = "the modem bridge was found on the SM8750 only"
+data   = "the modem bridge was found on the SM8750 only"
+
+# What this phone needs that the family does not say:
+# - two zones of type cpu-hw-trip-0 and cpu-hw-trip-1 read 105000 always (trip values, not sensors). The family's cpu-
+#   prefix takes them, and iOS would be told "trapping" on a cool phone (seen with the same reader on YMGPwcca's phone:
+#   "soc 105.0 (cpu-hw-trip-0)", level trapping). The live CPU zones are cpu-<cluster>-<core>-<sensor> (cpu-0-5-1 read
+#   there); cpu-1- for the second cluster is inferred.
+# - the SoC zones' own trips are not known here, so the SoC and case steps stay the defaults.
+# Not said by this format: One UI's manual top wrote 2300 to panel0-backlight (max_brightness 12750), and the vendor
+# layer's halve_at gives the slider 6375. The framework holds /dev/watchdog; which driver is behind it is not known.
+[thermal]
+zone_cpu = ["cpu-0-", "cpu-1-", "cpuss-"]
