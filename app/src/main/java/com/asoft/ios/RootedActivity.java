@@ -533,8 +533,8 @@ public class RootedActivity extends Activity {
     }
 
     /**
-     * What the next start takes (RootedPrefs, sent to root as the start's screen word, RootedLauncher.screen): the render
-     * size, the frame rate and the frame counter. A tap flips one; not while a session is open.
+     * What the next start takes (RootedPrefs, sent to root as the start's word, RootedLauncher.screen): the render size,
+     * the frame rate, the frame counter and the mobile network. A tap flips one; not while a session is open.
      */
     private void startSettings(boolean sessionOpen) {
         TextView h = text("When iOS 27 starts", 13, Ui.DIM);
@@ -544,6 +544,7 @@ public class RootedActivity extends Activity {
         final boolean fast = prefs.fast();
         final boolean hz60 = prefs.hz60();
         final boolean fps = prefs.fps();
+        final boolean cell = prefs.cell();
         row(g, "Screen", "2x draws iOS at two thirds of the width and of the height (@2x instead of @3x) and enlarges it to "
                 + "the panel: about half of the GPU's work for a frame, and a cooler phone. Full draws every pixel.",
                 fast ? "2x (faster)" : "Full", sessionOpen ? null : v -> flip(() -> prefs.setFast(!fast)));
@@ -553,6 +554,9 @@ public class RootedActivity extends Activity {
         row(g, "Frame counter", "Counts the frames iOS shows: a line a second in the engine's log of the session (under Most "
                 + "recent session), with the slowest frame's time.", fps ? "On" : "Off",
                 sessionOpen ? null : v -> flip(() -> prefs.setFps(!fps)));
+        row(g, "Mobile network", "On gives iOS the phone's modem and SIM while it runs: the signal, and what this phone's "
+                + "port carries of calls, SMS and mobile data. Off: iOS has no mobile network (Wi-Fi is not affected).",
+                cell ? "On" : "Off", sessionOpen ? null : v -> flip(() -> prefs.setCell(!cell)));
         TextView n = text(sessionOpen ? "Used from the next start on: iOS runs now." : "Used from the next start on.", 12.5f,
                 Ui.FAINT);
         n.setPadding(dp(18), dp(8), dp(18), 0);

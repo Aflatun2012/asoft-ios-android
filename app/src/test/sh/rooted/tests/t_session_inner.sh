@@ -104,11 +104,32 @@ test_T52() {
   assert_trace_order "$_tail --set display-fps=1 ENV "
   assert_no_trace 'render=fast'
   assert_no_trace 'hz=60'
-  # a word out of order is a usage error
+  # the modem, last: the engine's default is off, so only the word turns it on
   inner_phone
   _inner_engine 'usage: xnuhost [--render full|fast]'
-  run_inner bin/xnuhost fast,fps,hz60
-  assert_no_trace '^EXEC '
+  run_inner bin/xnuhost fast,hz60,fps,cell
+  assert_rc 0
+  assert_trace_order "$_tail --set render=fast --set hz=60 --set display-fps=1 --set baseband=auto ENV "
+  assert_contains "$OUT" "mobile network"
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast]'
+  run_inner bin/xnuhost full,cell
+  assert_rc 0
+  assert_trace_order "$_tail --set baseband=auto ENV "
+  assert_no_trace 'render=fast'
+  assert_no_trace 'display-fps'
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast]'
+  run_inner bin/xnuhost fast,fps
+  assert_rc 0
+  assert_no_trace 'baseband'
+  # a word out of order, or with a part twice, is a usage error
+  for _w in fast,fps,hz60 fast,cell,fps full,cell,cell fast,hz60,hz60 cell full,; do
+    inner_phone
+    _inner_engine 'usage: xnuhost [--render full|fast]'
+    run_inner bin/xnuhost "$_w"
+    assert_no_trace '^EXEC '
+  done
 }
 reg T-52 inner_render
 

@@ -16,7 +16,7 @@ test_T28() {
   # shape errors: exit 3 and no start.log
   for _a in "x 1 bin/xnuhost 1 full 600" "100 5 bin/xnuhost 1 full 600" "100 1 bin/xnuhost 1 full 29" \
     "100 1 bin/xnuhost 1 full 601" "100 1 bin/xnuhost 1 half 600" "100 1 /abs 1 full 600" "100 1 bin/xnuhost 99999 full 600" \
-    "100 1 bin/xnuhost 1 full" "100 1 bin/xnuhost 1 fast,fps,hz60 600" "100 1 bin/xnuhost 1 full, 600" \
+    "100 1 bin/xnuhost 1 full" "100 1 bin/xnuhost 1 fast,fps,hz60 600" "100 1 bin/xnuhost 1 fast,cell,fps 600" "100 1 bin/xnuhost 1 fast,cell,cell 600" "100 1 bin/xnuhost 1 full, 600" \
     "100 1 bin/xnuhost 1 full,hz120 600"; do
     # shellcheck disable=SC2086
     run_root start $_a

@@ -957,11 +957,16 @@ valid_xnuhost() {
   printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._+-]*(/[A-Za-z0-9_][A-Za-z0-9._+-]*)*$'
 }
 
-# valid_render <word>: the start's screen word (R-4.7): full or fast (the render size), then ,hz60 (iOS told the panel
-# runs at 60 Hz) and ,fps (the engine's frame counter) when wanted, in that order
+# valid_render <word>: the start's word (R-4.7): full or fast (the render size), then ,hz60 (iOS told the panel runs
+# at 60 Hz), ,fps (the engine's frame counter) and ,cell (iOS gets the modem) when wanted, in that order. The parts
+# are taken off from the end, so each is there once at most and only in its place.
 valid_render() {
-  case $1 in
-    full|fast|full,hz60|fast,hz60|full,fps|fast,fps|full,hz60,fps|fast,hz60,fps) return 0 ;;
+  _vr=$1
+  case $_vr in *,cell) _vr=${_vr%,cell} ;; esac
+  case $_vr in *,fps) _vr=${_vr%,fps} ;; esac
+  case $_vr in *,hz60) _vr=${_vr%,hz60} ;; esac
+  case $_vr in
+    full|fast) return 0 ;;
   esac
   return 1
 }
@@ -1545,7 +1550,7 @@ pf_group_b() {
   if [ "${ASOFT_APP:-}" = 1 ] && [ "${ASOFT_ACK:-}" != 1 ]; then
     pf_refuse "the experimental step was not confirmed"
   fi
-  valid_render "$RENDER" || pf_refuse "the render size must be full or fast, then ,hz60 and ,fps when wanted, not $RENDER"
+  valid_render "$RENDER" || pf_refuse "the render size must be full or fast, then ,hz60, ,fps and ,cell when wanted, not $RENDER"
 }
 
 mode_preflight() {
@@ -2274,7 +2279,8 @@ mode_inner() {
   # the engine gets the phone's names from this file (R-15.5); it is looked at once more here, inside the cover
   port_load "$(cover_path /data/session/port.conf)" || die "session/port.conf is not usable ($PORT_ERR); the engine is not started"
   STEP=render
-  # the screen word (R-6.31 step 15): the render size, then the frame rate and the frame counter, in that order
+  # the start's word (R-6.31 step 15): the render size, then the frame rate, the frame counter and the modem, in
+  # that order
   in_set=
   case $in_render in
     fast|fast,*)
@@ -2288,7 +2294,11 @@ mode_inner() {
     *,hz60|*,hz60,*) in_set="$in_set --set hz=60"; say "frame rate 60: the engine takes --set hz=60 (iOS draws at most 60 frames a second)" ;;
   esac
   case $in_render in
-    *,fps) in_set="$in_set --set display-fps=1"; say "frame counter: the engine takes --set display-fps=1 (a line a second in its log)" ;;
+    *,fps|*,fps,*) in_set="$in_set --set display-fps=1"; say "frame counter: the engine takes --set display-fps=1 (a line a second in its log)" ;;
+  esac
+  # the engine's own default is baseband=off: without this iOS has no mobile network at all (no signal bars)
+  case $in_render in
+    *,cell) in_set="$in_set --set baseband=auto"; say "mobile network: the engine takes --set baseband=auto (iOS gets the modem and the SIM)" ;;
   esac
   STEP=lastlook
   in_s=$(fd3_state)

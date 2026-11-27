@@ -33,11 +33,13 @@ final class RootedLauncher {
     /** The only identity word {@code runtime} takes today (R-14.9). */
     static final String RUNTIME_IDENTITY = "none";
     /**
-     * The start's screen word (R-4.7): "full" or "fast" (the render size), then ",hz60" (iOS is told the panel runs at 60 Hz)
-     * and ",fps" (the engine's frame counter) when wanted, in that order. Every word the scripts take.
+     * The start's word (R-4.7): "full" or "fast" (the render size), then ",hz60" (iOS is told the panel runs at 60 Hz),
+     * ",fps" (the engine's frame counter) and ",cell" (iOS gets the phone's modem) when wanted, in that order. Every word
+     * the scripts take.
      */
     static final List<String> RENDERS = Collections.unmodifiableList(Arrays.asList("full", "fast", "full,hz60", "fast,hz60",
-            "full,fps", "fast,fps", "full,hz60,fps", "fast,hz60,fps"));
+            "full,fps", "fast,fps", "full,hz60,fps", "fast,hz60,fps", "full,cell", "fast,cell", "full,hz60,cell", "fast,hz60,cell",
+            "full,fps,cell", "fast,fps,cell", "full,hz60,fps,cell", "fast,hz60,fps,cell"));
     static final int RETURN_MIN = 30;
     static final int RETURN_MAX = 600;
 
@@ -105,9 +107,9 @@ final class RootedLauncher {
         }
     }
 
-    /** The screen word of these settings: the render size, the frame rate of 60 and the frame counter. */
-    static String screen(boolean fast, boolean hz60, boolean fps) {
-        return (fast ? "fast" : "full") + (hz60 ? ",hz60" : "") + (fps ? ",fps" : "");
+    /** The start's word of these settings: the render size, the frame rate of 60, the frame counter and the modem. */
+    static String screen(boolean fast, boolean hz60, boolean fps, boolean cell) {
+        return (fast ? "fast" : "full") + (hz60 ? ",hz60" : "") + (fps ? ",fps" : "") + (cell ? ",cell" : "");
     }
 
     /** {@code kept} when it is one of {@link #RENDERS}, else "full". */
@@ -374,7 +376,7 @@ final class RootedLauncher {
             case "abi":
                 return isDigits(value, 1, 4) ? null : "1 to 4 digits";
             case "render":
-                return RENDERS.contains(value) ? null : "full or fast, then ,hz60 and ,fps when wanted";
+                return RENDERS.contains(value) ? null : "full or fast, then ,hz60, ,fps and ,cell when wanted";
             case "versionCode":
                 return isDigits(value, 1, 10) ? null : "1 to 10 digits";
             case "ack":

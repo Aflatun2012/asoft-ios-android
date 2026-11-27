@@ -67,9 +67,9 @@ reg T-36 session_timeline
 # the whole screen word goes through to the inner shell; a word out of order is a usage error and nothing starts
 test_T36s() {
   sess_phone
-  run_sess bin/xnuhost 1 fast,hz60,fps 600
+  run_sess bin/xnuhost 1 fast,hz60,fps,cell 600
   assert_rc 0
-  assert_trace_order "^SPAWN inner [0-9]+ [^ ]+ setsid [^ ]+ unshare -m $SH $STAGE/bin/asoft_session.sh --inner bin/xnuhost fast,hz60,fps\$"
+  assert_trace_order "^SPAWN inner [0-9]+ [^ ]+ setsid [^ ]+ unshare -m $SH $STAGE/bin/asoft_session.sh --inner bin/xnuhost fast,hz60,fps,cell\$"
   : > "$TD/trace"
   run_sess bin/xnuhost 1 fast,fps,hz60 600
   assert_rc 3

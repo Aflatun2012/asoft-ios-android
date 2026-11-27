@@ -6,7 +6,7 @@ import android.content.SharedPreferences;
 /**
  * What the rooted mode keeps on the phone, in its own preferences file: that root was allowed once, iOS 27's start
  * mode, the app version whose warnings the user has read, what the next start takes (the render size, the frame rate,
- * the frame counter), the marker of the image set root last listed, and a started session that nothing has accounted for
+ * the frame counter, the mobile network), the marker of the image set root last listed, and a started session that nothing has accounted for
  * yet (RootedReturnNote).
  */
 final class RootedPrefs {
@@ -87,9 +87,9 @@ final class RootedPrefs {
         p.edit().putInt("warnings", versionCode).apply();
     }
 
-    /** The screen word the next start takes (RootedLauncher.screen, one of RootedLauncher.RENDERS): the three below. */
+    /** The word the next start takes (RootedLauncher.screen, one of RootedLauncher.RENDERS): the four below. */
     String render() {
-        return RootedLauncher.screen(fast(), hz60(), fps());
+        return RootedLauncher.screen(fast(), hz60(), fps(), cell());
     }
 
     /**
@@ -120,6 +120,18 @@ final class RootedPrefs {
 
     void setFps(boolean v) {
         putBoolean("fps", v);
+    }
+
+    /**
+     * iOS gets the phone's modem and SIM (the engine's baseband=auto): signal, and what the port carries of calls, SMS and
+     * mobile data. On until it is switched off; off is the engine's own default, with which iOS shows no signal at all.
+     */
+    boolean cell() {
+        return p.getBoolean("cell", true);
+    }
+
+    void setCell(boolean v) {
+        putBoolean("cell", v);
     }
 
     /** The marker of the image set root last listed ({@link RootedRuntime#imageStamp}); "" = never kept. */
