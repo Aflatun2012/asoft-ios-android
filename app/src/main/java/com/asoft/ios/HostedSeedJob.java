@@ -27,7 +27,8 @@ import java.util.regex.Pattern;
  * The seed step of the hosted setup: the Data seed (data.seed) and the overlay/ files of the image set, made in the helper
  * VM from the OS image (os.img, read-only) and the kit (HostedKit). What OneiOS's build.sh does between "the images are
  * ready" and "the manifest" runs there as one job, setup/phone/jobs/hosted27-seed.sh: copy /private/var out of an
- * apfs-fuse mount, run OneiOS's image-hook (roottweak) on the copy, pack the copy as a deterministic tar. This class
+ * apfs-fuse mount, run OneiOS's image-hook (roottweak) on the copy, give the copy our device name ("ASoftware iPhone":
+ * configd's preferences.plist, the one file of the seed that is ours), pack the copy as a deterministic tar. This class
  * builds the job's in.tar (the script with its placeholders filled from the plan's seed block, the kit's files), runs it
  * the way PhoneSetup26.runJob runs the iOS 26 jobs (native engine first, once more under TCG for a failure that may be the
  * engine's), unpacks what it hands back, checks that against the job's own sums.txt and places it in image/.

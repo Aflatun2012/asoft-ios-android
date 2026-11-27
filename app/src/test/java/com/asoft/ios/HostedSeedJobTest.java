@@ -99,6 +99,91 @@ public class HostedSeedJobTest {
         assertTrue(filled.contains("\nROOTTWEAK_ARGS=''\n"));
     }
 
+    /**
+     * The device name of a new Data store (the script's step 2b): configd's preferences.plist, written as text between the
+     * hook and the pack. The text is read here as the property list iOS will read: the three names and the encoding.
+     */
+    @Test
+    public void theRealScriptGivesTheSeedOurDeviceName() throws Exception {
+        String script = text(SCRIPT);
+        assertTrue(script.contains("\nDEVICE_NAME='ASoftware iPhone'\n"));
+        assertTrue(script.contains("\nHOST_NAME='ASoftware-iPhone'\n"));
+        int hook = script.indexOf("\nstage=hook\n"), name = script.indexOf("\nstage=name\n"), pack = script.indexOf("\nstage=seed-pack\n");
+        assertTrue("the name is written after the hook and before the pack", hook > 0 && hook < name && name < pack);
+        // where it goes, whose it is, and that it refuses a volume that already has the folder
+        assertTrue(script.contains("sc=$SW/data/preferences/SystemConfiguration\n"));
+        assertTrue(script.contains("' preferences/SystemConfiguration preferences/SystemConfiguration/preferences.plist \\\n\t>> \"$SW/owners.tsv\""));
+        assertTrue(script.contains("printf '%s\\t0\\t0\\t755\\n%s\\t0\\t0\\t644\\n'"));
+        assertTrue(script.contains("die 3 \"the copy already has preferences/SystemConfiguration"));
+        // the text of the file, with the script's two variables filled as the shell fills them
+        int from = script.indexOf("<< PLIST", name), body = script.indexOf('\n', from) + 1, end = script.indexOf("\nPLIST\n", body);
+        assertTrue(from > name && end > body && end < pack);
+        String xml = script.substring(body, end + 1).replace("$DEVICE_NAME", "ASoftware iPhone").replace("$HOST_NAME", "ASoftware-iPhone");
+        assertFalse("nothing else for the shell to fill", xml.contains("$") || xml.contains("`") || xml.contains("\\"));
+        assertTrue(xml.startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist "));
+        javax.xml.parsers.DocumentBuilderFactory f = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        org.w3c.dom.Document d = f.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        Map<String, Object> top = plistDict(firstElement(d.getDocumentElement()));
+        Map<String, Object> want = new LinkedHashMap<>(), system = new LinkedHashMap<>(), network = new LinkedHashMap<>(),
+                hosts = new LinkedHashMap<>(), names = new LinkedHashMap<>();
+        hosts.put("LocalHostName", "ASoftware-iPhone");
+        network.put("HostNames", hosts);
+        names.put("ComputerName", "ASoftware iPhone");
+        names.put("ComputerNameEncoding", 0x08000100L);   // kCFStringEncodingUTF8
+        names.put("HostName", "ASoftware-iPhone");
+        system.put("Network", network);
+        system.put("System", names);
+        want.put("System", system);
+        assertEquals(want, top);
+    }
+
+    private static org.w3c.dom.Element firstElement(org.w3c.dom.Node parent) {
+        for (org.w3c.dom.Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n instanceof org.w3c.dom.Element) {
+                return (org.w3c.dom.Element) n;
+            }
+        }
+        throw new AssertionError("no element in <" + parent.getNodeName() + ">");
+    }
+
+    /** A plist dict of dicts, strings and integers as a map (key order as written). */
+    private static Map<String, Object> plistDict(org.w3c.dom.Element dict) {
+        assertEquals("dict", dict.getTagName());
+        Map<String, Object> out = new LinkedHashMap<>();
+        String key = null;
+        for (org.w3c.dom.Node n = dict.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (!(n instanceof org.w3c.dom.Element)) {
+                continue;
+            }
+            org.w3c.dom.Element e = (org.w3c.dom.Element) n;
+            if (key == null) {
+                assertEquals("key", e.getTagName());
+                key = e.getTextContent();
+                continue;
+            }
+            Object value;
+            switch (e.getTagName()) {
+                case "dict":
+                    value = plistDict(e);
+                    break;
+                case "string":
+                    value = e.getTextContent();
+                    break;
+                case "integer":
+                    value = Long.parseLong(e.getTextContent());
+                    break;
+                default:
+                    throw new AssertionError("a <" + e.getTagName() + "> in the device name's plist");
+            }
+            assertFalse(key + " is there twice", out.containsKey(key));
+            out.put(key, value);
+            key = null;
+        }
+        assertEquals("a key without a value", null, key);
+        return out;
+    }
+
     @Test
     public void theRealScriptAnswersWithTheFilesTheRunnerListsAndReadsTheDisksAndKitItGives() throws Exception {
         String script = text(SCRIPT);
@@ -299,7 +384,7 @@ public class HostedSeedJobTest {
         assertEquals("matches the PC build's reference (awake on)", compare(plan, awake, facts(awake)));
         // the other arguments' result is not this one's
         String line = compare(plan, plan.needSeed().expectFor("--no-awake"), facts(plan.needSeed().expectFor("--no-awake")));
-        assertTrue(line, line.startsWith("differs from the PC build's reference (awake on): data.seed has SHA-256 99114421f90f8c59..."));
+        assertTrue(line, line.startsWith("differs from the PC build's reference (awake on): data.seed has SHA-256 28cf4d4cc8b1d55f..."));
     }
 
     @Test
@@ -308,7 +393,7 @@ public class HostedSeedJobTest {
         HostedSetupPlan.Expect no = plan.needSeed().expectFor("--no-awake"), awake = plan.needSeed().expectFor("");
         // the PC original's result against the phone's arguments: the seed and the three overlay files the awake keys change
         String line = compare(plan, awake, facts(awake));
-        assertEquals("differs from the PC build's reference (--no-awake): data.seed has SHA-256 d9daf052b05ab7f2..., the reference 99114421f90f8c59...; "
+        assertEquals("differs from the PC build's reference (--no-awake): data.seed has SHA-256 ab750c150ec4edde..., the reference 28cf4d4cc8b1d55f...; "
                 + "overlay/userland/report.json is 5399 bytes, the reference 5398; overlay/userland/report.txt is 2916 bytes, the reference 2919; "
                 + "overlay/userland/tweaks.manifest.json has SHA-256 bd11ee72ecd1f087..., the reference 00465712fa4d0067...", line);
         // a size apart in the seed and in a file

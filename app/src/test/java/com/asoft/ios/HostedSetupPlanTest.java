@@ -444,8 +444,8 @@ public class HostedSetupPlanTest {
         assertEquals(2, s.expect.size());
         HostedSetupPlan.Expect awake = s.expectFor("");
         HostedSetupPlan.Expect no = s.expectFor("--no-awake");
-        assertEquals("d9daf052b05ab7f2f091075763f28317ea71231ae83245a3b41e5fa400f2bd05", awake.seedSha256);
-        assertEquals("99114421f90f8c5984e019ce7a4d4e81ada3c6d421bdd995580acf72f736faaf", no.seedSha256);
+        assertEquals("ab750c150ec4eddebaab9bfaec80f4bf8ab43ec72508feadb2fc95d7d982a10e", awake.seedSha256);
+        assertEquals("28cf4d4cc8b1d55f0a47ff71daeb20d6dd42726556b9d6f742f08aeda0357e25", no.seedSha256);
         assertEquals(1268551680L, awake.seedBytes);
         assertEquals(1268551680L, no.seedBytes);
         assertEquals(7, awake.overlay.size());

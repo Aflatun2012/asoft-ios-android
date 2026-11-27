@@ -2,6 +2,7 @@
 # of overlay/. What OneiOS's build.sh does between "the images are ready" and "the manifest": copy the OS volume's
 # /private/var out of a read-only apfs-fuse mount, run userland/image-hook (roottweak) on the copy, pack the copy as a
 # deterministic pax tar. Only OneiOS's own files and Apple's OS volume go in; nothing is fetched (the VM has no network).
+# One file is ours: the device name (step 2b), so the seed is OneiOS's build plus a folder and a file.
 #
 # In: d0 = os.img, the OS volume's raw APFS container, read-only (the runner links it at /work/os.img);
 #     kit/ = the kit tar unpacked (oneios/userland/..., oneios/scripts/image/imagetool.py, bin/helpers, bin/NativeAdrenoMetal.*);
@@ -38,6 +39,9 @@ ENTRIES={ENTRIES}
 COMMIT='{COMMIT}'
 VERSION=27.0.1
 STAGED_APPS=52
+# what iOS shows as the device's name, and the same without spaces for the host names (Bonjour, DHCP)
+DEVICE_NAME='ASoftware iPhone'
+HOST_NAME='ASoftware-iPhone'
 
 PY="python3 -I -B -X utf8"
 K=$A/kit
@@ -239,6 +243,62 @@ print(json.dumps(out))
 PY
 timing hook
 
+# ---- 2b. the device name. iOS shows configd's System/System/ComputerName (Settings > General > About > Name); lockdownd
+# reads it at its start and takes the family name "iPhone" when there is none. The OS volume's /private/var has no
+# preferences/SystemConfiguration (iOS makes it at the first boot, and configd adds the rest to a preferences.plist that
+# is there), so a Data store made from this seed starts as "ASoftware iPhone", the name our iOS 16 has had since its
+# first installer; it can be renamed in iOS like any name. Written as text, byte for byte, so the seed is the same
+# wherever the job runs; root's, like the folder it is in (the owner rules say so too).
+stage=name
+sc=$SW/data/preferences/SystemConfiguration
+[ -d "$SW/data/preferences" ] || die 3 "the copy of /private/var has no preferences folder"
+[ ! -e "$sc" ] && [ ! -L "$sc" ] || die 3 "the copy already has preferences/SystemConfiguration, the pins say iOS $VERSION ships none"
+mkdir "$sc" || die 6 "preferences/SystemConfiguration could not be made"
+cat > "$sc/preferences.plist" << PLIST || die 6 "preferences.plist could not be written"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>System</key>
+	<dict>
+		<key>Network</key>
+		<dict>
+			<key>HostNames</key>
+			<dict>
+				<key>LocalHostName</key>
+				<string>$HOST_NAME</string>
+			</dict>
+		</dict>
+		<key>System</key>
+		<dict>
+			<key>ComputerName</key>
+			<string>$DEVICE_NAME</string>
+			<key>ComputerNameEncoding</key>
+			<integer>134217984</integer>
+			<key>HostName</key>
+			<string>$HOST_NAME</string>
+		</dict>
+	</dict>
+</dict>
+</plist>
+PLIST
+chmod 755 "$sc" && chmod 644 "$sc/preferences.plist" || die 6 "the modes of preferences/SystemConfiguration could not be set"
+# read back as iOS will read it: the three names and the encoding (UTF-8), nothing else
+$PY - "$sc/preferences.plist" "$DEVICE_NAME" "$HOST_NAME" << 'PY' || die 6 "preferences.plist does not read back as written"
+import plistlib, sys
+path, name, host = sys.argv[1:4]
+with open(path, 'rb') as f:
+    p = plistlib.load(f)
+assert p == {'System': {'Network': {'HostNames': {'LocalHostName': host}},
+                        'System': {'ComputerName': name, 'ComputerNameEncoding': 0x08000100, 'HostName': host}}}, p
+PY
+# (the hook's rules come first; a last line of its that has no line end must not run into ours)
+[ -z "$(tail -c 1 "$SW/owners.tsv")" ] || echo >> "$SW/owners.tsv"
+printf '%s\t0\t0\t755\n%s\t0\t0\t644\n' preferences/SystemConfiguration preferences/SystemConfiguration/preferences.plist \
+	>> "$SW/owners.tsv" || die 6 "the owner rules of the device name could not be added"
+echo "ASOFT: hosted27 device name '$DEVICE_NAME' (host $HOST_NAME)"
+timing name
+
 # ---- 3. the seed
 stage=seed-pack
 progress 56 "Packing the Data seed"
@@ -256,8 +316,8 @@ with open(sys.argv[1]) as f:
     s = json.load(f)
 assert s['format'] == 'tar' and s['root'] == '/private/var', s
 assert all(isinstance(s[k], int) and s[k] >= 0 for k in ('entries', 'added', 'changed')), s
-# the copy's entries are all in the seed unless the hook removed some, and the hook added some
-assert s['entries'] > int(sys.argv[2]) - 100 and s['added'] > 0, s
+# the copy's entries are all in the seed unless the hook removed some; the hook added some, and the name two
+assert s['entries'] > int(sys.argv[2]) - 100 and s['added'] > 2, s
 PY
 [ -s "$SW/data.seed" ] || die 6 "seed-pack made no data.seed"
 timing seed-pack
