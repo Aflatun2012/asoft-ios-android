@@ -2000,6 +2000,17 @@ final class Guest {
         }
     }
 
+    /**
+     * Before a start: waits (at most 15 s) until the record of the QEMU before is written (CrashReport), because the
+     * next start truncates the stderr it reads. The starts below wait for it too, but under this class's lock, where
+     * the screens' running() stand still behind them; a start that comes here first finds it done. running() first:
+     * it looks at an end nobody has yet, which is what starts its record.
+     */
+    static void awaitLastRecord() {
+        running();
+        CrashReport.awaitCapture(15_000);
+    }
+
     private static final Object PREPARING = new Object();
 
     /**

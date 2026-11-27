@@ -1258,6 +1258,7 @@ final class PhoneSetup26 {
             throw new IOException("could not clear " + serial);
         }
         MemoryCleaner.beforeBoot(c);
+        Guest.awaitLastRecord();
         Guest.startSetup(c, b);
     }
 

@@ -180,6 +180,7 @@ public class GuestService extends Service {
                     note("start: the iOS before is still closing after 30 s");
                 }
                 Guest.startError = null;
+                Guest.awaitLastRecord();    // off Guest's lock (Guest.start waits for it under it)
                 // iOS 26's one-time disk step for the 2x screen, off Guest's lock (the screens go on drawing)
                 String tag = Guest.prepare(this, loadTag);
                 if (!load && Guest.running() && !Guest.saving()) {
@@ -201,6 +202,7 @@ public class GuestService extends Service {
                     }
                     Guest.waitEnded(30_000);
                     startedAt = android.os.SystemClock.elapsedRealtime();
+                    Guest.awaitLastRecord();
                     Guest.start(this, null);
                 }
                 if (Guest.running()) {
