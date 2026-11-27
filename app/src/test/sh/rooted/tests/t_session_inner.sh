@@ -89,6 +89,26 @@ test_T52() {
   assert_rc 0
   assert_no_trace 'render=fast'
   assert_not_contains "$OUT" "render fast"
+  # the frame rate and the frame counter, after the render size and in that order
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast]'
+  run_inner bin/xnuhost fast,hz60,fps
+  assert_rc 0
+  assert_trace_order "$_tail --set render=fast --set hz=60 --set display-fps=1 ENV "
+  assert_contains "$OUT" "frame rate 60"
+  assert_contains "$OUT" "frame counter"
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast]'
+  run_inner bin/xnuhost full,fps
+  assert_rc 0
+  assert_trace_order "$_tail --set display-fps=1 ENV "
+  assert_no_trace 'render=fast'
+  assert_no_trace 'hz=60'
+  # a word out of order is a usage error
+  inner_phone
+  _inner_engine 'usage: xnuhost [--render full|fast]'
+  run_inner bin/xnuhost fast,fps,hz60
+  assert_no_trace '^EXEC '
 }
 reg T-52 inner_render
 

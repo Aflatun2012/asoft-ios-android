@@ -25,6 +25,17 @@ test_T25() {
   run_pf
   assert_rc 0
   assert_contains "$OUT" "@@RESULT preflight model SM-S928B"
+  # the whole screen word: its row says it; a word out of order is refused
+  pf_fresh
+  PF_ARGS="bin/xnuhost 1 fast,hz60,fps"
+  run_pf
+  assert_rc 0
+  assert_contains "$OUT" "@@RESULT preflight render fast,hz60,fps"
+  pf_fresh
+  PF_ARGS="bin/xnuhost 1 fast,fps,hz60"
+  run_pf
+  assert_rc 2
+  assert_contains "$OUT" "render size"
   pf_fresh
   ph_props s24
   ph_port s24

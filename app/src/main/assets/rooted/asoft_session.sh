@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # asoft_session.sh: the session script of ASoftware iOS's rooted mode (specification sections 5 and 6).
 # One file, several modes. The root script and the session itself start them; nothing else does.
-#   --preflight <xnuhost> <abi> <full|fast>     read-only: may a session start on this phone now?
-#   --session <xnuhost> <abi> <full|fast> <returnMax>
+#   --preflight <xnuhost> <abi> <render>        read-only: may a session start on this phone now?
+#   --session <xnuhost> <abi> <render> <returnMax>
 #                                              the switch: baseline, arm the way back, stop Android's framework,
 #                                              start the guest
 #   --inner <xnuhost> <render>                 the guest's start inside its private mount namespace
@@ -957,6 +957,15 @@ valid_xnuhost() {
   printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._+-]*(/[A-Za-z0-9_][A-Za-z0-9._+-]*)*$'
 }
 
+# valid_render <word>: the start's screen word (R-4.7): full or fast (the render size), then ,hz60 (iOS told the panel
+# runs at 60 Hz) and ,fps (the engine's frame counter) when wanted, in that order
+valid_render() {
+  case $1 in
+    full|fast|full,hz60|fast,hz60|full,fps|fast,fps|full,hz60,fps|fast,hz60,fps) return 0 ;;
+  esac
+  return 1
+}
+
 # is_chardev <path>: a character device (path without test prefix). Test mode: listed in $TD/chardevs.
 is_chardev() {
   if [ $TEST = 1 ]; then
@@ -1536,12 +1545,12 @@ pf_group_b() {
   if [ "${ASOFT_APP:-}" = 1 ] && [ "${ASOFT_ACK:-}" != 1 ]; then
     pf_refuse "the experimental step was not confirmed"
   fi
-  case $RENDER in full|fast) ;; *) pf_refuse "the render size must be full or fast, not $RENDER" ;; esac
+  valid_render "$RENDER" || pf_refuse "the render size must be full or fast, then ,hz60 and ,fps when wanted, not $RENDER"
 }
 
 mode_preflight() {
   if [ $# -ne 3 ] || ! pf_args "$1" "$2"; then
-    printf '@@REFUSED usage: --preflight <xnuhost> <abi> <full|fast>\n'
+    printf '@@REFUSED usage: --preflight <xnuhost> <abi> <render>\n'
     exit 3
   fi
   XNUHOST=$1
@@ -2088,9 +2097,9 @@ step_five() {
 }
 
 mode_session() {
-  if [ $# -ne 4 ] || ! pf_args "$1" "$2" || ! printf '%s\n' "$3" | grep -Eq '^(full|fast)$' \
+  if [ $# -ne 4 ] || ! pf_args "$1" "$2" || ! valid_render "$3" \
     || ! printf '%s\n' "$4" | grep -Eq '^[1-9][0-9]{1,2}$' || [ "$4" -lt 30 ] || [ "$4" -gt 600 ]; then
-    usage_exit "--session <xnuhost> <abi> <full|fast> <returnMax>"
+    usage_exit "--session <xnuhost> <abi> <render> <returnMax>"
   fi
   XNUHOST=$1
   ABI=$2
@@ -2178,7 +2187,7 @@ recheck_set() {
 }
 
 mode_inner() {
-  if [ $# -ne 2 ] || ! valid_xnuhost "$1"; then usage_exit "--inner <xnuhost> <render>"; fi
+  if [ $# -ne 2 ] || ! valid_xnuhost "$1" || ! valid_render "$2"; then usage_exit "--inner <xnuhost> <render>"; fi
   in_xnu=$1
   in_render=$2
   trap 'inner_exit' EXIT
@@ -2263,13 +2272,22 @@ mode_inner() {
   # the engine gets the phone's names from this file (R-15.5); it is looked at once more here, inside the cover
   port_load "$(cover_path /data/session/port.conf)" || die "session/port.conf is not usable ($PORT_ERR); the engine is not started"
   STEP=render
+  # the screen word (R-6.31 step 15): the render size, then the frame rate and the frame counter, in that order
   in_set=
-  if [ "$in_render" = fast ]; then
-    case $(timeout 10 "$(cover_path "/data/runtime/$in_xnu")" --help 2>&1 < /dev/null) in
-      *'--render full|fast'*) in_set="--set render=fast"; say "render fast: the engine takes --set render=fast" ;;
-      *) say "the runtime has no render setting; full size is used" ;;
-    esac
-  fi
+  case $in_render in
+    fast|fast,*)
+      case $(timeout 10 "$(cover_path "/data/runtime/$in_xnu")" --help 2>&1 < /dev/null) in
+        *'--render full|fast'*) in_set="--set render=fast"; say "render fast: the engine takes --set render=fast" ;;
+        *) say "the runtime has no render setting; full size is used" ;;
+      esac
+      ;;
+  esac
+  case $in_render in
+    *,hz60|*,hz60,*) in_set="$in_set --set hz=60"; say "frame rate 60: the engine takes --set hz=60 (iOS draws at most 60 frames a second)" ;;
+  esac
+  case $in_render in
+    *,fps) in_set="$in_set --set display-fps=1"; say "frame counter: the engine takes --set display-fps=1 (a line a second in its log)" ;;
+  esac
   STEP=lastlook
   in_s=$(fd3_state)
   guest_wanted "$in_s" || die "the session gave up while the guest was being prepared (state '$in_s')"

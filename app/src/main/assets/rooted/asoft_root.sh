@@ -1303,12 +1303,21 @@ verb_put() {
 
 # ---- preflight and start -----------------------------------------------------------------------
 
+# valid_render <word>: the start's screen word (R-4.7): full or fast (the render size), then ,hz60 (iOS told the panel
+# runs at 60 Hz) and ,fps (the engine's frame counter) when wanted, in that order
+valid_render() {
+  case $1 in
+    full|fast|full,hz60|fast,hz60|full,fps|fast,fps|full,hz60,fps|fast,hz60,fps) return 0 ;;
+  esac
+  return 1
+}
+
 check_engine_args() {
-  valid_xnuhost "$1" && match '^[0-9]{1,4}$' "$2" && { [ "$3" = full ] || [ "$3" = fast ]; }
+  valid_xnuhost "$1" && match '^[0-9]{1,4}$' "$2" && valid_render "$3"
 }
 
 verb_preflight() {
-  _u="preflight <xnuhost> <abi> <full|fast>"
+  _u="preflight <xnuhost> <abi> <render>"
   [ $# -eq 3 ] || usage "$_u"
   check_engine_args "$1" "$2" "$3" || usage "$_u"
   need_init_ns preflight "$@"
@@ -1318,7 +1327,7 @@ verb_preflight() {
 }
 
 verb_start() {
-  _u="start <versionCode> <ack> <xnuhost> <abi> <full|fast> <returnMax>"
+  _u="start <versionCode> <ack> <xnuhost> <abi> <render> <returnMax>"
   [ $# -eq 6 ] || usage "$_u"
   match '^[0-9]{1,10}$' "$1" || usage "$_u"
   { [ "$2" = 0 ] || [ "$2" = 1 ]; } || usage "$_u"

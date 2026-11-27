@@ -5,8 +5,8 @@ import android.content.SharedPreferences;
 
 /**
  * What the rooted mode keeps on the phone, in its own preferences file: that root was allowed once, iOS 27's start
- * mode, the app version whose warnings the user has read, the render size and the marker of the image set root last
- * listed.
+ * mode, the app version whose warnings the user has read, what the next start takes (the render size, the frame rate,
+ * the frame counter) and the marker of the image set root last listed.
  */
 final class RootedPrefs {
     private final SharedPreferences p;
@@ -53,13 +53,36 @@ final class RootedPrefs {
         p.edit().putInt("warnings", versionCode).apply();
     }
 
-    /** The render size the next switch takes ("full" or "fast", see [RootedLauncher.RENDERS]); anything kept but those is full. */
+    /** The screen word the next start takes (RootedLauncher.screen, one of RootedLauncher.RENDERS): the three below. */
     String render() {
-        return RootedLauncher.render(p.getString("render", null));
+        return RootedLauncher.screen(fast(), hz60(), fps());
     }
 
-    void setRender(String v) {
-        p.edit().putString("render", RootedLauncher.render(v)).apply();
+    /** The render size: fast (two thirds of each side, @2x) or full. Kept as the word "fast" or "full", as before. */
+    boolean fast() {
+        return "fast".equals(p.getString("render", null));
+    }
+
+    void setFast(boolean v) {
+        p.edit().putString("render", v ? "fast" : "full").apply();
+    }
+
+    /** iOS is told the panel runs at 60 Hz, so it draws at most 60 frames a second; false: the panel's own rate. */
+    boolean hz60() {
+        return getBoolean("hz60");
+    }
+
+    void setHz60(boolean v) {
+        putBoolean("hz60", v);
+    }
+
+    /** The engine's frame counter: a line a second in its log of the session. */
+    boolean fps() {
+        return getBoolean("fps");
+    }
+
+    void setFps(boolean v) {
+        putBoolean("fps", v);
     }
 
     /** The marker of the image set root last listed ({@link RootedRuntime#imageStamp}); "" = never kept. */

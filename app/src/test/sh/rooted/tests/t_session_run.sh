@@ -64,6 +64,20 @@ test_T36() {
 }
 reg T-36 session_timeline
 
+# the whole screen word goes through to the inner shell; a word out of order is a usage error and nothing starts
+test_T36s() {
+  sess_phone
+  run_sess bin/xnuhost 1 fast,hz60,fps 600
+  assert_rc 0
+  assert_trace_order "^SPAWN inner [0-9]+ [^ ]+ setsid [^ ]+ unshare -m $SH $STAGE/bin/asoft_session.sh --inner bin/xnuhost fast,hz60,fps\$"
+  : > "$TD/trace"
+  run_sess bin/xnuhost 1 fast,fps,hz60 600
+  assert_rc 3
+  assert_contains "$ERR" "usage: asoft_session.sh --session <xnuhost> <abi> <render> <returnMax>"
+  assert_no_trace '^SPAWN '
+}
+reg T-36s session_screen_word
+
 test_T37() {
   sess_phone
   hook_snap stopped

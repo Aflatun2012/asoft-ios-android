@@ -48,7 +48,8 @@ public class RootedLauncherTest {
     public void constants() {
         assertEquals("/data/adb/asoft-ios", RootedLauncher.STAGE);
         assertEquals(l("asoft_session.sh", "asoft_return.sh", "boot.path", "app.path", "port.conf"), RootedLauncher.PUT_NAMES);
-        assertEquals(l("full", "fast"), RootedLauncher.RENDERS);
+        assertEquals(l("full", "fast", "full,hz60", "fast,hz60", "full,fps", "fast,fps", "full,hz60,fps", "fast,hz60,fps"),
+                RootedLauncher.RENDERS);
         assertEquals(30, RootedLauncher.RETURN_MIN);
         assertEquals(600, RootedLauncher.RETURN_MAX);
         assertEquals("rooted/asoft_root.sh", RootedLauncher.ASSET);
@@ -123,6 +124,25 @@ public class RootedLauncherTest {
         assertEquals("full", RootedLauncher.render("FAST"));
         assertEquals("full", RootedLauncher.render("fast "));
         assertEquals("full", RootedLauncher.render("other"));
+        assertEquals("fast,hz60,fps", RootedLauncher.render("fast,hz60,fps"));
+        assertEquals("full", RootedLauncher.render("fast,fps,hz60"));
+    }
+
+    @Test
+    public void everyScreenWordIsOneTheScriptsTake() {
+        for (boolean fast : new boolean[] {false, true}) {
+            for (boolean hz60 : new boolean[] {false, true}) {
+                for (boolean fps : new boolean[] {false, true}) {
+                    String w = RootedLauncher.screen(fast, hz60, fps);
+                    assertTrue(w, RootedLauncher.RENDERS.contains(w));
+                    ok(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", w);
+                    ok(RootedLauncher.Verb.START, "1", "1", "bin/xnuhost", "1", w, "30");
+                }
+            }
+        }
+        assertEquals("full", RootedLauncher.screen(false, false, false));
+        assertEquals("fast,hz60,fps", RootedLauncher.screen(true, true, true));
+        assertEquals("full,fps", RootedLauncher.screen(false, false, true));
     }
 
     // ---- argument-free verbs
@@ -209,6 +229,10 @@ public class RootedLauncherTest {
         bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "slow");
         bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "Full");
         bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "fast,fps,hz60");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "full,");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "full,hz120");
+        bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1", "fps");
         bad(RootedLauncher.Verb.PREFLIGHT, "/bin/xnuhost", "1", "full");
         bad(RootedLauncher.Verb.PREFLIGHT, "bin/xnuhost", "1");
     }

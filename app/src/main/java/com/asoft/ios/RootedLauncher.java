@@ -32,7 +32,12 @@ final class RootedLauncher {
             Collections.unmodifiableList(Arrays.asList(SESSION_SCRIPT, RETURN_SCRIPT, BOOT_PATH, APP_PATH, PORT_CONF));
     /** The only identity word {@code runtime} takes today (R-14.9). */
     static final String RUNTIME_IDENTITY = "none";
-    static final List<String> RENDERS = Collections.unmodifiableList(Arrays.asList("full", "fast"));
+    /**
+     * The start's screen word (R-4.7): "full" or "fast" (the render size), then ",hz60" (iOS is told the panel runs at 60 Hz)
+     * and ",fps" (the engine's frame counter) when wanted, in that order. Every word the scripts take.
+     */
+    static final List<String> RENDERS = Collections.unmodifiableList(Arrays.asList("full", "fast", "full,hz60", "fast,hz60",
+            "full,fps", "fast,fps", "full,hz60,fps", "fast,hz60,fps"));
     static final int RETURN_MIN = 30;
     static final int RETURN_MAX = 600;
 
@@ -98,6 +103,11 @@ final class RootedLauncher {
             this.uid = uid;
             this.owner = owner;
         }
+    }
+
+    /** The screen word of these settings: the render size, the frame rate of 60 and the frame counter. */
+    static String screen(boolean fast, boolean hz60, boolean fps) {
+        return (fast ? "fast" : "full") + (hz60 ? ",hz60" : "") + (fps ? ",fps" : "");
     }
 
     /** {@code kept} when it is one of {@link #RENDERS}, else "full". */
@@ -364,7 +374,7 @@ final class RootedLauncher {
             case "abi":
                 return isDigits(value, 1, 4) ? null : "1 to 4 digits";
             case "render":
-                return RENDERS.contains(value) ? null : "full or fast";
+                return RENDERS.contains(value) ? null : "full or fast, then ,hz60 and ,fps when wanted";
             case "versionCode":
                 return isDigits(value, 1, 10) ? null : "1 to 10 digits";
             case "ack":

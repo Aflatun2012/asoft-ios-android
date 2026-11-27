@@ -498,6 +498,8 @@ public class RootedActivity extends Activity {
             }
         }
 
+        startSettings(st.sessionOpen);
+
         TextView h = text("On this phone", 13, Ui.DIM);
         h.setTypeface(Ui.MEDIUM);
         h.setPadding(dp(18), dp(26), dp(18), dp(10));
@@ -516,15 +518,6 @@ public class RootedActivity extends Activity {
                 ? "The runtime comes with this app; root copies it when setting up." : "",
                 ck.runtime == null ? "Not copied yet" : ck.runtime.version, null);
         row(g, "Session", "", st.sessionOpen ? "Open" + (st.sessionState == null ? "" : " (" + st.sessionState + ")") : "None", null);
-        final boolean fast = prefs.render().equals("fast");
-        View.OnClickListener flip = st.sessionOpen ? null : v -> {
-            prefs.setRender(fast ? "full" : "fast");
-            shownKey = "";
-            render(RootedJob.state());
-        };
-        row(g, "Screen quality",
-                "Faster renders iOS smaller (2/3 of the width and of the height) and enlarges it to the panel. Used from the next start on.",
-                fast ? "Faster" : "Full", flip);
 
         if (RootedDev.on(this)) {
             devTools(st);
@@ -537,6 +530,38 @@ public class RootedActivity extends Activity {
             render(RootedJob.state());
         });
         box.addView(again, Ui.top(dp(20)));
+    }
+
+    /**
+     * What the next start takes (RootedPrefs, sent to root as the start's screen word, RootedLauncher.screen): the render
+     * size, the frame rate and the frame counter. A tap flips one; not while a session is open.
+     */
+    private void startSettings(boolean sessionOpen) {
+        TextView h = text("When iOS 27 starts", 13, Ui.DIM);
+        h.setTypeface(Ui.MEDIUM);
+        h.setPadding(dp(18), dp(26), dp(18), dp(10));
+        LinearLayout g = group(0);
+        final boolean fast = prefs.fast();
+        final boolean hz60 = prefs.hz60();
+        final boolean fps = prefs.fps();
+        row(g, "Screen", "2x draws iOS at two thirds of the width and of the height (@2x instead of @3x) and enlarges it to "
+                + "the panel: about half of the GPU's work for a frame, and a cooler phone. Full draws every pixel.",
+                fast ? "2x (faster)" : "Full", sessionOpen ? null : v -> flip(() -> prefs.setFast(!fast)));
+        row(g, "Frame rate", "60 Hz tells iOS that the panel runs at 60 Hz, so it draws at most 60 frames a second: less heat "
+                + "and battery than the panel's own rate (120 Hz on the phones with a port).",
+                hz60 ? "60 Hz" : "The panel's", sessionOpen ? null : v -> flip(() -> prefs.setHz60(!hz60)));
+        row(g, "Frame counter", "Counts the frames iOS shows: a line a second in the engine's log of the session (under Most "
+                + "recent session), with the slowest frame's time.", fps ? "On" : "Off",
+                sessionOpen ? null : v -> flip(() -> prefs.setFps(!fps)));
+        TextView n = text(sessionOpen ? "Used from the next start on: iOS runs now." : "Used from the next start on.", 12.5f,
+                Ui.FAINT);
+        n.setPadding(dp(18), dp(8), dp(18), 0);
+    }
+
+    private void flip(Runnable change) {
+        change.run();
+        shownKey = "";
+        render(RootedJob.state());
     }
 
     /** Development builds only: the tools of RootedDev and this build's own preflight. None of them starts a session. */
