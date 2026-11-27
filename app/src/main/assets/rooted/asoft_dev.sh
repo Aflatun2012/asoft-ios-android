@@ -63,9 +63,11 @@ verb_bootscreen() {
   [ -x "$_ap" ] || refuse "app_process is not executable"
   _to=
   if command -v timeout > /dev/null 2>&1; then _to="timeout $(($2 + 15))"; fi
-  # the program's lines become rows; its exit status is not an error
+  # the program's lines become rows; its exit status is not an error. The control bytes go to tr as bytes, in ranges of
+  # literal bytes (R-1.6.22: Android's tr makes no range of two octal escapes); NUL cannot be in a variable and goes alone
+  _ctl=$(printf '\001-\010\013-\037\177')
   CLASSPATH=$_apk $_to "$_ap" /system/bin com.asoft.ios.RootedBootScreen "$_apk" "$STAGE" "$2" alone 2>&1 < /dev/null \
-    | tr -d '\000-\010\013-\037\177' | cut -b 1-400 | awk 'NR <= 4000 { print "| " $0 }'
+    | tr -d '\0' | tr -d "$_ctl" | cut -b 1-400 | awk 'NR <= 4000 { print "| " $0 }'
   printf '@@OK bootscreen\n'
   exit 0
 }

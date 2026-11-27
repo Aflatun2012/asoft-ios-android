@@ -965,9 +965,12 @@ byte_hex() {
   for _b2 in $_bh; do printf '%s' "$_b2"; done
 }
 
-# keep only printable ASCII, tab, LF and bytes above 127; everything else becomes ? (one byte for one byte)
+# keep only printable ASCII, tab, LF and bytes above 127; everything else becomes ? (one byte for one byte).
+# The set is handed to tr as bytes, with ranges of literal bytes only (R-1.6.22): Android's tr makes no range of
+# two octal escapes, and with the set written as '\11\12\40-\176\200-\377' it turned every letter into "?".
+CLEAN_KEEP=$(printf '\t\n -~\200-\377')
 clean_bytes() {
-  tr -c '\11\12\40-\176\200-\377' '?'
+  tr -c "$CLEAN_KEEP" '?'
 }
 
 # reentered_answer <text> : pass on the answer of the second run of this script (R-4.3.2) with the exit code its

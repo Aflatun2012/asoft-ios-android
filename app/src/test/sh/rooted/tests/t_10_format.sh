@@ -62,6 +62,26 @@ test_T03() {
 }
 reg T-03 layer_identity_and_lint portable
 
+# R-1.6.22: Android's tr makes no range of two octal escapes, so no script gives tr a range that starts at one
+test_T03t() {
+  for _f in $(script_files) "$SCRIPTS/asoft_launcher.sh.in"; do
+    [ -f "$_f" ] || continue
+    _l=$(grep -nE '(^|[^A-Za-z_])tr [^#]*\\[0-7]{1,3}-' "$_f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+    [ -z "$_l" ] || fail "$_f gives tr a range from an octal escape:${EOL}$_l"
+  done
+  # the lint sees the form that failed on the phone, and takes the one that works there
+  printf '%s\n' "  tr -c '\\11\\12\\40-\\176\\200-\\377' '?'" > "$TW/tr.bad"
+  grep -qE '(^|[^A-Za-z_])tr [^#]*\\[0-7]{1,3}-' "$TW/tr.bad" || fail "the lint does not see an octal range"
+  printf '%s\n' '  tr -c "$CLEAN_KEEP" ?' "  tr '\\0' '?'" "  tr -c ' -~' ' '" > "$TW/tr.good"
+  if grep -qE '(^|[^A-Za-z_])tr [^#]*\\[0-7]{1,3}-' "$TW/tr.good"; then fail "the lint refuses a set without an octal range"; fi
+  # what the set keeps: tab, LF, printable ASCII and the bytes above 127; a control byte, CR and DEL become ?
+  good_phone
+  printf 'inplace 5 a\tb \303\251 \001\r\177 z\n' > "$STAGE/return.outcome"
+  run_root status
+  assert_eq "$(printf '@@RESULT outcome inplace 5 a\tb \303\251 ??? z')" "$(grep '^@@RESULT outcome ' "$OUTF")" "the outcome row"
+}
+reg T-03t tr_sets_have_no_octal_ranges
+
 test_T04() {
   for _f in $(script_files); do
     _l=$(lint_forbidden "$_f")
