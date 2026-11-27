@@ -1635,6 +1635,11 @@ final class Guest {
         setupPid = pid;
     }
 
+    /**
+     * Whether QEMU is up. Synchronized on purpose: noticeEnd needs the lock, and GuestService's second request asks
+     * running() after prepare() and then waits behind a start of the first that has begun, to see its QEMU. So no
+     * start may do long work under the lock (the screens call this too): prepare() takes iOS 26's helper VM run off it.
+     */
     static synchronized boolean running() {
         boolean a = Render.alive(pid);
         if (!a && pid > 0) {
@@ -1797,7 +1802,12 @@ final class Guest {
                 v ? Emu.qemu26Path(c) : Emu.qemuPath(c));
     }
 
-    static synchronized int pid(Context c) {
+    /**
+     * The QEMU's pid, or -1. Not synchronized: the screens ask it every frame on the main thread, and a start holds
+     * this class's lock for as long as it takes (the 2x screen's helper VM run, 13 s, froze the screen into an ANR on
+     * 2026-11-27). The field is volatile, so a read needs no lock. (The Context is not used.)
+     */
+    static int pid(Context c) {
         return pid;
     }
 
@@ -1997,12 +2007,16 @@ final class Guest {
      * and would stand still behind a start that held the lock for half a minute. That is iOS 26's 2x disk and
      * its screen (fitScreen26, the state "preparing" meanwhile); start26 does the same itself for a start that
      * did not come through here. Returns the state to load, or null for a boot.
+     *
+     * A disk that is not there is always due: what the "guest" preferences say of it (the screen cache, the Auto-Lock
+     * folder) is of a disk that was deleted outside the app, and ensureUserDisk forgets it for the new one (2026-11-27:
+     * the 13 s helper VM run came back under the class lock and froze the screen into an ANR).
      */
     static String prepare(Context c, String loadTag) throws IOException {
         synchronized (PREPARING) {
             if (setupBoot != null || running() || selected(c) != IOS26 || missing26(c) != null
-                    || (scale26(c) != 2 || Screen26.fits(c, diskName(c, IOS26), FB26_W * 2 / 3))
-                    && Screen26.lockFixed(c, diskName(c, IOS26)) != 0) {
+                    || Screen26.nothingDue(userDisk(c, IOS26).exists(), scale26(c) == 2,
+                            Screen26.fits(c, diskName(c, IOS26), FB26_W * 2 / 3), Screen26.lockFixed(c, diskName(c, IOS26)))) {
                 return loadTag;
             }
             ensureUserDisk(c, dir26(c));

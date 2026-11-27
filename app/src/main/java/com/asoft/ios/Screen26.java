@@ -58,6 +58,17 @@ final class Screen26 {
         return c.getSharedPreferences("guest", Context.MODE_PRIVATE).getLong(lockKey(disk), 0);
     }
 
+    /**
+     * A start of iOS 26 has no step to run before it (Guest.prepare): the user disk is there, its screen is the
+     * installed disk's (3x) or its cache is known to fit the 2x one, and its Auto-Lock folder was put right
+     * (@lockFixed, lockFixed()). A disk that is not there is due whatever the preferences remember of it: they
+     * may be of a disk that was deleted outside the app (forget() never ran), and the new disk's first start
+     * would then run the helper VM job under Guest's lock.
+     */
+    static boolean nothingDue(boolean diskThere, boolean twoX, boolean fitsTwoX, long lockFixed) {
+        return diskThere && (!twoX || fitsTwoX) && lockFixed != 0;
+    }
+
     static void markLock(Context c, String disk) {
         c.getSharedPreferences("guest", Context.MODE_PRIVATE).edit().putLong(lockKey(disk), System.currentTimeMillis()).commit();
     }
