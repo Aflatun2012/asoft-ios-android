@@ -166,14 +166,11 @@ public class PortCatalogTest {
     }
 
     @Test
-    public void theS26UltraLeavesItsTripZonesOutAndTheS25TakesTheS25UltrasSocSteps() {
+    public void theS26UltraTakesTheFamilysNamesAndTheS25TakesTheS25UltrasSocSteps() {
         PortFile s26 = RootedDevice.portOf(phone("SM-S948B", "m3q", "SM8850"));
         assertNotNull(s26);
-        // cpu-hw-trip-0 and cpu-hw-trip-1 read 105 C always there: no prefix of the list may take them
-        assertEquals("cpu-0-,cpu-1-,cpuss-", s26.conf.get("thermal.zone_cpu"));
-        for (String z : s26.conf.get("thermal.zone_cpu").split(",")) {
-            assertFalse(z, "cpu-hw-trip-0".startsWith(z));
-        }
+        // its cpu-hw-trip-0 and cpu-hw-trip-1 (105 C always) are left out by the engine, not by the port
+        assertEquals("cpu-,cpuss-", s26.conf.get("thermal.zone_cpu"));
         assertEquals("950,1050", s26.conf.get("thermal.soc"));
         assertEquals("/sys/class/kgsl/kgsl-3d0", s26.conf.get("gpu.sysfs"));
         assertTrue(s26.conf.bytes().length <= PortConf.MAX_BYTES);

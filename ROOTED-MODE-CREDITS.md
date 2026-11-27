@@ -304,7 +304,7 @@ and the package's NOTICE and the components' notices have to travel with it.
 
 Since 0.1.8 (the project owner's decision, 2026-11-25): every APK carries the engine and its helpers (`libxnuhost.so`,
 `liboneiosaudio.so`, `liboneiosdisplay.so`, `liboneios-display.so`, `liboneioscamera.so`, `oneios-display.dex`,
-`oneios-net.sh`), built from our copy of OneiOS's tree: the engine with our changes (`f3e9978` on the `rooted-d2`
+`oneios-net.sh`), built from our copy of OneiOS's tree: the engine with our changes (`f9b378c` on the `rooted-d2`
 branch), the helpers as OneiOS's tree has them (built at `bfdc036c` on `k2-overlay`; the display, camera and network
 helpers are unchanged up to `4ef4cd7`, the sound helper's bytes are the same as from `28fc46e2`);
 `app/src/main/assets/hosted/runtime.json` pins them. Without root only the engine and the sound helper run; root copies

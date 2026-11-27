@@ -42,13 +42,10 @@ calls  = "the modem bridge was found on the SM8750 only"
 sms    = "the modem bridge was found on the SM8750 only"
 data   = "the modem bridge was found on the SM8750 only"
 
-# What this phone needs that the family does not say:
-# - two zones of type cpu-hw-trip-0 and cpu-hw-trip-1 read 105000 always (trip values, not sensors). The family's cpu-
-#   prefix takes them, and iOS would be told "trapping" on a cool phone (seen with the same reader on YMGPwcca's phone:
-#   "soc 105.0 (cpu-hw-trip-0)", level trapping). The live CPU zones are cpu-<cluster>-<core>-<sensor> (cpu-0-5-1 read
-#   there); cpu-1- for the second cluster is inferred.
-# - the SoC zones' own trips are not known here, so the SoC and case steps stay the defaults.
-# Not said by this format: One UI's manual top wrote 2300 to panel0-backlight (max_brightness 12750), and the vendor
-# layer's halve_at gives the slider 6375. The framework holds /dev/watchdog; which driver is behind it is not known.
-[thermal]
-zone_cpu = ["cpu-0-", "cpu-1-", "cpuss-"]
+# No data table of its own: the family's and the maker's names, the format's limits.
+# - Two zones of type cpu-hw-trip-0 and cpu-hw-trip-1 read 105000 always (trip values, not sensors; "soc 105.0
+#   (cpu-hw-trip-0)", level trapping, on YMGPwcca's cool phone with the same reader). The engine leaves every cpu-hw-trip
+#   zone out, so the family's cpu- prefix takes only the live ones (cpu-0-5-1 read there).
+# - The SoC zones' own trips are not known here, so the SoC and case steps stay the defaults.
+# - Not said by this format: One UI's manual top wrote 2300 to panel0-backlight (max_brightness 12750), and the vendor
+#   layer's halve_at gives the slider 6375. The framework holds /dev/watchdog; which driver is behind it is not known.
