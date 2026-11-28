@@ -514,6 +514,8 @@ final class RootedJob {
             } catch (IOException e) {
                 throw new Failed("The new iPhone's storage could not be made: " + e.getMessage());
             }
+            // from this start on the store's marker is the set's seed (kept or started over): the record says so (HostedStoreSeed)
+            AppLog.note(app, "hosted: data: " + HostedStoreSeed.started(HostedRun.root(app)));
             step("Starting iOS 27…");
             // From here on a session may be open that this app cannot watch: how it ends is told afterwards.
             RootedReturnNote.armed(app);

@@ -343,6 +343,8 @@ public class HostedService extends Service {
             if (HostedData.create(HostedRun.data(root), HostedPrefs.dataGib(this))) {
                 note("data: a new store of " + HostedPrefs.dataGib(this) + " GB (sparse)");
             }
+            // from this start on the store's marker is the set's seed (kept or started over): the record says so (HostedStoreSeed)
+            note("data: " + HostedStoreSeed.started(root));
             // the overlay mode's files for the phone's hardware (battery tree before xnuhost starts, vibration while it runs)
             HostedOverlay made = HostedOverlay.start(this, HostedRun.session(root));
             boolean keep;

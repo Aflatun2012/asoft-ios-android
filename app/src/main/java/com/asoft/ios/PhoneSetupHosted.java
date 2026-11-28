@@ -165,7 +165,9 @@ final class PhoneSetupHosted {
 
     /**
      * Remove: the whole set goes, the kernel with it, and the kernel files that were brought in but not taken yet (the user
-     * confirmed it). The guest's Data store of earlier runs (run/) stays: the same seed takes it again.
+     * confirmed it). The guest's Data store of earlier runs (run/) stays, and so does the record of the seed it was started
+     * from (HostedStoreSeed): only the same seed takes the store again, and a set made after this one may have another, which
+     * the next start asks about before iOS 27 erases the store.
      */
     static void remove(Context c) {
         Installer.deleteTree(work(c));
@@ -290,7 +292,14 @@ final class PhoneSetupHosted {
         AppLog.note(c, "hosted: the set against this version: " + (u.action == null ? "not compared (not made by Set up here)"
                 : u.action.found.line() + (u.action.seedHeld ? "; the seed is held (a Data store is there)" : ""))
                 + (no != null ? "; the start waits for the update" : u.needed() ? "; started without the update, by the user's choice" : ""));
-        return no;
+        if (no != null) {
+            return no;
+        }
+        // the Data store against the set's seed: the guest's kernel erases a store that was started from another one, so a start
+        // that would is the user's to decide (HostedSeedAsk asks on the screens; an adb-driven start and a stale screen meet this)
+        HostedStoreSeed.Finding f = HostedStoreSeed.check(root(c));
+        AppLog.note(c, "hosted: the Data store against the set's seed: " + f.line());
+        return f.passes() ? null : HostedStoreSeed.refusal(f);
     }
 
     /** The user's "Start without the update" for what @u found: it holds until the set or the build is another, or the app is started anew. */

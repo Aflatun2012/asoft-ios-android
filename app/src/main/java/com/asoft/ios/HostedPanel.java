@@ -56,6 +56,8 @@ final class HostedPanel extends LinearLayout {
     private boolean opensUpdate;
     /** What the last check found about the set and this build's pins (PhoneSetupHosted.updateState); null before the first. */
     private PhoneSetupHosted.UpdateState update;
+    /** What the last check found about the Data store and the seed it was started from (HostedStoreSeed); null before the first. */
+    private HostedStoreSeed.Finding seedFinding;
     /** What the last check found about this phone (HostedDevice.check) and about Android's child process limit (HostedPhantom). */
     private HostedGate.Verdict verdict;
     private HostedPhantom.State limit;
@@ -229,6 +231,8 @@ final class HostedPanel extends LinearLayout {
                     : CrashReport.pendingFor(activity, HostedService.OS);
             // the set against this build's pins; first, because it also finishes what a kill left of an update before the set is read
             PhoneSetupHosted.UpdateState us = PhoneSetupHosted.updateState(activity);
+            // the store against the set's seed: one manifest, one record, two file times
+            HostedStoreSeed.Finding sf = HostedStoreSeed.check(root);
             HostedImage.Check image = HostedImage.check(HostedRun.image(root));
             boolean filesIn = PhoneSetupHosted.installed(activity);
             String state = HostedService.state();
@@ -247,6 +251,7 @@ final class HostedPanel extends LinearLayout {
                 dataThere = there;
                 freeBytes = free;
                 update = us;
+                seedFinding = sf;
                 crash = rec;
                 report.setVisibility(rec == null ? GONE : VISIBLE);
                 apply(state, image, engine, filesIn);
@@ -347,6 +352,11 @@ final class HostedPanel extends LinearLayout {
             setStatus(needsUpdate ? Ui.ORANGE : 0xff48484a, needsUpdate ? HostedUpdate.STATUS : ready ? "Ready" : "Not ready");
             // what about a set that starts is not this build's and stays so (a seed held for the iPhone's data, a kernel of the user's)
             String setNote = ready && us != null ? HostedUpdate.readyNote(us.action, us.waived) : null;
+            // a start that would (or may) erase the iPhone asks first: the line says so before the tap
+            HostedStoreSeed.Finding sf = seedFinding;
+            if (ready && sf != null && sf.asks()) {
+                setNote = (setNote == null ? "" : setNote + "\n") + HostedStoreSeed.panelLine(sf);
+            }
             String what = image.ok ? image.name + " · " + HostedImage.gb(image.bytes) + "\n" + dataText(false, "", "\n") : "";
             // a phone that passes the gate but was not tried says so; and Android's child process limit, which Start deals with
             String note = ready && verdict != null && verdict.note != null ? "\n" + verdict.note : "";
@@ -433,7 +443,21 @@ final class HostedPanel extends LinearLayout {
         if (limitChecking) {
             return;
         }
-        // the first Start asks on every phone (a root can be hidden from what RootDetect sees); later ones go the kept way
+        // a start that would erase the iPhone (the guest's kernel does when the set's seed is not the one the store was started from)
+        // is asked first, in either mode; the starts ask the same rule again, so a stale answer here still ends in words
+        HostedStoreSeed.Finding sf = seedFinding;
+        if (sf != null && sf.asks()) {
+            HostedSeedAsk.ask(activity, sf, dataBytes, () -> {
+                seedFinding = null;
+                startChosen();
+            });
+            return;
+        }
+        startChosen();
+    }
+
+    /** The first Start asks on every phone (a root can be hidden from what RootDetect sees); later ones go the kept way. */
+    private void startChosen() {
         switch (StartChoice.atStart(keptMode())) {
             case WITH_ROOT:
                 startWithRoot(StartChoice.Origin.KEPT);

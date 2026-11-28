@@ -16,10 +16,10 @@ import java.util.Locale;
  * sees: the user's choice for a new store (SIZES_GIB; the app makes the empty file before a start), or the engine's own
  * 32 GiB when the engine has to make it. What iOS frees comes back to the phone only when the set's kernel takes the
  * engine's discard (a kernel whose disk driver has unmap); otherwise the file only grows. A phone that runs out of room
- * gives the guest I/O errors on its disk. Erasing is deleting the file; unique-chip-id (the guest's identity) and
- * xnuhost.lock stay. During a run the phone's free room is watched (Watch): a warning when it gets low,
- * and below the stop line the app turns iOS 27 off the way Stop does, while the store can still be synced. Pure, so it is
- * unit-tested (HostedDataTest); the panel and the service only feed it.
+ * gives the guest I/O errors on its disk. Erasing is deleting the file (and the record of the seed it was started from,
+ * HostedStoreSeed); unique-chip-id (the guest's identity) and xnuhost.lock stay. During a run the phone's free room is
+ * watched (Watch): a warning when it gets low, and below the stop line the app turns iOS 27 off the way Stop does, while the
+ * store can still be synced. Pure, so it is unit-tested (HostedDataTest); the panel and the service only feed it.
  */
 final class HostedData {
     private HostedData() {}
@@ -81,6 +81,9 @@ final class HostedData {
         if (bytes <= 0 || (bytes & 4095) != 0) {
             throw new IOException("a Data store of " + bytes + " bytes cannot be made");
         }
+        // a record of the seed an earlier store was started from describes that store, not this one (HostedStoreSeed); first, so
+        // that a kill in between leaves no store and no record, never a new store under an old record
+        HostedStoreSeed.forget(dataDir);
         if (!dataDir.isDirectory() && !dataDir.mkdirs() && !dataDir.isDirectory()) {
             throw new IOException("the Data store's folder could not be made");
         }
@@ -142,8 +145,10 @@ final class HostedData {
     }
 
     /**
-     * Deletes the store (and a left-over new one) and keeps everything else in the folder. Returns the bytes it took, measured
-     * before; 0 for a folder with no store. Throws, naming the file, when one cannot be deleted.
+     * Deletes the store (and a left-over new one) and keeps everything else in the folder, except the record of the seed the
+     * store was started from (HostedStoreSeed), which goes with it, after the store: a kill in between leaves a record with no
+     * store, which the next new store drops, never a store whose record is gone. Returns the bytes it took, measured before; 0 for
+     * a folder with no store. Throws, naming the file, when the store cannot be deleted.
      */
     static long erase(File dataDir, Sizer s) throws IOException {
         long freed = bytes(dataDir, s);
@@ -152,6 +157,8 @@ final class HostedData {
                 throw new IOException(f.getName() + " could not be deleted");
             }
         }
+        // (best effort: the store is gone, and a record that stays describes no store; the next new store drops it)
+        HostedStoreSeed.forget(dataDir);
         return freed;
     }
 

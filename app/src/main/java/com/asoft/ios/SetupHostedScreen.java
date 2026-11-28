@@ -42,6 +42,7 @@ import java.util.Map;
  */
 final class SetupHostedScreen {
     private static final int GRAY = Ui.DIM, RED = Ui.RED, GREEN = Ui.GREEN, ORANGE = Ui.ORANGE;
+    private static final HostedData.Sizer STORE_SIZER = PhoneSetup::allocated;
     /** The image check reads a manifest and stats its files: off the UI thread, this often at most. */
     private static final long CHECK_EVERY_MS = 3000;
 
@@ -49,6 +50,8 @@ final class SetupHostedScreen {
     private final SetupSection sec;
     private final Handler h = new Handler(Looper.getMainLooper());
     private TextView total, details, free;
+    /** Under the actions while an iPhone's data is on the phone and the set is not: what a set made now would do to it. */
+    private TextView storeNote;
     private View errorButtons;
     private ProgressBar totalBar;
     private LinearLayout files;
@@ -140,6 +143,10 @@ final class SetupHostedScreen {
         chooseHashes = Ui.link(a, "Choose kernel.kc.hashes (optional)", Ui.DIM, v -> pickKernel(true));
         sec.main.addView(chooseHashes, Ui.top(Ui.dp(a, 2)));
         ((LinearLayout.LayoutParams) chooseHashes.getLayoutParams()).width = -2;
+        storeNote = Ui.text(a, sec.main, "", 12.5f, Ui.DIM);
+        storeNote.setLineSpacing(Ui.dp(a, 1.5f), 1f);
+        storeNote.setVisibility(View.GONE);
+        ((LinearLayout.LayoutParams) storeNote.getLayoutParams()).topMargin = Ui.dp(a, 10);
 
         // -- Details
         text(sec.body, "iOS 27.0.1 for the hosted mode, from Apple's own servers: about 11.4 GB to download. The phone decrypts "
@@ -245,10 +252,13 @@ final class SetupHostedScreen {
             return;
         }
         String size = setBytes > 0 ? SetupState.size(setBytes) : "about 17 GB";
+        // what the user is told about the iPhone's data: it stays, but the files it was started from go with the set, and a set made
+        // with other files makes iOS 27 start the iPhone over (HostedStoreSeed)
+        File data = HostedRun.data(HostedRun.root(a));
+        boolean store = HostedData.store(data).isFile();
         new android.app.AlertDialog.Builder(a)
                 .setTitle("Remove iOS 27's files?")
-                .setMessage("The image set (" + size + ") is deleted from this phone. The Data store of earlier iOS 27 runs stays. "
-                        + "Set up makes the set again from Apple's servers.")
+                .setMessage(HostedStoreSeed.removeText(size, store, store ? HostedData.bytes(data, STORE_SIZER) : 0))
                 .setPositiveButton("Remove", (d, w) -> removeNow())
                 .setNegativeButton("Keep", null)
                 .show();
@@ -457,6 +467,10 @@ final class SetupHostedScreen {
         SetupSection.say(sec.info, info, Ui.DIM);
         // short on room is said outside the details: it stops the install
         SetupSection.say(sec.extra, !there && !running && need > 0 && freeBytes < need ? freeLine : "", ORANGE);
+        // the iPhone's data is still here while the set is not: what a set made now may do to it (the store is one stat)
+        File dataDir = HostedRun.data(HostedRun.root(a));
+        boolean storeThere = !there && !removing && HostedData.store(dataDir).isFile();
+        SetupSection.say(storeNote, storeThere ? HostedStoreSeed.setupNote(HostedData.bytes(dataDir, STORE_SIZER)) : "", Ui.DIM);
         String err = mine && s.error != null ? s.error : android.os.SystemClock.elapsedRealtime() < saidUntil ? said : "";
         // (the kernel's words are the info line's above, not a red error)
         SetupSection.say(sec.error, askKernel && HostedSetupText.kernelAsk(err) ? "" : err, RED);

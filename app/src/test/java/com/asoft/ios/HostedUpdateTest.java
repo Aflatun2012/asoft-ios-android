@@ -451,6 +451,45 @@ public class HostedUpdateTest {
     }
 
     @Test
+    public void anUpdateKeepsTheRecordOfTheSeedTheStoreWasStartedFromAndTheStartStaysFree() throws Exception {
+        // the seed is old, a store is there: the update holds the seed, so the record is still the set's, and a start asks nothing
+        finishedSet(true);
+        File data = HostedRun.data(root);
+        write(new File(data, HostedData.STORE), "the user's iPhone");
+        String seedSha = (String) entry(manifest, "data.seed").get("sha256");
+        HostedStoreSeed.write(data, seedSha);
+        assertEquals(HostedStoreSeed.Verdict.SAME, HostedStoreSeed.check(root).verdict);
+        Action a = HostedUpdate.decide(found(), plan, true);
+        assertTrue(a.kernel && a.seedHeld);
+
+        HostedUpdate.run(env(), a, () -> true);
+
+        assertEquals(seedSha, HostedStoreSeed.recorded(data));
+        HostedStoreSeed.Finding f = HostedStoreSeed.check(root);
+        assertEquals(f.line(), HostedStoreSeed.Verdict.SAME, f.verdict);
+        assertEquals(seedSha, f.setSeed);
+        assertNull(HostedStoreSeed.startRefusal(root));
+        // and the update touched nothing in the Data folder but what it was told to leave
+        assertEquals("the user's iPhone", new String(read(new File(data, HostedData.STORE)), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void anUpdateThatMakesANewSeedHasNoStoreToLoseAndTheFirstStartRecordsTheNewSeed() throws Exception {
+        finishedSet(false);
+        File data = HostedRun.data(root);
+        HostedUpdate.run(env(), HostedUpdate.decide(found(), plan, false), () -> false);
+        assertEquals(HostedK2Fixture.sha256(newSeed), entry(manifest, "data.seed").get("sha256"));
+        assertNull(HostedStoreSeed.recorded(data));
+        assertEquals(HostedStoreSeed.Verdict.NO_STORE, HostedStoreSeed.check(root).verdict);
+        assertNull(HostedStoreSeed.startRefusal(root));
+        // the first start makes the store and notes the seed it will be started from
+        assertTrue(HostedData.create(data, 1L << 20));
+        HostedStoreSeed.started(root);
+        assertEquals(HostedK2Fixture.sha256(newSeed), HostedStoreSeed.recorded(data));
+        assertEquals(HostedStoreSeed.Verdict.SAME, HostedStoreSeed.check(root).verdict);
+    }
+
+    @Test
     public void aStopAnywhereBeforeTheFilesArePutInPlaceLeavesTheOldSetAsItWas() throws Exception {
         finishedSet(true);
         Map<String, String> before = snapshot(image);

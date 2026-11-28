@@ -688,6 +688,11 @@ public class RootedActivity extends Activity {
                     .show();
             return;
         }
+        // a start that would erase the iPhone is asked first (HostedStoreSeed); the start asks the same rule again
+        HostedSeedAsk.before(this, this::askStartNow);
+    }
+
+    private void askStartNow() {
         PortFlags flags = RootedDevice.flagsHere();
         String portNote = flags == null ? "" : StartChoice.portNote(flags);
         AlertDialog.Builder start = new AlertDialog.Builder(this)
