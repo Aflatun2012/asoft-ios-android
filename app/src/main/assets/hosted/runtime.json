@@ -3,16 +3,16 @@
   "mode": "hosted XNU, rootless (iOS 27); the engine is OneiOS's xnuhost, started in its overlay mode",
   "engine": {
     "file": "libxnuhost.so",
-    "size": 13264544,
-    "sha256": "e9581b9912e1c7c4eb4bb178adbb099670af76439dd9cadf5a116371b8473b96",
+    "size": 13264928,
+    "sha256": "b76afb8b8055366013450ef808966188a008cfc0c3a7277e04024e17f6b70e88",
     "session_abi": 1,
     "source": {
-      "tree": "OneiOS 0.1.82-s25 sources + the local commits in /root/asoft-rootless/oneios-k2 (branch k2-overlay, WSL ios-emu; the K0/K1 engine's 19 commits, then a base commit of the copy's untracked sources, then K2: --mode overlay, wifi=user, the review fixes, the NAT's DNS counters; then D2 in a clone of it, /root/asoft-rooted-d2/oneios-k2, branch rooted-d2: port=FILE, the phone-specific names of the bridges read from the port file, no SoC decision left in the thermal bridge; then f9b378c: a cpu-hw-trip zone is never a sensor; then d593710: the Data store's virtio-blk takes discards and gives the blocks back to the host)",
-      "commit": "d5937100ef0adc2f366f0f3f44abbf94172a5fe3",
-      "subject": "data store: what the guest frees comes back to the host (virtio-blk discard)",
+      "tree": "OneiOS 0.1.82-s25 sources + the local commits in /root/asoft-rootless/oneios-k2 (branch k2-overlay, WSL ios-emu; the K0/K1 engine's 19 commits, then a base commit of the copy's untracked sources, then K2: --mode overlay, wifi=user, the review fixes, the NAT's DNS counters; then D2 in a clone of it, /root/asoft-rooted-d2/oneios-k2, branch rooted-d2: port=FILE, the phone-specific names of the bridges read from the port file, no SoC decision left in the thermal bridge; then f9b378c: a cpu-hw-trip zone is never a sensor; then d593710: the Data store's virtio-blk takes discards and gives the blocks back to the host; then 26fc59e: the log says at exit what the discards gave back, measured on the file)",
+      "commit": "26fc59e168aff0c376cea56efdecdc7cf1ba1dd4",
+      "subject": "data store: the discard report is written, with what the host really got back",
       "pushed": false
     },
-    "build": "tmp-rooted-d2 (the same steps as D:\\asoft-android\\k2\\build-k2.sh, from the rooted-d2 clone, output D:\\asoft-android\\tmp-rooted-d2\\discard\\jniLibs\\arm64-v8a): make build/android/xnuhost SLIRP=/root/asoft-rootless/slirp-deps/prefix (runtime/bridges/user/deps/build-deps.sh: libffi 3.4.6, pcre2 10.44, glib 2.80.5, libslirp 4.8.0 + patch 0001, static, NDK r29 API 30), llvm-strip; a clean rebuild gave the same hash",
+    "build": "tmp-rooted-d2 (the same steps as D:\\asoft-android\\k2\\build-k2.sh, from the rooted-d2 clone, output D:\\asoft-android\\tmp-rooted-d2\\discard2\\jniLibs\\arm64-v8a): make build/android/xnuhost SLIRP=/root/asoft-rootless/slirp-deps/prefix (runtime/bridges/user/deps/build-deps.sh: libffi 3.4.6, pcre2 10.44, glib 2.80.5, libslirp 4.8.0 + patch 0001, static, NDK r29 API 30), llvm-strip; a clean rebuild gave the same hash",
     "shipped_in": "every build (app/src/oneios/jniLibs, gitignored): pull-xnuhost.sh puts it there and checks this hash"
   },
   "audio_helper": {
@@ -20,7 +20,7 @@
     "size": 30264,
     "sha256": "48f9c3957ecdc9c8f0658c15cb920f25eeca15b4d3312e485c6eaf0678294442",
     "what": "the AAudio helper of the overlay mode (runtime/bridges/audio/aaudio_helper.c, the same program as the rooted mode's oneios-audio), an ELF executable under a library's name: xnuhost starts it from beside its own libxnuhost.so, the only place an app may execute from",
-    "source": "k2-overlay bfdc036c and rooted-d2 f3e9978, f9b378c and d593710, the same bytes as from 28fc46e2 (runtime/bridges/Makefile: build/android/liboneiosaudio.so, llvm-strip)",
+    "source": "k2-overlay bfdc036c and rooted-d2 f3e9978, f9b378c, d593710 and 26fc59e, the same bytes as from 28fc46e2 (runtime/bridges/Makefile: build/android/liboneiosaudio.so, llvm-strip)",
     "shipped_in": "every build, with the engine: pull-xnuhost.sh"
   },
   "screen": {

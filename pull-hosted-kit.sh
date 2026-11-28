@@ -29,4 +29,4 @@ take() {
 NAME=$(pin kit url | sed 's#.*/##')
 KNAME=$(pin kernelKit url | sed 's#.*/##')
 take kit "${1:-/d/asoft-android/tmp-hosted-setup/kit/$NAME}" "$NAME"
-take kernelKit "${2:-/d/asoft-android/tmp-hosted-kernel/wifi-ts-btn/$KNAME}" "$KNAME"
+take kernelKit "${2:-/d/asoft-android/tmp-hosted-kernel/discard/$KNAME}" "$KNAME"
