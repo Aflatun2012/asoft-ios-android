@@ -647,7 +647,9 @@ final class PhoneSetupHosted {
         if (asset != null) {
             env.kitStream = () -> c.getAssets().open(asset);
         }
-        String kernelAsset = env.kernelKitUrl == null ? kernelKitAsset(c, plan) : null;
+        // (also when import/ holds a file under the kit's name: an older kit left there is refused by its pins, and the kit step
+        // then goes on to this copy; without it a build that carries the kit went to the network for it and stopped at a 404)
+        String kernelAsset = kernelKitAsset(c, plan);
         if (kernelAsset != null) {
             env.kernelKitStream = () -> c.getAssets().open(kernelAsset);
         }
