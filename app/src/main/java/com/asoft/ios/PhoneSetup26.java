@@ -1874,8 +1874,16 @@ final class PhoneSetup26 {
                 + (Float.isNaN(batteryC) ? "" : String.format(java.util.Locale.ROOT, ", battery %.1f C", batteryC));
     }
 
+    /**
+     * The status the setups' hold rules decide on (HoldRule.seen): Android's, with severe taken out while
+     * Settings > "Pause setup when hot" is off. The logs keep saying Android's own (thermal).
+     */
+    static int holdThermal(Context c) {
+        return HoldRule.seen(thermal(c), SetupService.heatWait(c));
+    }
+
     static boolean shouldHold(Context c) {
-        return gate.decide(thermal(c), lowBattery(c), android.os.SystemClock.elapsedRealtime()).holding;
+        return gate.decide(holdThermal(c), lowBattery(c), android.os.SystemClock.elapsedRealtime()).holding;
     }
 
     /** Below 15 % and not charging: the setup waits for the charger (an hour-long build would run it flat). */
@@ -1899,7 +1907,7 @@ final class PhoneSetup26 {
      * screens and in the notification, as a held helper VM does (A#258: it showed "Decrypting ...: 0.3 GB" for ever).
      */
     private static void holdWhileHot(Context c, PhoneSetup.Progress p, BooleanSupplier cancelled) {
-        HoldRule.waitOut(() -> decryptGate.decide(thermal(c), lowBattery(c), android.os.SystemClock.elapsedRealtime()), cancelled,
+        HoldRule.waitOut(() -> decryptGate.decide(holdThermal(c), lowBattery(c), android.os.SystemClock.elapsedRealtime()), cancelled,
                 PhoneSetup26::sleep, android.os.SystemClock::elapsedRealtime, new HoldRule.Listener() {
                     @Override
                     public void held(HoldRule.Hold h) {

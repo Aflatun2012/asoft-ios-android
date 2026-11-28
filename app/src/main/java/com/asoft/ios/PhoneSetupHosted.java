@@ -667,7 +667,7 @@ final class PhoneSetupHosted {
      * too low, and says why on the screens and the notification, as the iOS 26 setup's decrypt does.
      */
     private static void holdWhileHot(Context c, PhoneSetup.Progress p, BooleanSupplier cancelled) {
-        HoldRule.waitOut(() -> gate.decide(PhoneSetup26.thermal(c), PhoneSetup26.lowBattery(c), android.os.SystemClock.elapsedRealtime()),
+        HoldRule.waitOut(() -> gate.decide(PhoneSetup26.holdThermal(c), PhoneSetup26.lowBattery(c), android.os.SystemClock.elapsedRealtime()),
                 cancelled, ms -> {
                     try {
                         Thread.sleep(ms);

@@ -116,6 +116,21 @@ public class SetupService extends Service {
         }
     }
 
+    /**
+     * The setups' wait for heat (HoldRule): a running setup pauses while Android reports the phone's heat as severe.
+     * On by default; Settings turns it off, for a phone that reports severe while it is barely warm. Critical and
+     * worse pause a setup whatever this says (HoldRule.seen). Read at every look of a rule, so a change takes
+     * effect in a running setup.
+     */
+    static boolean heatWait(Context c) {
+        return c.getSharedPreferences("setup", MODE_PRIVATE).getBoolean("wait-when-hot", true);
+    }
+
+    static void setHeatWait(Context c, boolean on) {
+        c.getSharedPreferences("setup", MODE_PRIVATE).edit().putBoolean("wait-when-hot", on).apply();
+        AppLog.note(c, "settings: pause setup when hot: " + (on ? "on" : "off"));
+    }
+
     static boolean wifiOnly(Context c) {
         return c.getSharedPreferences("setup", MODE_PRIVATE).getBoolean("wifi-only", true);
     }
@@ -520,10 +535,11 @@ public class SetupService extends Service {
         final boolean update = hostedUpdate();
         boolean a26 = "a26".equals(target);
         // a helper VM job is held (SIGSTOP) while paused, too hot or low on battery off the charger, and goes on after
-        // (HoldRule: severe heat holds, moderate never does; the screens and the notification say why)
+        // (HoldRule: severe heat holds unless Settings switched that wait off, moderate never does; the screens and
+        // the notification say why)
         HoldRule rule = new HoldRule(true);
         Helper.hold = () -> {
-            HoldRule.Hold d = rule.decide(PhoneSetup26.thermal(this), PhoneSetup26.lowBattery(this), android.os.SystemClock.elapsedRealtime());
+            HoldRule.Hold d = rule.decide(PhoneSetup26.holdThermal(this), PhoneSetup26.lowBattery(this), android.os.SystemClock.elapsedRealtime());
             boolean h = pause || d.holding;
             if (h != state.held) {
                 Helper.holdWhy = pause ? "paused" : d.log();
@@ -541,6 +557,10 @@ public class SetupService extends Service {
             times = new SetupTimes(t0);
             AppExit.begin(this, AppExit.SETUP, setupName(target) + " was running");
             AppLog.note(this, "setup: start (" + getFilesDir().getUsableSpace() / 1_000_000_000L + " GB free)");
+            if (!heatWait(this)) {
+                // (a report of this run must show why a phone at severe was not held)
+                AppLog.note(this, "setup: the wait at severe heat is switched off (Settings): only critical heat pauses this run");
+            }
             try {
                 // what the wait below last told the log and the notification: "", "net" or "wifi"
                 String waitShown = "";
