@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/readme/banner.png" alt="ASoftware iOS for Android: iOS 26 running in the app on a Galaxy S25 Ultra, with watchOS on a watch beside it" width="100%">
+  <img src="docs/readme/banner.png" alt="ASoftware iOS for Android: iOS 27 running natively in the app on a Galaxy S25 Ultra, with watchOS on a watch beside it" width="100%">
 </p>
 
 <p align="center">
@@ -14,8 +14,14 @@ GPU passes the app's check, which today means most Snapdragon phones (Adreno). A
 enough: no root, no unlocked bootloader, no Termux and no PC. The app downloads iOS from Apple's own
 servers and builds it on the phone.
 
-It is a research preview: slow next to a real iPhone, a setup takes hours, and some phones hit
-problems that are not solved yet (listed below). The app and this repository contain no Apple files.
+New in 0.1.8: **iOS 27 runs natively**, on the phone's own CPU and GPU instead of in an emulator. It
+has two modes: without root, as an app, on Snapdragon phones with 12 GB of RAM; and with root, where
+iOS takes the whole phone over and Android comes back when you leave it. Both are experimental and
+have run on a Galaxy S25 Ultra only ([more below](#ios-27-native-experimental)).
+
+It is a research preview: iOS 16, iOS 26 and watchOS are slow next to a real iPhone, a setup takes
+hours, and some phones hit problems that are not solved yet (listed below). The app and this
+repository contain no Apple files.
 
 ## Will it run on my phone?
 
@@ -24,9 +30,12 @@ problems that are not solved yet (listed below). The app and this repository con
 | **iOS 16** | 64-bit Android 10 or newer. No GPU needed. 6 GB of RAM or more is comfortable; 4 GB phones run it, slowly. | about 26.5 GB | about 6.5 GB, and about 4 GB for its save |
 | **iOS 26** | the same, plus a GPU that passes the app's GPU check, and 7 GB of RAM or more (12 GB is comfortable) | about 46 GB | about 12 GB |
 | **watchOS** | the same GPU check as iOS 26, and 5 GB of RAM or more | about 20 GB | about 4 GB |
+| **iOS 27** (native, experimental) | a Snapdragon phone: an Adreno GPU on Linux kernel 5.10 or newer, and 12 GB of RAM (the app asks for 10.1 GB). Android's limit on child processes has to be lifted; the app shows how. With root: a phone that has a port. | about 25 GB | about 18 GB, and iOS's own data (about 2 GB at first) |
 
 - The GPU check runs before anything is downloaded and takes about 10 seconds. It says plainly whether
   iOS 26 and watchOS will run on your phone, will never run on it, or are not supported on it yet.
+- iOS 27 has its own check: its card on the home screen says what a phone lacks. A phone that passes
+  but is not a Galaxy S25 Ultra starts with a note that iOS 27 was not tested on that model yet.
 - Adreno GPUs (Snapdragon) run through the Turnip driver that comes with the app. Some of them (for
   example the Adreno 750 and the 6xx series) run in a compatibility mode that can stop after long use;
   the app saves before that when it can.
@@ -43,14 +52,14 @@ problems that are not solved yet (listed below). The app and this repository con
 1. Download `ASoftware-iOS-Android-<version>.apk` (about 110 MB) from
    [Releases](https://github.com/alpersamur3/asoft-ios-android/releases/latest) and install it. Android
    asks once to allow installs from your browser or file manager.
-2. Open the app, tap **Set up**, and start iOS 16, iOS 26 or watchOS.
+2. Open the app, tap **Set up**, and start iOS 16, iOS 26, watchOS or iOS 27.
 3. Leave the phone on its charger and on Wi-Fi, with the app open. If it waits for you, tap **Resume**:
    what is done stays done.
 4. When it is done, tap the system on the home screen to start it.
 
 How long it takes depends on the phone. On a Galaxy S25 Ultra, iOS 16 takes about 1.5 hours from
-Apple, watchOS about an hour and iOS 26 a few hours. On reporters' phones iOS 16 alone has taken
-from about an hour to more than 16 hours.
+Apple, watchOS about an hour and iOS 26 a few hours; iOS 27 took 39 minutes, 33 of them its download.
+On reporters' phones iOS 16 alone has taken from about an hour to more than 16 hours.
 
 ## While it installs
 
@@ -69,7 +78,11 @@ These are the things that stop most setups, from the reports we get:
 - **iOS 26's second boot.** The last big step, *Second boot: DataMigration*, is iOS setting itself
   up. It takes about an hour on a fast phone and longer on others. The bar stops at 85 % after an hour;
   the minutes in the text are the real progress. On some phones it never finishes: that is
-  [#16](https://github.com/alpersamur3/asoft-ios-android/issues/16), still open.
+  [#16](https://github.com/alpersamur3/asoft-ios-android/issues/16), still open. Since 0.1.8 iOS no
+  longer renders every app's launch image in this step, which was its memory peak, and the app ends
+  the wait two hours into a stall instead of at five hours; whether that ends the stalls on the
+  phones that had them is not known yet. A setup that was already past its apps step keeps the old behaviour: remove
+  iOS 26 and set it up again to get the change.
 
 ## Using it
 
@@ -82,7 +95,12 @@ These are the things that stop most setups, from the reports we get:
 - Each system's menu on the home screen (the three dots) has its memory size, Erase, Remove from this
   phone, and for iOS 26 **Install an .ipa…** (decrypted .ipa files; App Store downloads are encrypted
   and do not run).
-- Not working yet: the App Store and Apple ID, sound, and GPU acceleration on iOS 16.
+- iOS 27 has no saves. **Start** boots it (the first picture after about a minute, the home screen
+  after about three) and **Stop** turns it off; what you did stays in its own data. Its menu has the
+  screen (Fast or Full), the size of its storage, Erase the iPhone, and on a rooted phone the way
+  into the rooted mode.
+- Not working yet: the App Store and Apple ID, sound in iOS 16, iOS 26 and watchOS (iOS 27 has
+  sound), and GPU acceleration on iOS 16.
 
 ## If something goes wrong
 
@@ -107,8 +125,9 @@ setup step does, building the app, and the licenses.
 
 ## Which phones, in detail
 
-Nothing in it is specific to one phone. It is developed and measured on a Galaxy S25 Ultra (Snapdragon
-8 Elite, 12 GB RAM); everything else in [DEVICES.md](DEVICES.md) comes from users' reports.
+Nothing in iOS 16, iOS 26 and watchOS is specific to one phone. They are developed and measured on a
+Galaxy S25 Ultra (Snapdragon 8 Elite, 12 GB RAM); everything else in [DEVICES.md](DEVICES.md) comes
+from users' reports.
 
 - **CPU.** The native EL0 engine runs iOS's own code on the phone's CPU when the cores have LSE atomics,
   RDM, dot product, FP16, RCpc and DC CVAP. Without them QEMU emulates everything. Speed is mostly the
@@ -127,6 +146,18 @@ Nothing in it is specific to one phone. It is developed and measured on a Galaxy
   over Wireless debugging: pair once (Settings on the home screen > Wireless debugging; the code from
   Developer options goes into a notification of the app). Wireless debugging needs Wi-Fi and is off
   again after a restart of the phone until it is turned on.
+- **iOS 27 without root.** The app checks what the phone can do, not its model: 64-bit ARM on
+  Android 10 or newer, an Adreno GPU whose kernel driver comes with Linux 5.10 or newer (Mali and
+  other GPUs: not yet), 10.1 GB of RAM, which a 12 GB phone reports (iOS 27 at its 4 GB setting and
+  about 5 GB for Android beside it), and the engine's own self-test of the CPU and the kernel. iOS 27 runs as about 250 small processes of the
+  app, and Android 12 and later end an app's child processes past a limit of 32, so the app starts
+  iOS 27 only once it sees that limit lifted: *Disable child process restrictions* in Developer
+  options on Android 14 and later; the Start question shows the way for each Android version.
+- **iOS 27 with root.** The rooted mode needs a port, a data file that says how one phone model's
+  panel, touch, clocks and heat limits are named ([ports/](ports/README.md)). The Galaxy S25 Ultra's
+  is the one that was run. The Galaxy S24 Ultra, S25 and S26 Ultra have ports made from other
+  people's records of those phones that nobody has run here; the app says so before Start. On any
+  other rooted phone, **Request a port for this phone** puts the phone's own facts into an issue.
 
 ## What works, in detail
 
@@ -161,6 +192,29 @@ watchOS 27.2 as an Apple Watch Series 9, on the phone's GPU like iOS 26, in a dr
 crown to press it, drag it to turn it; the side button is under it. Its own disk and saves. The first
 start boots in 5 to 7 minutes (longer on a hot phone); a save comes back in about 5 s with the right
 time. Set up installs it from Apple, with or without iOS 26.
+
+### iOS 27 (native, experimental)
+
+iOS 27.0.1 (24A446, as an iPhone18,2), and not in QEMU: iOS's kernel runs as a program on Android's
+own Linux kernel and iOS's processes run directly on the phone's CPU and GPU
+([How it works](#how-it-works)). It has run on a Galaxy S25 Ultra only.
+
+- **Without root**, from the *Native* card on the home screen, iOS 27 is an app like the other
+  systems here: touch, iOS's keyboard, the side button and the volume keys, sound, and the network
+  through the phone's own connection (iOS finds a Wi-Fi network and joins it by itself; Safari loads
+  pages). The first picture comes about a minute after Start and the home screen after about three;
+  the very first start takes about five. Its data lives in a store of its own, 16 GB unless you
+  choose another size before the first start. Not there: the camera, the mobile network, the App
+  Store and Apple ID.
+- **With root**, the rooted mode: iOS runs on the phone's own kernel and takes the phone over.
+  Android's framework stops while it runs, so there are no calls, SMS, alarms or notifications from
+  Android, emergency calls included. Holding both volume keys for 3 seconds brings Android back; if
+  it cannot come back in place, the phone restarts. On the Galaxy S25 Ultra the display, touch, 3D
+  graphics, calls, SMS and mobile data work, sound partly, the camera does not, and Wi-Fi was not
+  tried. Its start settings are the screen (2x or Full), a 60 Hz frame rate, a frame counter and the
+  mobile network. Root is asked for only after the page that says all of this.
+- Both modes use the same iOS 27 image set and the same data, so what you did in one is there in the
+  other.
 
 ## Installing on the phone from Apple, in detail
 
@@ -202,6 +256,25 @@ installers do: no PC, no adb.
   and the FCS key list [blacktop/ipsw](https://github.com/blacktop/ipsw) carries, used when Apple's key
   service does not answer.
 
+### iOS 27
+
+- It downloads the parts of Apple's iOS 27.0.1 IPSW (iPhone18,2) its image set is made of, 11.4 GB,
+  with the same downloader, and decrypts the two system images on the phone.
+- The helper VM then makes the first content of iOS's data volume and iOS 27's kernel collection,
+  the kernel from Apple's kernelcache and a kernel kit. That kit and a second one (OneiOS's hook
+  scripts and the iOS programs built from its tree) come from this repository's releases, about 40
+  and 37 MB; each file is checked against the SHA-256 the app pins.
+- The setup has no first boot. On the S25 Ultra it took 39 minutes: the download 33, the data volume
+  4, the kernel 1.
+- It needs about 25 GB free at its height and keeps about 18 GB, plus iOS's own data: about 2 GB
+  after the first start, growing with use up to the size of its store.
+- After an app update that brings a newer kernel, the card says **Update needed** and remakes only
+  the kernel on the phone; iOS's data is not touched, and a start that would have to erase it asks
+  first.
+- The rooted mode uses the same set. Its page (the card's menu) has root copy the runtime the app
+  carries into a folder of its own and runs a preflight that only reads; Android keeps running until
+  you start iOS there.
+
 The app and this repository hold no Apple file: what is built comes from Apple's servers on the phone.
 
 ## Setting it up from a PC
@@ -226,6 +299,16 @@ system calls and page faults. On CPUs without the ARMv8.2 features above the eng
 emulates everything. iOS 16's screen is read straight from the guest's RAM into a GLES texture each
 display frame. Input goes over QMP.
 
+iOS 27 takes another road, with no QEMU and no emulated CPU. [OneiOS](https://github.com/akshaynexus/OneiOS)'s
+engine, xnuhost, runs Apple's XNU kernel (XNU 12377 from Apple's open source, built with
+[UniXNU](https://github.com/UniXNU/UniXNU)'s, OneiOS's and our changes) as a program on Android's own
+Linux kernel, the way User-Mode Linux runs Linux. Every iOS task is a process of the app that runs
+its arm64 code directly, and iOS draws on the Adreno GPU through a Metal driver made for it, which
+runs inside iOS ([CREDITS.md](CREDITS.md) names its parts). Without root all of that stays inside
+the app's own sandbox, which is why Android's limit on an app's child processes matters. With root
+the same engine gets the phone's display, touch, sound and modem themselves, and Android's
+framework has to stop for as long as iOS has them.
+
 ## Building
 
 - iOS 16's QEMU and `qemu-img`: [qemu-sptm](https://github.com/alpersamur3/qemu-sptm), branch
@@ -241,6 +324,12 @@ display frame. Input goes over QMP.
   the installers share), and for iOS 26 and watchOS the Windows installers' Linux step bodies and
   scripts (`ios26/`, `watchos/` there) with this repository's `setup/phone` jobs, into
   `app/src/main/assets`.
+- iOS 27: `pull-xnuhost.sh` brings the engine (`libxnuhost.so`, built from OneiOS's sources with our
+  changes) and its sound helper into `app/src/oneios`, and `pull-rooted-runtime.sh` the rooted
+  mode's display, camera and network helpers; each file's SHA-256 has to be the one
+  `app/src/main/assets/hosted/runtime.json` records. `pull-hosted-kit.sh` puts the two kits into a
+  debug build, so its setup needs no download; a release fetches them from the addresses
+  `setup/hosted27.json` pins. The rooted mode's ports are the data files in `ports/`.
 - The app: `./gradlew assembleDebug` (Android Studio's JDK, SDK 36, NDK 29). A release build is
   signed when `~/.android/asoft-ios-release.properties` (or `$ASOFT_SIGNING`) names a key.
 - Tests and measurements on a phone over adb: `dev/` (`dev/test-*.sh`; input goes to the phone only
