@@ -64,7 +64,8 @@ These are the things that stop most setups, from the reports we get:
   app checks before each step and says how much is missing.
 - **The battery.** Below 15 % and not on the charger, the setup waits for the charger.
 - **Heat.** When Android reports the phone's heat as *severe* or worse, the setup pauses until Android
-  says it has cooled down. Some phones report *severe* while only warm on the charger.
+  says it has cooled down. Some phones report *severe* while only warm on the charger: *Pause setup
+  when hot* in the app's settings turns this wait off, and then the setup does not pause for heat at all.
 - **iOS 26's second boot.** The last big step, *Second boot: DataMigration*, is iOS setting itself
   up. It takes about an hour on a fast phone and longer on others. The bar stops at 85 % after an hour;
   the minutes in the text are the real progress. On some phones it never finishes: that is

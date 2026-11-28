@@ -1875,8 +1875,8 @@ final class PhoneSetup26 {
     }
 
     /**
-     * The status the setups' hold rules decide on (HoldRule.seen): Android's, with severe taken out while
-     * Settings > "Pause setup when hot" is off. The logs keep saying Android's own (thermal).
+     * The status the setups' hold rules decide on (HoldRule.seen): Android's, with severe and everything hotter
+     * taken out while Settings > "Pause setup when hot" is off. The logs keep saying Android's own (thermal).
      */
     static int holdThermal(Context c) {
         return HoldRule.seen(thermal(c), SetupService.heatWait(c));

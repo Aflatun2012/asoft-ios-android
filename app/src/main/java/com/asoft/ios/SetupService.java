@@ -117,10 +117,10 @@ public class SetupService extends Service {
     }
 
     /**
-     * The setups' wait for heat (HoldRule): a running setup pauses while Android reports the phone's heat as severe.
-     * On by default; Settings turns it off, for a phone that reports severe while it is barely warm. Critical and
-     * worse pause a setup whatever this says (HoldRule.seen). Read at every look of a rule, so a change takes
-     * effect in a running setup.
+     * The setups' wait for heat (HoldRule): a running setup pauses while Android reports the phone's heat as severe
+     * or worse. On by default; Settings turns it off, for a phone that reports severe while it is barely warm, and
+     * then nothing pauses a setup for heat, critical included (HoldRule.seen). Read at every look of a rule, so a
+     * change takes effect in a running setup.
      */
     static boolean heatWait(Context c) {
         return c.getSharedPreferences("setup", MODE_PRIVATE).getBoolean("wait-when-hot", true);
@@ -558,8 +558,8 @@ public class SetupService extends Service {
             AppExit.begin(this, AppExit.SETUP, setupName(target) + " was running");
             AppLog.note(this, "setup: start (" + getFilesDir().getUsableSpace() / 1_000_000_000L + " GB free)");
             if (!heatWait(this)) {
-                // (a report of this run must show why a phone at severe was not held)
-                AppLog.note(this, "setup: the wait at severe heat is switched off (Settings): only critical heat pauses this run");
+                // (a report of this run must show why a hot phone was not held)
+                AppLog.note(this, "setup: the wait for heat is switched off (Settings): this run does not pause for heat");
             }
             try {
                 // what the wait below last told the log and the notification: "", "net" or "wifi"

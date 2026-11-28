@@ -1668,9 +1668,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The setups' wait for heat (HoldRule, SetupService.heatWait): a setup pauses while Android says "severe".
-     * Default on; off here, after a dialog that says what it costs, for a phone that reports severe while it is
-     * barely warm. A running setup follows the change at its next look.
+     * The setups' wait for heat (HoldRule, SetupService.heatWait): a setup pauses while Android says "severe" or
+     * worse. Default on; off here, after a dialog that says what it costs, for a phone that reports severe while
+     * it is barely warm: then no heat pauses a setup. A running setup follows the change at its next look.
      */
     private void toggleHeatWait() {
         if (!SetupService.heatWait(this)) {
@@ -1680,13 +1680,13 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Keep a setup running when the phone is hot?")
-                .setMessage("While a setup runs, the app pauses it when Android reports the phone's heat as \"severe\", "
-                        + "and goes on when the phone has cooled down. Some phones report severe while they are barely "
-                        + "warm, and their setup crawls for it.\n\n"
-                        + "With this off, a setup keeps running at severe heat: the phone gets hotter, Android slows it "
-                        + "down, and on a phone that is really hot a step can fail or the phone can switch itself off. "
-                        + "Take it out of its case and keep it out of the sun. At \"critical\" heat and above a setup "
-                        + "pauses either way.")
+                .setMessage("While a setup runs, the app pauses it when Android reports the phone's heat as \"severe\" or "
+                        + "worse, and goes on when the phone has cooled down. Some phones report severe while they are "
+                        + "barely warm, and their setup crawls for it.\n\n"
+                        + "With this off, a setup never pauses for heat, however hot Android says the phone is: the phone "
+                        + "gets hotter, Android slows it down, and on a phone that is really hot a step can fail or the "
+                        + "phone can switch itself off. Take it out of its case, keep it out of the sun, and pause the "
+                        + "setup yourself if the phone gets too hot to hold.")
                 .setPositiveButton("Turn off", (d, w) -> {
                     SetupService.setHeatWait(this, false);
                     showSettings();

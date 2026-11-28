@@ -19,10 +19,10 @@ package com.asoft.ios;
  * A release is not undone for MIN_RUN_MS (a status flickering around a threshold does not stop and start the VM
  * twice a second). Battery: below 15 % and not charging holds until the charger is in (unchanged).
  *
- * The wait at severe can be switched off (Settings > "Pause setup when hot", SetupService.heatWait; on by default):
+ * The wait for heat can be switched off (Settings > "Pause setup when hot", SetupService.heatWait; on by default):
  * four reports of phones held ten minutes at a time by a "severe" their users did not feel (A#419, A#446, A#460,
- * A#479). The callers pass the status through seen(), which takes severe out when the switch is off; critical and
- * worse hold whatever it says.
+ * A#479). The callers pass the status through seen(), which takes severe and everything hotter out when the switch is
+ * off: nothing holds for heat then, critical included (off means off; the switch's dialog says what that can cost).
  */
 final class HoldRule {
     static final int SEVERE = 3, CRITICAL = 4;
@@ -50,8 +50,8 @@ final class HoldRule {
             if (why == Why.BATTERY) {
                 return "Paused: the battery is low and the phone is not charging. Plug in the charger and it goes on.";
             }
-            return "Paused: the phone is hot (Android says: " + thermalName(thermal) + "). It goes on by itself when it cools down."
-                    + (thermal < CRITICAL ? " " + SWITCH_HINT : "");
+            return "Paused: the phone is hot (Android says: " + thermalName(thermal) + "). It goes on by itself when it cools down. "
+                    + SWITCH_HINT;
         }
 
         /** The same for the app's log. */
@@ -60,17 +60,17 @@ final class HoldRule {
         }
     }
 
-    /** The settings row that switches the wait at severe off (MainActivity), and what a hold at severe says about it. */
+    /** The settings row that switches the wait for heat off (MainActivity), and what a hold for heat says about it. */
     static final String SWITCH_LABEL = "Pause setup when hot";
     static final String SWITCH_HINT = "Settings > " + SWITCH_LABEL + " turns this wait off.";
 
     /**
-     * The status a rule decides on. With the wait for heat switched off (@heatWait false), severe counts as moderate:
-     * nothing holds at it, and a hold that is on ends at the next look. Critical and worse stay as they are (the
-     * phone is about to cut the apps itself), and so does everything cooler.
+     * The status a rule decides on. With the wait for heat switched off (@heatWait false), severe and everything
+     * hotter count as moderate: nothing holds for heat, and a hold that is on ends at the next look. What is cooler
+     * stays as it is.
      */
     static int seen(int thermal, boolean heatWait) {
-        return heatWait || thermal != SEVERE ? thermal : SEVERE - 1;
+        return heatWait || thermal < SEVERE ? thermal : SEVERE - 1;
     }
 
     private final boolean bounded;

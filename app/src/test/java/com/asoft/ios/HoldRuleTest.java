@@ -228,26 +228,31 @@ public class HoldRuleTest {
         assertEquals("Decrypting 90.ipsw.aea: 0.3 GB", SetupService.holdText(s, null));
     }
 
-    // -- the wait at severe switched off (Settings > "Pause setup when hot")
+    // -- the wait for heat switched off (Settings > "Pause setup when hot")
 
     @Test
-    public void withTheWaitSwitchedOffOnlySevereIsTakenOut() {
+    public void withTheWaitSwitchedOffSevereAndHotterAreTakenOut() {
         for (int t = -1; t <= 6; t++) {
             assertEquals(t, HoldRule.seen(t, true));
         }
-        assertEquals(2, HoldRule.seen(3, false));
-        for (int t : new int[] {-1, 0, 1, 2, 4, 5, 6}) {
+        for (int t : new int[] {3, 4, 5, 6}) {
+            assertEquals(2, HoldRule.seen(t, false));
+        }
+        for (int t : new int[] {-1, 0, 1, 2}) {
             assertEquals(t, HoldRule.seen(t, false));
         }
     }
 
     @Test
-    public void aPhoneAtSevereIsNeverHeldWithTheWaitSwitchedOff() {
-        // A#419, A#446, A#460, A#479: held ten minutes at a time by a "severe" the user did not feel
+    public void aHotPhoneIsNeverHeldWithTheWaitSwitchedOff() {
+        // A#419, A#446, A#460, A#479: held ten minutes at a time by a "severe" the user did not feel. Off means off:
+        // critical, emergency and shutdown do not hold either
         for (boolean bounded : new boolean[] {true, false}) {
-            HoldRule r = new HoldRule(bounded);
-            for (long t = 0; t < 120 * MIN; t += 500) {
-                assertFalse(r.decide(HoldRule.seen(3, false), false, t).holding);
+            for (int thermal = 3; thermal <= 6; thermal++) {
+                HoldRule r = new HoldRule(bounded);
+                for (long t = 0; t < 120 * MIN; t += 500) {
+                    assertFalse(r.decide(HoldRule.seen(thermal, false), false, t).holding);
+                }
             }
         }
     }
@@ -266,26 +271,30 @@ public class HoldRuleTest {
     }
 
     @Test
-    public void criticalHoldsWithTheWaitSwitchedOffAndGoesOnAtSevere() {
+    public void aHoldAtCriticalEndsWhenTheWaitIsSwitchedOffAndTheBatterysHoldDoesNot() {
         HoldRule r = new HoldRule(true);
-        assertTrue(r.decide(HoldRule.seen(4, false), false, 0).holding);
-        assertTrue(r.decide(HoldRule.seen(5, false), false, 30 * MIN).holding);
-        assertTrue(r.decide(HoldRule.seen(6, false), false, 31 * MIN).holding);
-        // cooled to severe: with the switch off there is nothing left to wait for
-        assertFalse(r.decide(HoldRule.seen(3, false), false, 32 * MIN).holding);
-        // the same phone with the switch on stays held at severe (the bound counts from when the hold began)
-        HoldRule on = new HoldRule(false);
+        assertTrue(r.decide(HoldRule.seen(4, true), false, 0).holding);
+        assertTrue(r.decide(HoldRule.seen(5, true), false, 30 * MIN).holding);
+        assertFalse(r.decide(HoldRule.seen(5, false), false, 30 * MIN + 500).holding);
+        assertFalse(r.decide(HoldRule.seen(6, false), false, 31 * MIN).holding);
+        // with the switch on critical holds with no limit, as before
+        HoldRule on = new HoldRule(true);
         assertTrue(on.decide(HoldRule.seen(4, true), false, 0).holding);
-        assertTrue(on.decide(HoldRule.seen(3, true), false, 32 * MIN).holding);
+        assertTrue(on.decide(HoldRule.seen(4, true), false, 3 * 60 * MIN).holding);
+        // a low battery off the charger is not the switch's: it holds, and says the charger
+        HoldRule.Hold h = new HoldRule(true).decide(HoldRule.seen(4, false), true, 0);
+        assertTrue(h.holding);
+        assertEquals(HoldRule.Why.BATTERY, h.why);
     }
 
     @Test
-    public void aHoldAtSevereSaysWhereItsSwitchIsAndOneAtCriticalDoesNot() {
+    public void aHoldForHeatSaysWhereItsSwitchIs() {
         String severe = new HoldRule(true).decide(3, false, 0).note();
         assertEquals("Paused: the phone is hot (Android says: severe). It goes on by itself when it cools down. "
                 + "Settings > Pause setup when hot turns this wait off.", severe);
         String critical = new HoldRule(true).decide(4, false, 0).note();
-        assertEquals("Paused: the phone is hot (Android says: critical). It goes on by itself when it cools down.", critical);
+        assertEquals("Paused: the phone is hot (Android says: critical). It goes on by itself when it cools down. "
+                + "Settings > Pause setup when hot turns this wait off.", critical);
         // the battery's note has nothing to switch
         assertFalse(new HoldRule(true).decide(1, true, 0).note().contains("Settings"));
     }
