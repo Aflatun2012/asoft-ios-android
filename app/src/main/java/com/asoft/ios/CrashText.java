@@ -300,8 +300,9 @@ final class CrashText {
             case EXIT_OTHER: {
                 // a swipe from Recents ends the task with "remove task"
                 String d = description == null ? "" : description.toLowerCase(java.util.Locale.ROOT);
-                // (the phone maker's battery manager, makerKill(), is a known cause but not the user's end: it is
-                // weighed like low memory, 0 = a record only while something was going on)
+                // (the phone maker's battery manager, makerKill(), and its cleaner, makerClean(), are known causes
+                // but not the user's end: they are weighed like low memory, 0 = a record only while something was
+                // going on)
                 return d.contains("remove task") || d.contains("swipe") || d.contains("user request") ? -1 : 0;
             }
             default:
@@ -310,17 +311,33 @@ final class CrashText {
     }
 
     /**
-     * Whether an EXIT_OTHER @description is the phone maker's own battery or background manager. Only "o-kill"
-     * (OnePlus, "o-kill(6)" after 22 minutes of setup with plenty of memory) is confirmed by a real report; the
-     * other markers are the managers' names as they are known, not seen in a report yet.
+     * Whether an EXIT_OTHER @description is the phone maker's own battery or background manager. Seen in real
+     * reports: "o-kill" (OnePlus, "o-kill(6)" after 22 minutes of setup with plenty of memory) and "o-stop"
+     * (realme, "[UNKNOWN] stop com.asoft.ios due to o-stop(40)" 6 minutes into an iOS 16 run with power saving on,
+     * A#456); the other markers are the managers' names as they are known, not seen in a report yet.
      */
     static boolean makerKill(String description) {
         if (description == null) {
             return false;
         }
         String d = description.toLowerCase(java.util.Locale.ROOT);
-        return d.contains("o-kill") || d.contains("oplus") || d.contains("hans") || d.contains("powerkeeper")
-                || d.contains("miui") || d.contains("hw_") || d.contains("smartpower");
+        return d.contains("o-kill") || d.contains("o-stop") || d.contains("oplus") || d.contains("hans")
+                || d.contains("powerkeeper") || d.contains("miui") || d.contains("hw_") || d.contains("smartpower");
+    }
+
+    /**
+     * Whether an EXIT_OTHER @description is the phone maker's cleaner: the recent apps' "clear all", the security
+     * app's clean-up, or its tidying by itself. Xiaomi names these "...Clean". Seen in real reports: "OneKeyClean"
+     * (A#240, A#451, half an hour into a setup) and "OptimizationClean" (A#441, 3 minutes into a first start); the
+     * family's other names are taken by the ending and were not seen in a report yet. (A swipe in the recent apps,
+     * "SwipeUpClean", is the user's own end and never gets here: exitWeight.)
+     */
+    static boolean makerClean(String description) {
+        if (description == null) {
+            return false;
+        }
+        String d = description.trim().toLowerCase(java.util.Locale.ROOT);
+        return d.contains("onekeyclean") || d.contains("optimizationclean") || d.endsWith("clean");
     }
 
     /** The reason in plain words: "low memory", "killed (signal 9), usually Android freeing memory". */
@@ -345,6 +362,10 @@ final class CrashText {
             case EXIT_FREEZER:
                 return "Android froze it, then closed it";
             case EXIT_OTHER:
+                if (makerClean(description)) {
+                    return "the phone's own cleaner closed it (" + cap(description, 120) + "); locking the app in the"
+                            + " recent apps, and not clearing them or running the cleaner while it works, avoids it";
+                }
                 if (makerKill(description)) {
                     return "the phone's own battery manager closed it (" + cap(description, 120) + "); allowing the app to run"
                             + " in the background without restrictions (the app's battery settings) avoids it";

@@ -395,6 +395,45 @@ public class CrashTextTest {
         assertFalse(CrashText.makerKill(null));
     }
 
+    @Test
+    public void realmeStopIsTheBatteryManager() {
+        // A#456 (realme RMX3852, power saving on): ApplicationExitInfo's description, as the report had it
+        String d = "[UNKNOWN] stop com.asoft.ios due to o-stop(40)";
+        assertTrue(CrashText.makerKill(d));
+        assertFalse(CrashText.makerClean(d));
+        String w = CrashText.exitWords(CrashText.EXIT_OTHER, 0, d);
+        assertTrue(w, w.contains("battery manager"));
+        assertTrue(w, w.contains("o-stop(40)"));
+        assertEquals(0, CrashText.exitWeight(CrashText.EXIT_OTHER, d));
+        assertEquals("The app was closed by Android while iOS 16 was running: " + w,
+                CrashText.appExitSummary(CrashText.EXIT_OTHER, 0, d, "iOS 16 was running"));
+    }
+
+    @Test
+    public void xiaomiCleanerIsNamed() {
+        // A#240, A#451 ("OneKeyClean") and A#441 ("OptimizationClean"): the descriptions as the reports had them
+        for (String d : new String[] {"OneKeyClean", "OptimizationClean"}) {
+            assertTrue(d, CrashText.makerClean(d));
+            String w = CrashText.exitWords(CrashText.EXIT_OTHER, 0, d);
+            assertTrue(w, w.startsWith("the phone's own cleaner closed it (" + d + ")"));
+            assertTrue(w, w.contains("recent apps"));
+            assertFalse(w, w.contains("battery manager"));
+            // not the user's own end, and no bug: a record only while something was going on
+            assertEquals(0, CrashText.exitWeight(CrashText.EXIT_OTHER, d));
+        }
+        // the family's other names go by the ending
+        assertTrue(CrashText.makerClean("LockScreenClean"));
+        assertTrue(CrashText.makerClean(" onekeyclean "));
+        // a swipe in the recent apps stays the user's own end
+        assertEquals(-1, CrashText.exitWeight(CrashText.EXIT_OTHER, "SwipeUpClean"));
+        // nothing of Android's own is taken for a cleaner
+        for (String d : new String[] {"remove task", "o-kill(6)", "something else", "cleaning up", "stop com.asoft.ios due to from pid 1234", ""}) {
+            assertFalse(d, CrashText.makerClean(d));
+        }
+        assertFalse(CrashText.makerClean(null));
+        assertEquals("Android closed it (something else)", CrashText.exitWords(CrashText.EXIT_OTHER, 0, "something else"));
+    }
+
     // -- why QEMU ended, in a shortened link
 
     private static final String SAMPLE_LINE = "el-sample t=1234.5 vcpu0 el0=6% tcg=71% futex=46% tlbi=12 stubs=24 "
