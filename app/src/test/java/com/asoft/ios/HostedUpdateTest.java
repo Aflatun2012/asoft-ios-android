@@ -308,6 +308,28 @@ public class HostedUpdateTest {
     }
 
     @Test
+    public void whateverWasFoundTheSeedStepIsNeverSelectedWhileADataStoreExists() {
+        // the guest's kernel erases a store whose seed is another one: with a store there, no finding of the check may lead to
+        // the seed job (or to the helper kit it runs with); the erase is the user's own act, after which there is no store
+        for (State kernel : State.values()) {
+            for (State seed : State.values()) {
+                Action a = HostedUpdate.decide(result(kernel, seed), plan, true);
+                String at = kernel + "/" + seed;
+                assertFalse(at, a.seed);
+                assertFalse(at, a.steps().contains("seed"));
+                assertFalse(at, a.steps().contains("kit"));
+                // a seed that is not this build's is held, and held is all it is
+                assertEquals(at, seed == State.OLD || seed == State.NOT_KNOWN, a.seedHeld);
+                // and the same finding without a store never holds: the two are the one difference a store makes
+                Action free = HostedUpdate.decide(result(kernel, seed), plan, false);
+                assertFalse(at, free.seedHeld);
+                assertEquals(at, a.seedHeld, free.seed);
+                assertEquals(at, a.kernel, free.kernel);
+            }
+        }
+    }
+
+    @Test
     public void aBuildThatCannotMakeAPartDoesNotOfferToMakeIt() throws Exception {
         Map<String, Object> t = HostedK2Fixture.tree();
         t.remove("kernelKit");
