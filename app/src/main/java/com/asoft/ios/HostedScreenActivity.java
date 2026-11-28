@@ -76,6 +76,7 @@ public class HostedScreenActivity extends Activity {
             pollBrightness();
             pollSmallWindow();
             pollGuest();
+            keepThumb(false);
             ui.postDelayed(this, POLL_MS);
         }
     };
@@ -169,6 +170,7 @@ public class HostedScreenActivity extends Activity {
             return;
         }
         coverState = want;
+        coverSince = SystemClock.uptimeMillis();
         showCover();
         keepDisplay();
         Log.i(TAG, "screen: cover " + (want == COVER_NONE ? "hidden" : want == COVER_OFF ? "shown: iOS's display is off" : "shown: starting"));
@@ -427,6 +429,34 @@ public class HostedScreenActivity extends Activity {
             return;
         }
         super.onBackPressed();
+    }
+
+    /** Uptime (ms) of the last picture kept for the home card, of the last try, and of the cover's last change. */
+    private long thumbAt, thumbTryAt, coverSince;
+
+    /**
+     * Keeps the home card's picture of iOS 27 (HostedThumb): every 20 s while iOS's own picture is live on the full screen,
+     * and at once when this screen is left (@now). Not under a cover (a start, iOS's display off) and not in the small
+     * window: the picture before stays. A display that just came on fades in from
+     * black, and on its lock screen iOS turns it off again after about six seconds: so the first try waits a second after
+     * the cover went, and a try whose picture was black (not kept) is repeated after 2.5 s instead of 20.
+     */
+    private void keepThumb(boolean now) {
+        long up = SystemClock.uptimeMillis();
+        if (screenView == null || session == null || coverState != COVER_NONE || small || !new File(session, "ready").exists()) {
+            return;
+        }
+        if (!now && (up - coverSince < 1_000 || up - thumbAt < 20_000 || up - thumbTryAt < 2_500)) {
+            return;
+        }
+        thumbTryAt = up;
+        HostedThumb.keep(screenView, HostedThumb.file(HostedRun.root(this)), () -> thumbAt = SystemClock.uptimeMillis());
+    }
+
+    @Override
+    protected void onPause() {
+        keepThumb(true);
+        super.onPause();
     }
 
     @Override

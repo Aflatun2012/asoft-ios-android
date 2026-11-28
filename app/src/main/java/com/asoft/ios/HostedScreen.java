@@ -26,6 +26,7 @@ final class HostedScreen {
     static native void nStop(long handle);
     static native void nClose(long handle);
     static native long[] nStats(long handle);
+    static native int nSnapshot(long handle, int[] out, int width, int height);
     /** The own-buffers path; RING_UNSUPPORTED: the caller copies instead (nRun). */
     static native int nRunRing(long handle, Surface surface, SurfaceControl surfaceControl);
     static native void nSetViewSize(long handle, int width, int height);
@@ -52,6 +53,18 @@ final class HostedScreen {
 
     int frameHeight() {
         return frameHeight;
+    }
+
+    /**
+     * A small copy of the frame as it is now, @width x @height opaque ARGB pixels (nearest neighbour), or null when no
+     * connection is open or its frame cannot be read. From the frame's own memory, so it is the picture whichever way it
+     * reaches the screen (a copy of the view's surface is black while the frames go to the child layer).
+     */
+    int[] snapshot(int width, int height) {
+        int[] out = new int[width * height];
+        synchronized (lock) {
+            return handle != 0 && nSnapshot(handle, out, width, height) == 0 ? out : null;
+        }
     }
 
     /** Totals of the current connection: frames posted, ns in lock, ns in copy, pixels copied (zeros when none). */

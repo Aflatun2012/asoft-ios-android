@@ -51,6 +51,11 @@ final class HostedScreenView extends SurfaceView implements SurfaceHolder.Callba
         return screen.frameHeight();
     }
 
+    /** A small copy of the frame as it is now (HostedScreen.snapshot), or null. Any thread. */
+    int[] snapshot(int width, int height) {
+        return screen.snapshot(width, height);
+    }
+
     /** Ends the display thread and the input thread; the view is not used afterwards. */
     void release() {
         getHolder().removeCallback(this);

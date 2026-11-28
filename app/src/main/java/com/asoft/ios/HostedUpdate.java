@@ -358,6 +358,17 @@ final class HostedUpdate {
         return b.toString();
     }
 
+    /**
+     * The card's one line for a set that needs its update (panelText is behind "Details"): how long, whether it downloads,
+     * and what becomes of the iPhone's data.
+     */
+    static String cardLine(Action a, HostedSetupPlan plan) {
+        if (a.seed) {
+            return "A few minutes" + (a.kernel ? download(plan) : "") + ". There is no iPhone data yet.";
+        }
+        return "About a minute" + download(plan) + ". Your iPhone's data stays.";
+    }
+
     /** The panel's line for a set that is ready and whose seed is held (nothing to update). */
     static final String HELD_LINE = "This version of the app makes the files a new iPhone starts from differently. " + HELD;
 

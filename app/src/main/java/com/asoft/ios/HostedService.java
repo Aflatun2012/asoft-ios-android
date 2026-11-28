@@ -415,6 +415,7 @@ public class HostedService extends Service {
                 }
                 readyS = (int) ((SystemClock.elapsedRealtime() - t0) / 1000);
                 note("first frame " + readyS + " s after the start");
+                HostedPrefs.setLastReadyS(this, readyS);       // the home card's "last start N s"
             }
             long now = SystemClock.elapsedRealtime();
             if (now >= nextSample) {

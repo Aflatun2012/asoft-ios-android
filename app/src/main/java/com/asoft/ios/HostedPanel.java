@@ -4,10 +4,15 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -44,8 +49,12 @@ final class HostedPanel extends LinearLayout {
     private final DeviceView device;
     private final View dot;
     private final TextView status, detail, primary, stop, menu;
-    /** The line under the title: it follows the kept start mode (StartChoice.subtitle). */
-    private TextView subtitle;
+    /** "Details": opens what the card no longer spells out (@full), while that says more than the card's own line. */
+    private TextView details;
+    private String full = "";
+    /** What iOS 27 last showed in the app (HostedThumb), for the device: decoded again when its file changed. */
+    private Bitmap shot;
+    private long shotTime;
     private boolean checking, polling;
     /** What the last poll found: what the primary button does. */
     private String problem = "";
@@ -113,15 +122,13 @@ final class HostedPanel extends LinearLayout {
         col.addView(head);
         TextView title = Ui.text(a, head, "iOS 27", 21, Ui.TEXT);
         title.setTypeface(Ui.MEDIUM);
-        TextView tag = Ui.text(a, head, HostedSetupText.NATIVE_TAG, 11.5f, TINT[0]);
+        // the word in the device's own three colours and with no frame: a framed tag in orange read as a warning beside
+        // "Update needed"
+        TextView tag = Ui.text(a, head, HostedCard.LABEL, 11f, TINT[1]);
         tag.setTypeface(Ui.MEDIUM);
-        tag.setLetterSpacing(0.04f);
-        tag.setPadding(dp(8), dp(2), dp(8), dp(3));
-        GradientDrawable outline = new GradientDrawable();
-        outline.setColor(Color.TRANSPARENT);
-        outline.setCornerRadius(dp(10));
-        outline.setStroke(Math.max(1, dp(1)), TINT[0]);
-        tag.setBackground(outline);
+        tag.setLetterSpacing(0.16f);
+        tag.getPaint().setShader(new LinearGradient(0, 0, Math.max(1f, tag.getPaint().measureText(HostedCard.LABEL)), 0, TINT, null,
+                Shader.TileMode.CLAMP));
         ((LayoutParams) tag.getLayoutParams()).leftMargin = dp(10);
         head.addView(new View(a), new LayoutParams(0, 1, 1f));
         menu = new TextView(a);
@@ -135,9 +142,9 @@ final class HostedPanel extends LinearLayout {
         // invisible, not gone: the head row keeps its height when there is nothing to erase
         menu.setVisibility(INVISIBLE);
         head.addView(menu, new LayoutParams(dp(40), dp(40)));
-        TextView sub = Ui.text(a, col, StartChoice.subtitle(keptMode()), 12.5f, Ui.FAINT);
+        // where iOS 27 runs, in one line: the phone's own chip by its name (the start mode's sentence is in Details)
+        TextView sub = Ui.text(a, col, HostedCard.promise(Build.VERSION.SDK_INT >= 31 ? Build.SOC_MODEL : null), 13f, Ui.DIM);
         sub.setLineSpacing(dp(1.5f), 1f);
-        subtitle = sub;
 
         LinearLayout st = new LinearLayout(a);
         st.setOrientation(HORIZONTAL);
@@ -153,6 +160,9 @@ final class HostedPanel extends LinearLayout {
 
         detail = Ui.text(a, col, "", 12.5f, Ui.DIM);
         detail.setLineSpacing(dp(1.5f), 1f);
+        // one fact, two lines at the most: the paragraphs are behind "Details"
+        detail.setMaxLines(2);
+        detail.setEllipsize(TextUtils.TruncateAt.END);
         LayoutParams dtl = Ui.top(dp(8));
         dtl.rightMargin = dp(8);
         detail.setLayoutParams(dtl);
@@ -172,6 +182,9 @@ final class HostedPanel extends LinearLayout {
         stop = Ui.link(a, "Stop", Ui.RED, v -> HostedService.stop(a));
         stop.setVisibility(GONE);
         actions.addView(stop, new LayoutParams(-2, -2));
+        details = Ui.link(a, HostedCard.DETAILS, Ui.DIM, v -> showDetails());
+        details.setVisibility(GONE);
+        actions.addView(details, new LayoutParams(-2, -2));
         col.addView(actions, Ui.top(dp(14)));
         works = Ui.link(a, "Works on this phone? Add it to the list of tested phones.", Ui.LINK,
                 v -> WorksReport.show(a, HostedService.OS, this::showWorks));
@@ -224,6 +237,8 @@ final class HostedPanel extends LinearLayout {
         final boolean engine = HostedRun.engineFile(activity).isFile();
         final File dataDir = HostedRun.data(root);
         final CrashReport.Record had = crash;
+        final Bitmap hadShot = shot;
+        final long hadShotTime = shotTime;
         new Thread(() -> {
             // the record is read again only when the notice changed (it is up to 200 KB)
             String pending = CrashReport.pendingId(activity, HostedService.OS);
@@ -243,8 +258,14 @@ final class HostedPanel extends LinearLayout {
             long data = HostedData.bytes(dataDir, SIZER);
             boolean there = HostedData.exists(dataDir);
             long free = activity.getFilesDir().getUsableSpace();
+            // the device's picture (what iOS 27 last showed in the app), decoded again only when its file changed
+            File thumb = HostedThumb.file(root);
+            long thumbTime = thumb.lastModified();
+            Bitmap picture = thumbTime == 0 ? null : thumbTime == hadShotTime && hadShot != null ? hadShot : BitmapFactory.decodeFile(thumb.getPath());
             post(() -> {
                 checking = false;
+                shot = picture;
+                shotTime = picture == null ? 0 : thumbTime;
                 verdict = gate;
                 limit = ls;
                 dataBytes = data;
@@ -276,7 +297,6 @@ final class HostedPanel extends LinearLayout {
             showLimitChecking();
             return;
         }
-        subtitle.setText(StartChoice.subtitle(keptMode()));
         boolean up = !HostedService.IDLE.equals(state);
         boolean starting = HostedService.STARTING.equals(state), stopping = HostedService.STOPPING.equals(state);
         String err = HostedService.startError;
@@ -292,13 +312,16 @@ final class HostedPanel extends LinearLayout {
             opensUpdate = false;
             problem = "";
             setStatus(stopping || starting ? Ui.ORANGE : Ui.GREEN, stopping ? "Stopping…" : starting ? "Starting…" : "Running");
-            detail.setText(stopping ? "xnuhost ends its tasks and syncs the Data store."
-                    : starting ? "The first picture comes after about a minute, the home screen after about three." + dataText(false, "\n", "")
-                    : dataText(true, "", ""));
+            String low = HostedData.panelLow(freeBytes);
+            say(stopping ? "Saving iOS's data." : starting ? "The first picture comes after about a minute."
+                            : low != null ? low : dataBytes > 0 ? HostedData.size(dataBytes) + " of data" : "",
+                    stopping ? "xnuhost ends its tasks and syncs the Data store."
+                            : starting ? "The first picture comes after about a minute, the home screen after about three." + dataText(false, "\n", "")
+                            : dataText(true, "", ""));
             primary.setText("Open");
             fillPrimary(false);
             stop.setVisibility(stopping ? GONE : VISIBLE);
-            device.show(null, true, !starting && !stopping);
+            device.show(shot, true, !starting && !stopping);
         } else if (setupRuns()) {
             // the setup that makes the set runs: how far it is, and the button opens its page
             SetupService.State s = SetupService.state;
@@ -311,11 +334,14 @@ final class HostedPanel extends LinearLayout {
             problem = "";
             setStatus(Ui.ORANGE, s.paused ? "Paused" : updating ? HostedUpdate.RUNNING : "Setting up");
             String now = s.held && s.holdNote != null ? s.holdNote : s.text;
-            detail.setText((progress == null ? "" : progress) + (now.isEmpty() ? "" : (progress == null ? "" : "\n") + now));
+            // (the setup's own page, behind "Show", has all of it: no Details here)
+            String all = (progress == null ? "" : progress) + (now.isEmpty() ? "" : (progress == null ? "" : "\n") + now);
+            say(all, all);
             primary.setText("Show");
             fillPrimary(false);
             stop.setVisibility(GONE);
-            device.show(null, false, false);
+            // an update works on a set that is there, a first setup has no iPhone yet
+            device.show(updating ? shot : null, updating, false);
         } else if (image == null) {
             // before the first check (it runs off the UI thread)
             ready = false;
@@ -323,11 +349,11 @@ final class HostedPanel extends LinearLayout {
             opensUpdate = false;
             problem = "";
             setStatus(0xff48484a, "Checking…");
-            detail.setText("");
+            say("", "");
             primary.setText("Start");
             fillPrimary(true);
             stop.setVisibility(GONE);
-            device.show(null, false, false);
+            device.show(shot, shot != null, false);
         } else {
             String why = verdict == null ? null : verdict.problem();
             boolean needsSet = false;
@@ -361,15 +387,28 @@ final class HostedPanel extends LinearLayout {
             // a phone that passes the gate but was not tried says so; and Android's child process limit, which Start deals with
             String note = ready && verdict != null && verdict.note != null ? "\n" + verdict.note : "";
             String warn = ready ? HostedLimitText.panelWarning(limit) : null;
-            detail.setText((why != null ? why : what + String.format(Locale.ROOT,
+            // everything the card used to spell out, now behind "Details", the start mode's sentence first
+            String all = StartChoice.subtitle(keptMode()) + "\n\n" + (why != null ? why : what + String.format(Locale.ROOT,
                     "Starts with a boot: the first picture after about a minute, the home screen after about three. RAM %d GB.",
                     HostedPrefs.ramMiB(activity) / 1024) + note + (warn == null ? "" : "\n" + warn) + (setNote == null ? "" : "\n" + setNote))
-                    + (last.isEmpty() ? "" : "\n" + last));
+                    + (last.isEmpty() ? "" : "\n" + last);
+            String line;
+            if (needsUpdate) {
+                line = us.unfinished != null ? "The last try did not finish. Details says why." : HostedUpdate.cardLine(us.action, us.plan);
+            } else if (why != null) {
+                line = HostedCard.first(why);
+            } else if (err != null) {
+                line = "The last start did not run. Details says why.";
+            } else {
+                line = HostedCard.readyLine(keptMode(), dataBytes, HostedPrefs.lastReadyS(activity));
+            }
+            say(line, all);
             // a phone that is out gets "Check again": the engine's check is kept per app version, engine and OS build
             primary.setText(needsSet ? "Set up" : needsUpdate ? HostedUpdate.BUTTON : ready ? "Start" : "Check again");
             fillPrimary(!ready && !needsSet && !needsUpdate);
             stop.setVisibility(GONE);
-            device.show(null, ready, false);
+            // (the iPhone is there when its set is, whatever the state says about starting it)
+            device.show(image.ok ? shot : null, image.ok, false);
         }
     }
 
@@ -380,6 +419,21 @@ final class HostedPanel extends LinearLayout {
         }
         String low = withLow ? HostedData.panelLow(freeBytes) : null;
         return before + HostedData.panelLine(dataBytes, freeBytes) + (low == null ? "" : "\n" + low) + after;
+    }
+
+    /** The card's line (@line, two lines at the most) and what "Details" shows (@all): the link is there while that says more. */
+    private void say(String line, String all) {
+        detail.setText(line);
+        detail.setVisibility(line.isEmpty() ? GONE : VISIBLE);
+        full = all == null ? "" : all;
+        details.setVisibility(HostedCard.more(full, line) ? VISIBLE : GONE);
+    }
+
+    private void showDetails() {
+        if (full.isEmpty()) {
+            return;
+        }
+        new AlertDialog.Builder(activity).setTitle("iOS 27").setMessage(full).setPositiveButton("OK", null).show();
     }
 
     private void setStatus(int color, String text) {
@@ -518,7 +572,7 @@ final class HostedPanel extends LinearLayout {
 
     private void keep(StartChoice.Mode m) {
         new RootedPrefs(activity).setStartMode(m.word);
-        subtitle.setText(StartChoice.subtitle(m));
+        // (the card's line names the mode: the next check, a poll away, writes it)
     }
 
     /** The rootless start: the child process limit first, then the memory sheet and the service. */
@@ -793,7 +847,7 @@ final class HostedPanel extends LinearLayout {
     /** At the Start tap, before the (possibly slow) read: the panel says so, and the poll's redraws keep saying it until the read is done. */
     private void showLimitChecking() {
         setStatus(Ui.ORANGE, "Checking…");
-        detail.setText("Checking Android's limit on child processes…");
+        say("Checking Android's limit on child processes…", "");
         primary.setText("Checking…");
         fillPrimary(true);
     }
@@ -955,6 +1009,8 @@ final class HostedPanel extends LinearLayout {
                 try {
                     long freed = HostedData.erase(HostedRun.data(HostedRun.root(activity)), SIZER);
                     AppLog.note(activity, "hosted: Data store erased, " + HostedData.size(freed) + " freed");
+                    // the device's picture was of that iPhone
+                    HostedThumb.file(HostedRun.root(activity)).delete();
                     result = "iOS 27's iPhone is erased: " + HostedData.size(freed) + " free again";
                 } catch (IOException e) {
                     AppLog.note(activity, "hosted: Data store erase failed: " + e.getMessage());

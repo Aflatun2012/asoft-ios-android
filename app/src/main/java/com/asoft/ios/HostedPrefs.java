@@ -82,6 +82,18 @@ final class HostedPrefs {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RUN_LIMIT, "");
     }
 
+    private static final String KEY_LAST_READY_S = "last-ready-s";
+
+    /** How long the last start in the app took to iOS's first picture, in seconds (HostedService), for the home card's line. */
+    static void setLastReadyS(Context c, int seconds) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_LAST_READY_S, seconds).apply();
+    }
+
+    /** 0 when no start of this app reached its first picture yet. */
+    static int lastReadyS(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_LAST_READY_S, 0);
+    }
+
     /** "" when there is none. */
     static String lastEnd(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_END, "");

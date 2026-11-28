@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/eventfd.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -296,7 +297,62 @@ static struct {
   bool held[RING_BUFFERS];
   uint32_t held_seq[RING_BUFFERS];
   int current;
-} g_ring = { .lock = PTHREAD_MUTEX_INITIALIZER, .fd = -1, .current = -1 };
+  // for the home card's small picture (nSnapshot): read-only maps of the buffers' dma-bufs (NULL where the map failed),
+  // their layout, and the buffer shown last (-1 before the first frame)
+  const uint8_t *map[RING_BUFFERS];
+  size_t map_bytes;
+  uint32_t map_stride, map_width, map_height;
+  int last;
+} g_ring = { .lock = PTHREAD_MUTEX_INITIALIZER, .fd = -1, .current = -1, .last = -1 };
+
+// out_w x out_h pixels of a B,G,R,X picture, nearest neighbour, as opaque ARGB ints.
+static void snapshot_rows(JNIEnv *env, jintArray out, jint out_w, jint out_h, jint *row, const uint8_t *pixels, uint32_t stride,
+                          uint32_t width, uint32_t height)
+{
+  for (jint y = 0; y < out_h; y++) {
+    const uint8_t *line = pixels + (size_t)((uint64_t)y * height / (uint32_t)out_h) * stride;
+    for (jint x = 0; x < out_w; x++) {
+      const uint8_t *p = line + (size_t)((uint64_t)x * width / (uint32_t)out_w) * 4;
+      row[x] = (jint)(0xff000000u | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | (uint32_t)p[0]);
+    }
+    (*env)->SetIntArrayRegion(env, out, y * out_w, out_w, row);
+  }
+}
+
+// A small copy of the frame for the home card's picture (HostedThumb): 0 when it was written, -1 without a picture that can
+// be read. While the frames go through the app's own buffers the memfd's frame is not written (it stays black), so the
+// picture is the buffer shown last, through its read-only map; on the copy path it is the memfd's frame. xnuhost may write
+// under the read, and a torn small picture is fine. The Java side calls it with the connection's lock held, so the context
+// is not closed under it; the ring's maps are read under the ring's lock, which its end takes before it unmaps them.
+JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nSnapshot(JNIEnv *env, jclass type, jlong handle, jintArray out, jint out_w, jint out_h)
+{
+  (void)type;
+  struct context *c = (struct context *)(intptr_t)handle;
+  if (!c || !out || out_w <= 0 || out_h <= 0 || out_w > 4096 || out_h > 4096) return -1;
+  if ((*env)->GetArrayLength(env, out) < out_w * out_h) return -1;
+  jint *row = malloc((size_t)out_w * sizeof(jint));
+  if (!row) return -1;
+  int result = -1;
+  bool ring = false;
+  pthread_mutex_lock(&g_ring.lock);
+  if (g_ring.fd >= 0 && g_ring.fd == c->fd) {
+    ring = true;
+    const uint8_t *pixels = g_ring.last >= 0 && g_ring.last < RING_BUFFERS ? g_ring.map[g_ring.last] : NULL;
+    if (pixels && g_ring.map_width && g_ring.map_height && (size_t)g_ring.map_width * 4 <= g_ring.map_stride &&
+        (size_t)g_ring.map_stride * g_ring.map_height <= g_ring.map_bytes) {
+      snapshot_rows(env, out, out_w, out_h, row, pixels, g_ring.map_stride, g_ring.map_width, g_ring.map_height);
+      result = 0;
+    }
+  }
+  pthread_mutex_unlock(&g_ring.lock);
+  const struct xhd_frame *f = &c->frame;
+  if (!ring && f->pixels && f->width && f->height && (size_t)f->width * 4 <= f->stride && (size_t)f->stride * f->height <= f->bytes) {
+    snapshot_rows(env, out, out_w, out_h, row, f->pixels, f->stride, f->width, f->height);
+    result = 0;
+  }
+  free(row);
+  return result;
+}
 
 static uintptr_t ring_context(unsigned index, uint32_t gen, uint32_t seq)
 {
@@ -501,6 +557,9 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
   if (!layer) return ring_unsupported("no child layer on the view");
 
   AHardwareBuffer *buffers[RING_BUFFERS] = { 0 };
+  const uint8_t *maps[RING_BUFFERS] = { 0 };       // read-only, for the small picture; NULL where a map failed
+  size_t map_bytes = 0;
+  uint32_t map_stride = 0;
   unsigned made = 0;
   int result = RING_UNSUPPORTED;
   bool taken = false;
@@ -528,6 +587,11 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
     }
     struct xhd_message b = { { 'X', 'H', 'D', 'B' }, made, d.width, d.height, stride };
     error = xhd_send_fd(c->fd, &b, dmabuf);
+    // (every buffer has the first one's layout, or it is not mapped: the picture reads them with one stride)
+    if (!error && (made == 0 || ((size_t)stride * d.height == map_bytes && stride == map_stride))) {
+      void *view = mmap(NULL, (size_t)stride * d.height, PROT_READ, MAP_SHARED, dmabuf, 0);
+      if (view != MAP_FAILED) { maps[made] = view; map_bytes = (size_t)stride * d.height; map_stride = stride; }
+    }
     if (owned) close(dmabuf);
     if (error) { snprintf(why_text, sizeof why_text, "buffer %u not sent: %s", made, strerror(-error)); why = why_text; made++; break; }
     if (made == 0)
@@ -546,6 +610,7 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
     else taken = true;
   }
   if (!taken) {
+    for (unsigned i = 0; i < RING_BUFFERS; i++) if (maps[i]) munmap((void *)maps[i], map_bytes);
     for (unsigned i = 0; i < made; i++) if (buffers[i]) AHardwareBuffer_release(buffers[i]);
     ring_drop_layer(layer);
     if (why) return ring_unsupported("%s", why);
@@ -560,6 +625,12 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
   g_ring.shown = g_ring.back = 0;
   g_ring.current = -1;
   memset(g_ring.held, 0, sizeof g_ring.held);
+  memcpy(g_ring.map, maps, sizeof g_ring.map);
+  g_ring.map_bytes = map_bytes;
+  g_ring.map_stride = map_stride;
+  g_ring.map_width = f->width;
+  g_ring.map_height = f->height;
+  g_ring.last = -1;
   uint32_t gen = g_ring.gen;
   pthread_mutex_unlock(&g_ring.lock);
   pthread_mutex_lock(&c->layer_lock);
@@ -600,6 +671,7 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
     ASurfaceTransaction_delete(t);
     pthread_mutex_lock(&g_ring.lock);
     g_ring.shown++;
+    g_ring.last = (int)index;
     pthread_mutex_unlock(&g_ring.lock);
     __atomic_add_fetch(&c->frames, 1, __ATOMIC_RELAXED);
     if (frames++ == 0) LOGI("screen: ring: first frame shown from buffer %u", index);
@@ -619,7 +691,10 @@ JNIEXPORT jint JNICALL Java_com_asoft_ios_HostedScreen_nRunRing(JNIEnv *env, jcl
   pthread_mutex_lock(&g_ring.lock);
   g_ring.fd = -1;
   g_ring.layer = NULL;
+  g_ring.last = -1;
+  memset(g_ring.map, 0, sizeof g_ring.map);        // a picture is read under this lock: none reads the maps after it
   pthread_mutex_unlock(&g_ring.lock);
+  for (unsigned i = 0; i < RING_BUFFERS; i++) if (maps[i]) munmap((void *)maps[i], map_bytes);
   pthread_mutex_lock(&c->layer_lock);
   c->layer = NULL;
   pthread_mutex_unlock(&c->layer_lock);
