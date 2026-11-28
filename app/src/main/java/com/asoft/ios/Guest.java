@@ -2011,6 +2011,17 @@ final class Guest {
         CrashReport.awaitCapture(15_000);
     }
 
+    /**
+     * What every start does first, off this class's lock: ends a QEMU an app process before left running
+     * (LeftoverQemu: it holds the system's disk, and the start would end at once with QEMU's write-lock error,
+     * A#480), then waits for the last record (awaitLastRecord). Before prepare() too, whose helper VM opens iOS 26's
+     * disk.
+     */
+    static void beforeStart(Context c) {
+        LeftoverQemu.endAll(c, "before a start");
+        awaitLastRecord();
+    }
+
     private static final Object PREPARING = new Object();
 
     /**

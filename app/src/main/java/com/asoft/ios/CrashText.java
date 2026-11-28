@@ -699,6 +699,23 @@ final class CrashText {
         return null;
     }
 
+    /**
+     * QEMU's refusal to open a disk that another process holds: "-drive file=...: Failed to get "write" lock", then
+     * "Is another process using the image [...]?" (A#480: the report's cause was only "QEMU ended with exit code 1",
+     * the line has none of the words an error line is found by).
+     */
+    static boolean diskLocked(String line) {
+        return line.contains("Failed to get") && line.contains("lock");
+    }
+
+    /**
+     * What a start that found its disk held says. The app ends a QEMU a process before left running ahead of every
+     * start (LeftoverQemu), so this is what is left: one that was still closing, or one that could not be ended.
+     */
+    static final String DISK_LOCKED = "its disk was still in use by another QEMU of this app (a run before that had not"
+            + " ended). Start it again in a moment; if this comes back, force stop the app (its App info page) or"
+            + " restart the phone";
+
     /** cause() for a phone of @sdk whose run's lowest sampled MemAvailable was @lowestAvailKb (-1: none). */
     static String cause(String fatal, List<String> tailLines, int raw, int sdk, long lowestAvailKb) {
         if (fatal != null) {
@@ -727,13 +744,17 @@ final class CrashText {
             }
             return cap(l, 600);
         }
-        boolean full = false, mappings = false;
+        boolean full = false, mappings = false, locked = false;
         for (String l : lines) {
             full |= l.contains("No space left on device") || l.contains("ENOSPC");
             mappings |= mappingsRanOut(l);
+            locked |= diskLocked(l);
         }
         if (full) {
             return "the phone's storage was full";
+        }
+        if (locked) {
+            return DISK_LOCKED;
         }
         if (mappings) {
             return "Android's limit of 65,530 memory mappings per app was reached";

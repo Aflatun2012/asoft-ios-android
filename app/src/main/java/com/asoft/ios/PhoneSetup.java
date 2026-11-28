@@ -222,7 +222,7 @@ final class PhoneSetup {
         // Guest.start is what GuestService runs for a boot; the screen attaches to it if the user opens iOS.
         Guest.select(c, Guest.IOS16);
         Guest.startError = null;
-        Guest.awaitLastRecord();
+        Guest.beforeStart(c);
         Guest.startForSetup(c);
         // QEMU's CPU use between two notes, from /proc/PID/stat; its stderr holds the engine's idle/busy samples
         File stderr = new File(Guest.runDir(c), "qemu-stderr.txt");
