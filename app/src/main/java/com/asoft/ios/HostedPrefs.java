@@ -37,6 +37,17 @@ final class HostedPrefs {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_RAM, clampRam(mib)).apply();
     }
 
+    private static final String KEY_DATA_GIB = "data-gib";
+
+    /** The disk size a new Data store gets (HostedData.SIZES_GIB), in GiB; a store that is there keeps its own. */
+    static int dataGib(Context c) {
+        return HostedData.sizeGib(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_DATA_GIB, HostedData.DEFAULT_GIB));
+    }
+
+    static void setDataGib(Context c, int gib) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_DATA_GIB, HostedData.sizeGib(gib)).apply();
+    }
+
     private static final String KEY_LAST_END = "last-end", KEY_LAST_END_AT = "last-end-at";
 
     /**

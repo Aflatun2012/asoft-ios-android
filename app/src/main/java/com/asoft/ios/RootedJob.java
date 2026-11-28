@@ -501,6 +501,13 @@ final class RootedJob {
             }
             int limit = RootedDev.on(app) && returnMax >= RootedLauncher.RETURN_MIN && returnMax <= RootedLauncher.RETURN_MAX
                     ? returnMax : RootedLauncher.RETURN_MAX;
+            // a first start (or the one after Erase): the empty store of the size the user chose, made by the app while the
+            // folder is its own; root's engine would make its 32 GiB one otherwise
+            try {
+                HostedData.create(HostedRun.data(HostedRun.root(app)), HostedPrefs.dataGib(app));
+            } catch (IOException e) {
+                throw new Failed("The new iPhone's storage could not be made: " + e.getMessage());
+            }
             step("Starting iOS 27…");
             // From here on a session may be open that this app cannot watch: how it ends is told afterwards.
             RootedReturnNote.armed(app);

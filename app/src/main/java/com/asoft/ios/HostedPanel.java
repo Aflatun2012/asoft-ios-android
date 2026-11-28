@@ -734,6 +734,7 @@ final class HostedPanel extends LinearLayout {
         if (activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             m.getMenu().add(0, 3, 0, SmallWindow.menuItem(HostedPrefs.smallWindow(activity)));
         }
+        m.getMenu().add(0, 6, 0, HostedData.sizeMenu(HostedPrefs.dataGib(activity)));
         // (nothing to erase, or a setup making the files: no erase)
         if (dataThere && !setupRuns()) {
             m.getMenu().add(0, 1, 0, "Erase the iPhone…");
@@ -744,6 +745,7 @@ final class HostedPanel extends LinearLayout {
                 case 3: chooseSmallWindow(); break;
                 case 4: switchMode(kept); break;
                 case 5: activity.startActivity(new Intent(activity, RootedActivity.class)); break;
+                case 6: chooseDataSize(); break;
                 default: askErase();
             }
             return true;
@@ -782,6 +784,29 @@ final class HostedPanel extends LinearLayout {
                 .setTitle("iOS 27 in a small window: " + SmallWindow.label(on))
                 .setMessage(SmallWindow.explain("iOS 27"))
                 .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> HostedPrefs.setSmallWindow(activity, !on))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** The disk size of a new Data store (HostedPrefs.dataGib): a list of HostedData.SIZES_GIB; a store that is there keeps its own. */
+    private void chooseDataSize() {
+        final int[] sizes = HostedData.SIZES_GIB;
+        String[] labels = new String[sizes.length];
+        int now = 0;
+        for (int i = 0; i < sizes.length; i++) {
+            labels[i] = HostedData.sizeLabel(sizes[i]);
+            if (sizes[i] == HostedPrefs.dataGib(activity)) {
+                now = i;
+            }
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle("A new iPhone's storage")
+                .setSingleChoiceItems(labels, now, (d, which) -> {
+                    HostedPrefs.setDataGib(activity, sizes[which]);
+                    d.dismiss();
+                    Toast.makeText(activity, HostedData.sizeChosen(sizes[which],
+                            HostedData.storeGib(HostedRun.data(HostedRun.root(activity)))), Toast.LENGTH_LONG).show();
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
     }

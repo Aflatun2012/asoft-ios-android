@@ -331,6 +331,10 @@ public class HostedService extends Service {
         endedByDestroy = false;
         try {
             HostedRun.prepare(root);
+            // a first start (or the one after Erase): the empty store of the size the user chose, before the engine makes its own
+            if (HostedData.create(HostedRun.data(root), HostedPrefs.dataGib(this))) {
+                note("data: a new store of " + HostedPrefs.dataGib(this) + " GB (sparse)");
+            }
             // the overlay mode's files for the phone's hardware (battery tree before xnuhost starts, vibration while it runs)
             HostedOverlay made = HostedOverlay.start(this, HostedRun.session(root));
             boolean keep;

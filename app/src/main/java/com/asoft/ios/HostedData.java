@@ -2,6 +2,7 @@ package com.asoft.ios;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -11,10 +12,12 @@ import java.util.Locale;
 
 /**
  * iOS 27's Data store (the hosted XNU mode): the one file, data.img in run/data, that holds everything the guest keeps. It is
- * a raw sparse image with an apparent size of 32 GiB, so what it takes on the phone is what its blocks take (the Sizer), and
- * it only grows: the engine has no discard, and a phone that runs out of room gives the guest I/O errors on its disk. The
- * engine makes a new store by itself at a start when there is none, so erasing is deleting the file; unique-chip-id (the
- * guest's identity) and xnuhost.lock stay. During a run the phone's free room is watched (Watch): a warning when it gets low,
+ * a raw sparse image, so what it takes on the phone is what its blocks take (the Sizer). Its apparent size is the disk iOS
+ * sees: the user's choice for a new store (SIZES_GIB; the app makes the empty file before a start), or the engine's own
+ * 32 GiB when the engine has to make it. What iOS frees comes back to the phone only when the set's kernel takes the
+ * engine's discard (a kernel whose disk driver has unmap); otherwise the file only grows. A phone that runs out of room
+ * gives the guest I/O errors on its disk. Erasing is deleting the file; unique-chip-id (the guest's identity) and
+ * xnuhost.lock stay. During a run the phone's free room is watched (Watch): a warning when it gets low,
  * and below the stop line the app turns iOS 27 off the way Stop does, while the store can still be synced. Pure, so it is
  * unit-tested (HostedDataTest); the panel and the service only feed it.
  */
@@ -37,6 +40,84 @@ final class HostedData {
     /** What a file takes on the phone (a sparse file's blocks, as du counts them); 0 when it is not there. */
     interface Sizer {
         long allocated(File f);
+    }
+
+    /** The sizes a new store can have, in GiB: the disk iOS sees. The file is sparse, so no size costs room by itself. */
+    static final int[] SIZES_GIB = {16, 32, 64, 128, 256};
+    /** A new store's size when nothing was chosen: the engine's own. */
+    static final int DEFAULT_GIB = 32;
+
+    /** @gib when it is one of SIZES_GIB, else the default. */
+    static int sizeGib(int gib) {
+        for (int s : SIZES_GIB) {
+            if (s == gib) {
+                return gib;
+            }
+        }
+        return DEFAULT_GIB;
+    }
+
+    /** The disk size of the store that is there, in whole GiB (its apparent length); 0 when there is none. */
+    static long storeGib(File dataDir) {
+        File f = store(dataDir);
+        return f.isFile() ? f.length() >> 30 : 0;
+    }
+
+    /**
+     * Makes the new, empty store of @gib GiB when the folder has none: a file of that length with no block written, under the
+     * new store's name first and then renamed, as the engine does. The guest finds a blank disk of that size, formats it and
+     * unpacks the seed, the same as on the engine's own file. Returns whether it made one; a store that is there is never
+     * touched, whatever its size.
+     */
+    static boolean create(File dataDir, int gib) throws IOException {
+        return create(dataDir, (long) sizeGib(gib) << 30);
+    }
+
+    static boolean create(File dataDir, long bytes) throws IOException {
+        File store = store(dataDir), fresh = new File(dataDir, STORE_NEW);
+        if (store.exists()) {
+            return false;
+        }
+        if (bytes <= 0 || (bytes & 4095) != 0) {
+            throw new IOException("a Data store of " + bytes + " bytes cannot be made");
+        }
+        if (!dataDir.isDirectory() && !dataDir.mkdirs() && !dataDir.isDirectory()) {
+            throw new IOException("the Data store's folder could not be made");
+        }
+        // (what an interrupted making left: no store was made of it, so it holds nothing)
+        if (fresh.exists() && !fresh.delete() && fresh.exists()) {
+            throw new IOException(STORE_NEW + " is in the way and could not be deleted");
+        }
+        try (RandomAccessFile f = new RandomAccessFile(fresh, "rw")) {
+            f.setLength(bytes);
+            f.getFD().sync();
+        } catch (IOException e) {
+            fresh.delete();
+            throw new IOException("the new Data store could not be made: " + e.getMessage());
+        }
+        if (!fresh.renameTo(store)) {
+            fresh.delete();
+            throw new IOException("the new Data store could not be put in place");
+        }
+        return true;
+    }
+
+    /** The menu's line for the choice. */
+    static String sizeMenu(int gib) {
+        return "A new iPhone's storage: " + sizeGib(gib) + " GB…";
+    }
+
+    /** One choice of the list; the usual one says so. */
+    static String sizeLabel(int gib) {
+        return gib + " GB" + (gib == DEFAULT_GIB ? " (usual)" : "");
+    }
+
+    /** What is said after a choice: when it counts, and that the phone's own room is the real limit. */
+    static String sizeChosen(int gib, long storeGibNow) {
+        String when = storeGibNow > 0
+                ? "The iPhone that is there keeps its " + storeGibNow + " GB; " + gib + " GB is for the next one (after Erase the iPhone)."
+                : "iOS 27's iPhone will have " + gib + " GB at its first start.";
+        return when + " It takes room on this phone only as iOS fills it, and never more than this phone has free.";
     }
 
     static File store(File dataDir) {

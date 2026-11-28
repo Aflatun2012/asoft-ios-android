@@ -257,4 +257,72 @@ public class HostedDataTest {
         assertEquals("Last run: stopped", HostedData.lastRunLine("stopped", 0, now, ZONE));
         assertNotNull(HostedData.lastRunLine("x", -1, now, ZONE));
     }
+
+    // -- the size of a new store
+
+    @Test
+    public void onlyTheListedSizesAreTaken() {
+        for (int s : HostedData.SIZES_GIB) {
+            assertEquals(s, HostedData.sizeGib(s));
+        }
+        assertEquals(32, HostedData.DEFAULT_GIB);
+        assertEquals(32, HostedData.sizeGib(0));
+        assertEquals(32, HostedData.sizeGib(-16));
+        assertEquals(32, HostedData.sizeGib(48));
+        assertEquals(32, HostedData.sizeGib(1024));
+        assertEquals("A new iPhone's storage: 64 GB…", HostedData.sizeMenu(64));
+        assertEquals("A new iPhone's storage: 32 GB…", HostedData.sizeMenu(7));
+        assertEquals("32 GB (usual)", HostedData.sizeLabel(32));
+        assertEquals("128 GB", HostedData.sizeLabel(128));
+    }
+
+    @Test
+    public void aNewStoreIsAnEmptyFileOfTheSizeAndAStoreThatIsThereIsNeverTouched() throws IOException {
+        File data = new File(dir, "run/data");
+        // the folder is made too; the file has the length, reads as zeros, and nothing is left under the new store's name
+        assertTrue(HostedData.create(data, 1L << 20));
+        File store = HostedData.store(data);
+        assertEquals(1L << 20, store.length());
+        byte[] all = Files.readAllBytes(store.toPath());
+        for (byte b : all) {
+            assertEquals(0, b);
+        }
+        assertFalse(new File(data, HostedData.STORE_NEW).exists());
+        assertTrue(HostedData.exists(data));
+        // a second call, with another size: the store stays as it is, content and length
+        Files.write(store.toPath(), new byte[] {1, 2, 3});
+        assertFalse(HostedData.create(data, 2L << 20));
+        assertFalse(HostedData.create(data, 64));
+        assertEquals(3, store.length());
+        // what an interrupted making left is replaced, not taken for a store
+        assertTrue(store.delete());
+        Files.write(new File(data, HostedData.STORE_NEW).toPath(), new byte[] {9, 9});
+        assertTrue(HostedData.create(data, 8192L));
+        assertEquals(8192, store.length());
+        assertFalse(new File(data, HostedData.STORE_NEW).exists());
+        // a size that is no disk
+        assertTrue(store.delete());
+        for (long bad : new long[] {0, -4096, 4097}) {
+            try {
+                HostedData.create(data, bad);
+                throw new AssertionError("a store of " + bad + " bytes was made");
+            } catch (IOException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("cannot be made"));
+            }
+            assertFalse(store.exists());
+        }
+    }
+
+    @Test
+    public void theStoreThatIsThereSaysItsOwnSize() throws IOException {
+        File data = new File(dir, "run/data");
+        assertEquals(0, HostedData.storeGib(data));
+        assertTrue(HostedData.create(data, 1L << 20));
+        assertEquals(0, HostedData.storeGib(data));          // under a GiB: whole GiB are counted
+        String first = HostedData.sizeChosen(64, 0);
+        assertTrue(first, first.startsWith("iOS 27's iPhone will have 64 GB at its first start."));
+        String later = HostedData.sizeChosen(64, 32);
+        assertTrue(later, later.startsWith("The iPhone that is there keeps its 32 GB; 64 GB is for the next one (after Erase the iPhone)."));
+        assertTrue(later, later.endsWith("never more than this phone has free."));
+    }
 }
