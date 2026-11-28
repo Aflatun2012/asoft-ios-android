@@ -599,6 +599,52 @@ final class PhoneSetup {
         }
     }
 
+    /**
+     * What the disk build's copy writes in all, in MB: iOS 16.7's three images (20H392) as they lie on the new
+     * volume. The helper's watcher says every 30 s what is there so far ("copying iOS (N MB)", job-build-root.sh)
+     * and never the total; its own estimate for the bar is 12500, so the bar stood at 82 % when the copy ended.
+     * From five copies that finished in saved logs: the last line before "setting iOS up" was 11348 MB on two
+     * different phones and 11273 on a third, and the bar's next step (11406 MB) was never reached. So the total
+     * lies between 11348 and 11406; the line says "about".
+     */
+    static final int COPY_TOTAL_MB = 11400;
+    private static final java.util.regex.Pattern COPIED = java.util.regex.Pattern.compile("copying iOS \\((\\d+) MB\\)");
+
+    /** How much of the copy is done, in MB, from the helper's line; -1 when @text is another line. */
+    static long copiedMb(String text) {
+        java.util.regex.Matcher m = text == null ? null : COPIED.matcher(text.trim());
+        if (m == null || !m.matches()) {
+            return -1;
+        }
+        try {
+            return Long.parseLong(m.group(1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * The copy's line with the total and what is left (asked in A#374: "copying iOS (1199 MB)" said neither):
+     * "copying iOS (1199 of about 11400 MB, about 10200 MB left)". Any other line as it is.
+     */
+    static String copyText(String text) {
+        long done = copiedMb(text);
+        if (done < 0) {
+            return text;
+        }
+        long left = COPY_TOTAL_MB - done;
+        if (left < 100) {
+            return "copying iOS (" + done + " MB, nearly done)";
+        }
+        return "copying iOS (" + done + " of about " + COPY_TOTAL_MB + " MB, about " + (left + 50) / 100 * 100 + " MB left)";
+    }
+
+    /** The bar while the copy runs, from what is copied: 10 % at its start, 90 % at its end; @pct for any other line. */
+    static int copyPct(String text, int pct) {
+        long done = copiedMb(text);
+        return done < 0 ? pct : (int) Math.min(90, 10 + done * 80 / COPY_TOTAL_MB);
+    }
+
     private static Helper.Result buildRoot(Context c, List<Helper.Disk> disks, int cpus, File root, File ipsw, Progress p,
             BooleanSupplier cancelled, boolean allowNative, int ramMiB) throws IOException {
         return Helper.run(c, "build-root", disks, cpus, new File(work(c), "disk-job"), new Helper.Listener() {
@@ -606,7 +652,7 @@ final class PhoneSetup {
 
             @Override
             public void progress(int pct, String text) {
-                p.step("disk", pct, text);
+                p.step("disk", copyPct(text, pct), copyText(text));
                 // job-build-root.sh has unpacked the three images onto scratch ("copying iOS") and reads the
                 // IPSW no more. When the phone is short of room for the root disk still to come (~12.3 GB),
                 // the IPSW's blocks go now (truncated: QEMU still holds it open, an unlink would free
