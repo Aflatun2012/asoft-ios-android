@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout box;
     private final Panel p26 = new Panel(Guest.IOS26), p16 = new Panel(Guest.IOS16), pWatch = new Panel(Guest.WATCH);
-    private TextView hint, powerWarn, freeRamValue, setupScreenValue, wadbValue, setupWindowValue, updateValue, logsValue, footer, engineLog;
+    private TextView hint, powerWarn, freeRamValue, setupScreenValue, heatWaitValue, wadbValue, setupWindowValue, updateValue, logsValue, footer, engineLog;
     private LinearLayout updateBar, advanced;
     private TextView updateText, updateNote, updateGet, updateDismiss;
     /**
@@ -433,6 +433,7 @@ public class MainActivity extends Activity {
         LinearLayout settings = group(box, 0);
         freeRamValue = row(settings, "Free memory for iOS", v -> toggleFreeRam());
         setupScreenValue = row(settings, "Keep screen on during setup", v -> toggleSetupScreen());
+        heatWaitValue = row(settings, HoldRule.SWITCH_LABEL, v -> toggleHeatWait());
         wadbValue = row(settings, "Wireless debugging", v -> wirelessDebugging());
         ((View) wadbValue.getParent()).setVisibility(WirelessAdb.supported() ? View.VISIBLE : View.GONE);
         // (a system's own settings, its small window among them, are in its panel's menu; the setup's are here)
@@ -1594,6 +1595,7 @@ public class MainActivity extends Activity {
         boolean can = MemoryCleaner.supported(this);
         freeRamValue.setText(can ? MemoryCleaner.enabled(this) ? "On" : "Off" : "Pair first");
         setupScreenValue.setText(SetupService.keepScreen(this) ? "On" : "Off");
+        heatWaitValue.setText(SetupService.heatWait(this) ? "On" : "Off");
         setupWindowValue.setText(SmallWindow.label(SetupService.smallWindow(this)));
         int records = CrashReport.files(this).size();
         logsValue.setText(records == 0 ? "" : records == 1 ? "1 record" : records + " records");
@@ -1659,6 +1661,34 @@ public class MainActivity extends Activity {
                 .setMessage(SmallWindow.setupExplain())
                 .setPositiveButton(on ? "Turn off" : "Turn on", (d, w) -> {
                     SetupService.setSmallWindow(this, !on);
+                    showSettings();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /**
+     * The setups' wait for heat (HoldRule, SetupService.heatWait): a setup pauses while Android says "severe".
+     * Default on; off here, after a dialog that says what it costs, for a phone that reports severe while it is
+     * barely warm. A running setup follows the change at its next look.
+     */
+    private void toggleHeatWait() {
+        if (!SetupService.heatWait(this)) {
+            SetupService.setHeatWait(this, true);
+            showSettings();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Keep a setup running when the phone is hot?")
+                .setMessage("While a setup runs, the app pauses it when Android reports the phone's heat as \"severe\", "
+                        + "and goes on when the phone has cooled down. Some phones report severe while they are barely "
+                        + "warm, and their setup crawls for it.\n\n"
+                        + "With this off, a setup keeps running at severe heat: the phone gets hotter, Android slows it "
+                        + "down, and on a phone that is really hot a step can fail or the phone can switch itself off. "
+                        + "Take it out of its case and keep it out of the sun. At \"critical\" heat and above a setup "
+                        + "pauses either way.")
+                .setPositiveButton("Turn off", (d, w) -> {
+                    SetupService.setHeatWait(this, false);
                     showSettings();
                 })
                 .setNegativeButton("Cancel", null)

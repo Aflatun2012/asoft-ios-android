@@ -174,6 +174,24 @@ public class CrashTextTest {
     }
 
     @Test
+    public void aDiskHeldByAnotherQemuIsTheCauseNotTheExitCode() {
+        // A#480: QEMU's stderr as the report had it; the cause read "QEMU ended with exit code 1"
+        List<String> tail = Arrays.asList("--- the last 5 lines ---",
+                "libqemu.so: -drive file=<files>/ios16-user.qcow2,if=none,id=root,cache=none,format=qcow2: Failed to get \"write\" lock",
+                "Is another process using the image [<files>/ios16-user.qcow2]?",
+                "native-el0: enters 0 svc 0 fills 0 (failed 0) faults-injected 0 undef 0 mrs-emulated 0 brk 0 kicks 0 unsupported 0 tpidrro-patched 0",
+                "native-el0: stubs 8 spawned 0 bound 0 evictions 0 inval-waits 0 (slow 0, timeouts 0)",
+                "native-el0: time native 0 ms, trap handling 0 ms, entry 0 ms (wall since first vCPU 0 ms)");
+        assertEquals(CrashText.DISK_LOCKED, CrashText.cause(null, tail, 0x100));
+        assertTrue(CrashText.DISK_LOCKED, CrashText.DISK_LOCKED.contains("still in use by another QEMU"));
+        assertTrue(CrashText.diskLocked("qemu-img: Could not open 'x.qcow2': Failed to get shared \"write\" lock"));
+        assertFalse(CrashText.diskLocked("native-el0: stubs 8 spawned 0 bound 0"));
+        // a full phone is still the first thing said
+        assertEquals("the phone's storage was full", CrashText.cause(null, Arrays.asList(tail.get(1), "write failed: No space left on device"), 0x100));
+        assertEquals("QEMU ended with exit code 1", CrashText.cause(null, Collections.singletonList("fine"), 0x100));
+    }
+
+    @Test
     public void shortCauseOfTheOldFormatStyle() {
         String s = CrashText.shortCause(CAUSE_555);
         assertTrue(s, s.contains("renderCommandEncoderWithDescriptor:"));
@@ -393,6 +411,45 @@ public class CrashTextTest {
         // an unknown description is still shown raw
         assertEquals("Android closed it (something else)", CrashText.exitWords(CrashText.EXIT_OTHER, 0, "something else"));
         assertFalse(CrashText.makerKill(null));
+    }
+
+    @Test
+    public void realmeStopIsTheBatteryManager() {
+        // A#456 (realme RMX3852, power saving on): ApplicationExitInfo's description, as the report had it
+        String d = "[UNKNOWN] stop com.asoft.ios due to o-stop(40)";
+        assertTrue(CrashText.makerKill(d));
+        assertFalse(CrashText.makerClean(d));
+        String w = CrashText.exitWords(CrashText.EXIT_OTHER, 0, d);
+        assertTrue(w, w.contains("battery manager"));
+        assertTrue(w, w.contains("o-stop(40)"));
+        assertEquals(0, CrashText.exitWeight(CrashText.EXIT_OTHER, d));
+        assertEquals("The app was closed by Android while iOS 16 was running: " + w,
+                CrashText.appExitSummary(CrashText.EXIT_OTHER, 0, d, "iOS 16 was running"));
+    }
+
+    @Test
+    public void xiaomiCleanerIsNamed() {
+        // A#240, A#451 ("OneKeyClean") and A#441 ("OptimizationClean"): the descriptions as the reports had them
+        for (String d : new String[] {"OneKeyClean", "OptimizationClean"}) {
+            assertTrue(d, CrashText.makerClean(d));
+            String w = CrashText.exitWords(CrashText.EXIT_OTHER, 0, d);
+            assertTrue(w, w.startsWith("the phone's own cleaner closed it (" + d + ")"));
+            assertTrue(w, w.contains("recent apps"));
+            assertFalse(w, w.contains("battery manager"));
+            // not the user's own end, and no bug: a record only while something was going on
+            assertEquals(0, CrashText.exitWeight(CrashText.EXIT_OTHER, d));
+        }
+        // the family's other names go by the ending
+        assertTrue(CrashText.makerClean("LockScreenClean"));
+        assertTrue(CrashText.makerClean(" onekeyclean "));
+        // a swipe in the recent apps stays the user's own end
+        assertEquals(-1, CrashText.exitWeight(CrashText.EXIT_OTHER, "SwipeUpClean"));
+        // nothing of Android's own is taken for a cleaner
+        for (String d : new String[] {"remove task", "o-kill(6)", "something else", "cleaning up", "stop com.asoft.ios due to from pid 1234", ""}) {
+            assertFalse(d, CrashText.makerClean(d));
+        }
+        assertFalse(CrashText.makerClean(null));
+        assertEquals("Android closed it (something else)", CrashText.exitWords(CrashText.EXIT_OTHER, 0, "something else"));
     }
 
     // -- why QEMU ended, in a shortened link

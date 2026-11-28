@@ -18,6 +18,11 @@ package com.asoft.ios;
  *   - critical and worse: always hold, no limit (the phone is about to cut the apps itself).
  * A release is not undone for MIN_RUN_MS (a status flickering around a threshold does not stop and start the VM
  * twice a second). Battery: below 15 % and not charging holds until the charger is in (unchanged).
+ *
+ * The wait at severe can be switched off (Settings > "Pause setup when hot", SetupService.heatWait; on by default):
+ * four reports of phones held ten minutes at a time by a "severe" their users did not feel (A#419, A#446, A#460,
+ * A#479). The callers pass the status through seen(), which takes severe out when the switch is off; critical and
+ * worse hold whatever it says.
  */
 final class HoldRule {
     static final int SEVERE = 3, CRITICAL = 4;
@@ -45,13 +50,27 @@ final class HoldRule {
             if (why == Why.BATTERY) {
                 return "Paused: the battery is low and the phone is not charging. Plug in the charger and it goes on.";
             }
-            return "Paused: the phone is hot (Android says: " + thermalName(thermal) + "). It goes on by itself when it cools down.";
+            return "Paused: the phone is hot (Android says: " + thermalName(thermal) + "). It goes on by itself when it cools down."
+                    + (thermal < CRITICAL ? " " + SWITCH_HINT : "");
         }
 
         /** The same for the app's log. */
         String log() {
             return why == Why.BATTERY ? "the battery is low" : "the phone is hot, thermal " + thermal + " (" + thermalName(thermal) + ")";
         }
+    }
+
+    /** The settings row that switches the wait at severe off (MainActivity), and what a hold at severe says about it. */
+    static final String SWITCH_LABEL = "Pause setup when hot";
+    static final String SWITCH_HINT = "Settings > " + SWITCH_LABEL + " turns this wait off.";
+
+    /**
+     * The status a rule decides on. With the wait for heat switched off (@heatWait false), severe counts as moderate:
+     * nothing holds at it, and a hold that is on ends at the next look. Critical and worse stay as they are (the
+     * phone is about to cut the apps itself), and so does everything cooler.
+     */
+    static int seen(int thermal, boolean heatWait) {
+        return heatWait || thermal != SEVERE ? thermal : SEVERE - 1;
     }
 
     private final boolean bounded;

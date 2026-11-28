@@ -258,6 +258,13 @@ final class AppExit {
             } catch (RuntimeException e) {
                 AppLog.note(a, "app exit check: " + e);
             }
+            try {
+                // a QEMU the process before left running holds its guest's memory and disk (A#480): ended here,
+                // after the record of that process's end, which reads the run's logs as they were
+                LeftoverQemu.endAll(a, "at the app's start");
+            } catch (RuntimeException e) {
+                AppLog.note(a, "leftover check: " + e);
+            }
         }, "app-exit-check");
         t.setDaemon(true);
         t.start();
