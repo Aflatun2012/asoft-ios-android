@@ -130,6 +130,11 @@ Ran a test build on their own phone and sent the result back:
 | A zip or gzip picked as the setup file is named as such | 0.1.8 | rskhsk455-create (#413, #414) |
 | The known DataMigration stall ends two hours after it begins, with launchd's log in its record | 0.1.8 | gaijin213 (#16), Hubitski (#65) |
 | iOS 27 inside the app without root, asked for as "XNU like UML" | 0.1.8 | realahmed7777 (#248) |
+| iOS 16's disk build no longer shrinks its helper to 1 GB, where the copy never finished | 0.1.8 | mariobg099-svg (#144), 7ptcm7s59v-netizen (#374), tangtang585 (#433), neonjava (#481) |
+| The disk build's copy line shows the total and what is left | 0.1.8 | 7ptcm7s59v-netizen (#374) |
+| A setup can go on when Android calls the phone hot (a switch in Settings) | 0.1.8 | MythicalSHUB (#419), enzomanoelsantosaraujo15-star (#446, #449), Lucidik (#479) |
+| A close by the phone's own battery manager or cleaner is named as that | 0.1.8 | LP772286 (#240), only-about-tech16 (#441), mrafihariyanto8-lang (#451), wrusbi (#456) |
+| An iOS left running by an earlier run of the app no longer blocks the next start | 0.1.8 | 43l0v3k (#480) |
 | Windows: a stop when the GPU is lost | 0.3.1 | senna1992 (asoft-ios #12) |
 | Windows: WSL without a distro counts as installed | 0.3.1 | stormerxd (asoft-ios #6), cchunk357 (asoft-ios #11) |
 | Windows: the disk check repeats until it is clean | 0.3.1 | Superedsyt (asoft-ios #13) |
