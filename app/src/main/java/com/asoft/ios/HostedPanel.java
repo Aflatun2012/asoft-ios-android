@@ -29,7 +29,10 @@ import java.util.Locale;
  * is; while the mode runs it opens the screen (HostedScreenActivity) and stops it. Follows the service and the files
  * itself while its window shows, so MainActivity only adds it. A line under the state says how much room iOS 27's Data store
  * takes and how much the phone has left (HostedData), and the "⋯" corner of the head row erases the iPhone: the Data store goes, so
- * iOS 27 starts as new, while its image set stays. As under the other systems, "Report this crash" shows while an end of its own
+ * iOS 27 starts as new, while its image set stays. A set that is whole but was made with other pins than this build's (an app
+ * update brought a new kernel kit or seed job: HostedCurrency) is shown as "Update needed" with what is not this build's in plain
+ * words, and the button runs its update (HostedUpdate, in the setup's service) instead of a start; once an update did not finish,
+ * the "⋯" corner offers the start without it. As under the other systems, "Report this crash" shows while an end of its own
  * stands (CrashReport.captureHosted) and the works report's line while its offer does (WorksReport).
  */
 final class HostedPanel extends LinearLayout {
@@ -49,6 +52,10 @@ final class HostedPanel extends LinearLayout {
     private boolean ready;
     /** The primary button opens Set up (there is nothing to start: the set is missing or being made). */
     private boolean opensSetup;
+    /** The primary button runs the set's update: the set is whole but not this build's (HostedCurrency), and nothing starts before it. */
+    private boolean opensUpdate;
+    /** What the last check found about the set and this build's pins (PhoneSetupHosted.updateState); null before the first. */
+    private PhoneSetupHosted.UpdateState update;
     /** What the last check found about this phone (HostedDevice.check) and about Android's child process limit (HostedPhantom). */
     private HostedGate.Verdict verdict;
     private HostedPhantom.State limit;
@@ -220,6 +227,8 @@ final class HostedPanel extends LinearLayout {
             String pending = CrashReport.pendingId(activity, HostedService.OS);
             CrashReport.Record rec = pending == null ? null : had != null && pending.equals(had.id) ? had
                     : CrashReport.pendingFor(activity, HostedService.OS);
+            // the set against this build's pins; first, because it also finishes what a kill left of an update before the set is read
+            PhoneSetupHosted.UpdateState us = PhoneSetupHosted.updateState(activity);
             HostedImage.Check image = HostedImage.check(HostedRun.image(root));
             boolean filesIn = PhoneSetupHosted.installed(activity);
             String state = HostedService.state();
@@ -237,6 +246,7 @@ final class HostedPanel extends LinearLayout {
                 dataBytes = data;
                 dataThere = there;
                 freeBytes = free;
+                update = us;
                 crash = rec;
                 report.setVisibility(rec == null ? GONE : VISIBLE);
                 apply(state, image, engine, filesIn);
@@ -274,6 +284,7 @@ final class HostedPanel extends LinearLayout {
         if (up) {
             ready = true;
             opensSetup = false;
+            opensUpdate = false;
             problem = "";
             setStatus(stopping || starting ? Ui.ORANGE : Ui.GREEN, stopping ? "Stopping…" : starting ? "Starting…" : "Running");
             detail.setText(stopping ? "xnuhost ends its tasks and syncs the Data store."
@@ -286,11 +297,14 @@ final class HostedPanel extends LinearLayout {
         } else if (setupRuns()) {
             // the setup that makes the set runs: how far it is, and the button opens its page
             SetupService.State s = SetupService.state;
-            String progress = SetupState.runningHosted(activity);
+            // (an update of a finished set has no step count: every step of the set is done, it makes two or three of them again)
+            boolean updating = SetupService.hostedUpdate();
+            String progress = updating ? null : SetupState.runningHosted(activity);
             ready = false;
             opensSetup = true;
+            opensUpdate = false;
             problem = "";
-            setStatus(Ui.ORANGE, s.paused ? "Paused" : "Setting up");
+            setStatus(Ui.ORANGE, s.paused ? "Paused" : updating ? HostedUpdate.RUNNING : "Setting up");
             String now = s.held && s.holdNote != null ? s.holdNote : s.text;
             detail.setText((progress == null ? "" : progress) + (now.isEmpty() ? "" : (progress == null ? "" : "\n") + now));
             primary.setText("Show");
@@ -301,6 +315,7 @@ final class HostedPanel extends LinearLayout {
             // before the first check (it runs off the UI thread)
             ready = false;
             opensSetup = false;
+            opensUpdate = false;
             problem = "";
             setStatus(0xff48484a, "Checking…");
             detail.setText("");
@@ -318,21 +333,31 @@ final class HostedPanel extends LinearLayout {
             } else if (why == null && !engine) {
                 why = "The engine (" + HostedRun.ENGINE + ") is not in this build.";
             }
+            // the set is whole and this phone can run it, but its kernel or seed is not the one this build makes: the update
+            // comes before a start (unless the user chose to start without it, after one that did not finish)
+            PhoneSetupHosted.UpdateState us = update;
+            boolean needsUpdate = why == null && us != null && us.needed() && !us.waived;
+            if (needsUpdate) {
+                why = HostedUpdate.panelText(us.action, us.plan, us.unfinished == null ? null : firstLines(us.unfinished, 2));
+            }
             ready = why == null;
             opensSetup = needsSet;
+            opensUpdate = needsUpdate;
             problem = why == null ? "" : why;
-            setStatus(0xff48484a, ready ? "Ready" : "Not ready");
+            setStatus(needsUpdate ? Ui.ORANGE : 0xff48484a, needsUpdate ? HostedUpdate.STATUS : ready ? "Ready" : "Not ready");
+            // what about a set that starts is not this build's and stays so (a seed held for the iPhone's data, a kernel of the user's)
+            String setNote = ready && us != null ? HostedUpdate.readyNote(us.action, us.waived) : null;
             String what = image.ok ? image.name + " · " + HostedImage.gb(image.bytes) + "\n" + dataText(false, "", "\n") : "";
             // a phone that passes the gate but was not tried says so; and Android's child process limit, which Start deals with
             String note = ready && verdict != null && verdict.note != null ? "\n" + verdict.note : "";
             String warn = ready ? HostedLimitText.panelWarning(limit) : null;
             detail.setText((why != null ? why : what + String.format(Locale.ROOT,
                     "Starts with a boot: the first picture after about a minute, the home screen after about three. RAM %d GB.",
-                    HostedPrefs.ramMiB(activity) / 1024) + note + (warn == null ? "" : "\n" + warn))
+                    HostedPrefs.ramMiB(activity) / 1024) + note + (warn == null ? "" : "\n" + warn) + (setNote == null ? "" : "\n" + setNote))
                     + (last.isEmpty() ? "" : "\n" + last));
             // a phone that is out gets "Check again": the engine's check is kept per app version, engine and OS build
-            primary.setText(needsSet ? "Set up" : ready ? "Start" : "Check again");
-            fillPrimary(!ready && !needsSet);
+            primary.setText(needsSet ? "Set up" : needsUpdate ? HostedUpdate.BUTTON : ready ? "Start" : "Check again");
+            fillPrimary(!ready && !needsSet && !needsUpdate);
             stop.setVisibility(GONE);
             device.show(null, ready, false);
         }
@@ -387,6 +412,10 @@ final class HostedPanel extends LinearLayout {
             activity.startActivity(new Intent(activity, SetupActivity.class).putExtra(SetupActivity.EXTRA_HOSTED, true));
             return;
         }
+        if (opensUpdate) {
+            startUpdate();
+            return;
+        }
         if (!ready) {
             // not ready: the checks run again, the engine's kept answer forgotten (HostedDevice.recheck), and the panel says what is
             // still wrong; the reasons are in its detail line
@@ -415,6 +444,48 @@ final class HostedPanel extends LinearLayout {
             default:
                 chooseMode();
         }
+    }
+
+    /**
+     * The set's update (PhoneSetupHosted.update, in the setup's service): its kernel, or its seed, made again for this build
+     * beside the set and put in place in one go. The panel follows it as it follows a setup; a Cancel or a failure leaves iOS 27
+     * as it was.
+     */
+    private void startUpdate() {
+        if (HostedService.running() || Guest.running() || Guest.setupOwns() || SetupService.busy()) {
+            Toast.makeText(activity, "Only one iOS at a time: turn the other off first", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            SetupService.startHostedUpdate(activity);
+        } catch (RuntimeException e) {
+            Toast.makeText(activity, "The update could not be started: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+        check();
+    }
+
+    /**
+     * "Start without the update", offered in the menu once an update did not finish (it failed or was cancelled): the old set
+     * still starts, and a phone that cannot fetch the kernel files must not lose iOS 27 to an app update. The choice holds for
+     * what was found (PhoneSetupHosted.waive) and the start goes on at once.
+     */
+    private void askWaive(PhoneSetupHosted.UpdateState us) {
+        new AlertDialog.Builder(activity)
+                .setTitle(HostedUpdate.WAIVE_TITLE)
+                .setMessage(HostedUpdate.WAIVE_TEXT)
+                .setPositiveButton(HostedUpdate.WAIVE_YES, (d, w) -> {
+                    if (!opensUpdate) {
+                        return;         // the panel moved on while the question stood (an update began, the set changed)
+                    }
+                    PhoneSetupHosted.waive(activity, us);
+                    // the update was all that stood before a start (opensUpdate says so)
+                    opensUpdate = false;
+                    ready = true;
+                    primaryAction();
+                    check();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private StartChoice.Mode keptMode() {
@@ -725,6 +796,22 @@ final class HostedPanel extends LinearLayout {
     private void showMenu() {
         PopupMenu m = new PopupMenu(activity, menu, Gravity.END);
         final StartChoice.Mode kept = keptMode();
+        // a set that is not this build's: the update itself once the user starts without it (the button is Start then), and the
+        // way past an update that did not finish
+        final PhoneSetupHosted.UpdateState us = update;
+        if (us != null && us.needed() && !setupRuns() && !HostedService.running()) {
+            if (us.waived) {
+                m.getMenu().add(0, 7, 0, HostedUpdate.MENU_UPDATE).setOnMenuItemClickListener(i -> {
+                    startUpdate();
+                    return true;
+                });
+            } else if (us.unfinished != null) {
+                m.getMenu().add(0, 8, 0, HostedUpdate.WAIVE_ITEM).setOnMenuItemClickListener(i -> {
+                    askWaive(us);
+                    return true;
+                });
+            }
+        }
         m.getMenu().add(0, 4, 0, StartChoice.switchLabel(kept));
         // the rooted mode's own screen (set up, status, logs, the Data store fix): where root is in play
         if (kept == StartChoice.Mode.ROOTED || new RootedPrefs(activity).grantedBefore()) {
@@ -825,7 +912,9 @@ final class HostedPanel extends LinearLayout {
         }
         new AlertDialog.Builder(activity)
                 .setTitle("Erase iOS 27's iPhone?")
-                .setMessage(HostedData.eraseMessage(dataBytes))
+                // (a seed that was held for this iPhone's data is made again once the data is gone: said before, not after)
+                .setMessage(HostedData.eraseMessage(dataBytes)
+                        + (update != null && update.action != null && update.action.seedHeld ? "\n\n" + HostedUpdate.ERASE_NOTE : ""))
                 .setPositiveButton("Erase", (d, w) -> erase())
                 .setNegativeButton("Cancel", null)
                 .show();

@@ -59,6 +59,41 @@ final class HostedSeedJob {
         return new File(root, "setup/seedjob");
     }
 
+    /** The file beside the job's reports that keeps the recipe the seed was made by (setup/seed/recipe). */
+    static final String RECIPE = "recipe";
+
+    /**
+     * What the seed job is made of, as one SHA-256: its script with the placeholders filled from the plan, the kit's files
+     * (kit.sums) and the OS image it reads (the pin of os.img). The same recipe gives the same job, so a set whose seed was
+     * made by this recipe is this build's, whatever came out of the helper VM (HostedCurrency); a build that changes the
+     * script, a constant, the kit or the image has another one. The prelude is not in it: every job of the app starts with
+     * it, and a change made there for another system must not make every iOS 27 seed look old.
+     */
+    static String recipe(String script, HostedSetupPlan plan) throws IOException {
+        HostedSetupPlan.Kit kit = plan.needKit();
+        String text = "asoft hosted27 seed recipe 1\n" + fill(script, vars(plan)) + "\n-- kit\n" + kitSums(kit) + "-- os\n"
+                + plan.file("os.img").sha256 + "\n";
+        try {
+            return HostedHashList.hex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** The recipe the set's seed was made by, as the job that made it recorded it in @keep; null when there is no record. */
+    static String madeRecipe(File keep) {
+        File f = new File(keep, RECIPE);
+        try {
+            if (!f.isFile() || f.length() > 200) {
+                return null;
+            }
+            String s = new String(Files.readAllBytes(f.toPath()), StandardCharsets.US_ASCII).trim();
+            return s.matches("[0-9a-f]{64}") ? s : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     // -- the pure parts -------------------------------------------------------------------------------------
 
     /** The job script's placeholders ({BUILD} ...) and what the plan fills them with. */
@@ -368,19 +403,30 @@ final class HostedSeedJob {
     /**
      * Puts a checked answer in its place: overlay/ replaces image/overlay, data.seed becomes image/data.seed (a rename: the
      * out folder is on the same file system), seed.json and hook-info.json go to @keep for the manifest step. The reports go
-     * first and the seed last, so that a stop in between leaves a set the manifest step will not accept.
+     * first and the seed last, so that a stop in between leaves a set the manifest step will not accept. @recipe (the job's,
+     * recipe(); null: none is kept, and one an earlier seed left goes) is written beside the reports before the seed lands,
+     * so that the record never names a seed it is not of.
      */
-    static void place(File dir, File image, File keep) throws IOException {
+    static void place(File dir, File image, File keep, String recipe) throws IOException {
         File sw = new File(dir, SEEDWORK);
         keep.mkdirs();
+        new File(keep, RECIPE).delete();
         for (String n : new String[] {"seed.json", "hook-info.json"}) {
             Files.move(new File(sw, n).toPath(), new File(keep, n).toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        if (recipe != null) {
+            Files.write(new File(keep, RECIPE).toPath(), (recipe + "\n").getBytes(StandardCharsets.US_ASCII));
         }
         image.mkdirs();
         File overlay = new File(image, "overlay");
         HostedSetupCore.deleteTree(overlay);
         Files.move(new File(sw, "overlay").toPath(), overlay.toPath());
         Files.move(new File(sw, "data.seed").toPath(), new File(image, "data.seed").toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** The same with no recipe to keep. */
+    static void place(File dir, File image, File keep) throws IOException {
+        place(dir, image, keep, null);
     }
 
     // -- the job --------------------------------------------------------------------------------------------
@@ -407,6 +453,15 @@ final class HostedSeedJob {
      * way it ends.
      */
     static void run(Context c, HostedSetupCore.Env e, int cpus) throws IOException {
+        run(c, e, cpus, HostedSetupCore.image(e.root), keep(e.root));
+    }
+
+    /**
+     * As above, with the answer placed in @toImage (data.seed, overlay/) and @toKeep (the reports and the recipe) instead of the
+     * set and setup/seed: an update of a finished set makes its seed beside the set and puts it in place later, in one go
+     * (HostedUpdate). The OS image and the kit are read from where they always are.
+     */
+    static void run(Context c, HostedSetupCore.Env e, int cpus, File toImage, File toKeep) throws IOException {
         HostedSetupPlan plan = e.plan;
         plan.needSeed();
         HostedSetupPlan.Kit kit = plan.needKit();
@@ -438,7 +493,9 @@ final class HostedSeedJob {
         File inTar = new File(jd, "in.tar"), outRaw = new File(jd, "out.raw"), scratch = new File(jd, "scratch.qcow2");
         File unpacked = new File(jd, "out");
         try {
-            TarIo.write(inTar, inFiles(asset(c, "setup/phone/prelude.sh"), asset(c, "setup/phone/jobs/" + JOB + ".sh"), plan, kitDir));
+            String script = asset(c, "setup/phone/jobs/" + JOB + ".sh");
+            String recipe = recipe(script, plan);
+            TarIo.write(inTar, inFiles(asset(c, "setup/phone/prelude.sh"), script, plan, kitDir));
             try (RandomAccessFile r = new RandomAccessFile(outRaw, "rw")) {
                 r.setLength(OUT_BYTES);
             }
@@ -496,8 +553,8 @@ final class HostedSeedJob {
             // whether this phone's seed is the PC build's: a note for the log, never a stop (an unexplained difference is for later)
             String same = compareWithReference(plan, answer.seedSha256, answer.seedBytes, answer.overlay);
             e.progress.log(same);
-            AppLog.note(c, "setup-hosted: seed " + same);
-            place(unpacked, image, keep(e.root));
+            AppLog.note(c, "setup-hosted: seed " + same + "; recipe " + recipe.substring(0, 12));
+            place(unpacked, toImage, toKeep, recipe);
             e.progress.step(STEP, 100, "The seed is made");
         } finally {
             // (on a failure too: the first runs of a new job are read from it)

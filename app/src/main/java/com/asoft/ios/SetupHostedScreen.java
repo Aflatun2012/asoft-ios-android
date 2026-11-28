@@ -105,6 +105,16 @@ final class SetupHostedScreen {
 
     /** "Cancel the install?" for iOS 27's setup: its own Cancel and the setup notification's (SetupActivity). */
     void askCancel() {
+        if (SetupService.hostedUpdate()) {
+            // an update of a finished set: a Cancel drops what it made so far and leaves iOS 27 as it was
+            new android.app.AlertDialog.Builder(a)
+                    .setTitle(HostedUpdate.CANCEL_TITLE)
+                    .setMessage(HostedUpdate.CANCEL_TEXT)
+                    .setPositiveButton(HostedUpdate.CANCEL_YES, (d, w) -> SetupService.cancel(a, SetupService.HOSTED27))
+                    .setNegativeButton("Keep going", null)
+                    .show();
+            return;
+        }
         new android.app.AlertDialog.Builder(a)
                 .setTitle("Cancel the install?")
                 .setMessage("What was downloaded and made so far is deleted.")
@@ -204,7 +214,14 @@ final class SetupHostedScreen {
         boolean mine = SetupService.HOSTED27.equals(s.target);
         if (s.running && mine) {
             switch (PauseAfter.tap(s.paused, SetupService.pausable(s.step), s.pauseAfter)) {
-                case RESUME: SetupService.startHosted(a); break;
+                case RESUME:
+                    // (the service goes on with what it was running: the setup, or an update of the finished set)
+                    if (SetupService.hostedUpdate()) {
+                        SetupService.startHostedUpdate(a);
+                    } else {
+                        SetupService.startHosted(a);
+                    }
+                    break;
                 case PAUSE: SetupService.pause(a); break;
                 case PAUSE_AFTER: SetupService.pauseAfter(a); break;
                 default: SetupService.dropPauseAfter(a); break;
@@ -386,6 +403,9 @@ final class SetupHostedScreen {
         String stateLine;
         if (removing) {
             stateLine = "Removing…";
+        } else if (running && SetupService.hostedUpdate()) {
+            // an update of the finished set (the home panel starts it): no step count, the set's steps are all done
+            stateLine = s.paused ? "Paused" : HostedUpdate.RUNNING;
         } else if (there && !setOk) {
             // every step is done: the set is whole unless a file has gone since, and the check says which (not yet: "Checking…")
             stateLine = img == null ? "Checking…" : HostedSetupText.notWhole(img.problem);
@@ -510,7 +530,9 @@ final class SetupHostedScreen {
             String key = PhoneSetupHosted.GROUP + ":" + st[0];
             TextView t = stepRows.get(key);
             boolean fetchStep = "fetch".equals(st[0]);
-            if (PhoneSetupHosted.done(a, st[0])) {
+            // (an update runs steps that are done: the one it is at shows as running)
+            boolean again = running && key.equals(s.step) && SetupService.hostedUpdate();
+            if (PhoneSetupHosted.done(a, st[0]) && !again) {
                 t.setText("✓  " + st[1]);
                 t.setTextColor(GREEN);
             } else if (running && key.equals(s.step)) {

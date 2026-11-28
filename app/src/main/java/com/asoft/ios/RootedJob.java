@@ -480,6 +480,12 @@ final class RootedJob {
             if (busy != null) {
                 throw new Failed(busy);
             }
+            // the image set is the app's, shared with the mode without root: one made with other pins than this build's
+            // waits for its update (the iOS 27 panel offers it), here as there
+            String update = PhoneSetupHosted.startRefusal(app);
+            if (update != null) {
+                throw new Failed(update);
+            }
             final String render = new RootedPrefs(app).render();
             Mine mine = mine(app);
             must(root, RootedLauncher.Verb.SETUP, new ArrayList<String>(), null, 180_000);

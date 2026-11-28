@@ -52,6 +52,12 @@ import com.asoft.ios.HostedSetupPlan.Member;
  *   setup/kernelkit/  the kernel kit, unpacked (setup/kernelkit.tar until it is), until the kernel is made
  *   import/       the kernel the user brought (kernel.kc, kernel.kc.hashes), until the kernel step takes it; the helper kit's or the
  *                 kernel kit's tar under the release's file name, which is taken instead of the download
+ *   kernel.own    the SHA-256 of a kernel the user brought, once the kernel step took it in (ownKernel): what tells a set's own
+ *                 kernel from one an earlier build made (HostedCurrency)
+ *   setup/update/ what an update of a finished set made again, until it is put in place in one go (HostedUpdate)
+ *
+ * An update (HostedUpdate.run) uses two of these steps on a folder that is not the set: the kernel made into its stage
+ * (kernelFromKit) and the manifest written for the set as it will be (updateManifest).
  */
 final class HostedSetupCore {
     private HostedSetupCore() {}
@@ -105,6 +111,11 @@ final class HostedSetupCore {
          * environment cannot (a PC test without one), and the kernel step falls back to the kernel the user brings.
          */
         volatile KernelJob kernelJob;
+        /**
+         * Makes the Data seed and the overlay somewhere else than the set (the shell's: the helper VM), for an update of a
+         * finished set. Null: this environment cannot (the setup's own seed step does not go through it).
+         */
+        volatile SeedJob seedJob;
 
         Env(File root, HostedSetupPlan plan, PhoneSetup.Progress progress, BooleanSupplier cancelled, IpswFetch[] current,
                 Unpack.KeySource keys, Unpack.Hole hole, Consumer<String> clearDone, String url) {
@@ -126,6 +137,14 @@ final class HostedSetupCore {
      */
     interface KernelJob {
         void make(Env e, File kitDir, File to) throws IOException;
+    }
+
+    /**
+     * The seed job for an update: runs over the set's os.img and the unpacked kit (setup/kit) and leaves, checked against its own
+     * sums, data.seed and overlay/ in @toImage and seed.json, hook-info.json and the recipe in @toKeep. Nothing of the set is written.
+     */
+    interface SeedJob {
+        void make(Env e, File toImage, File toKeep) throws IOException;
     }
 
     /** Opens the kit tar from somewhere that is not a url or a path (Env.kitStream). */
@@ -761,6 +780,8 @@ final class HostedSetupCore {
         long size = Math.max(1, ik.length());
         HostedKernelImport.Taken t = HostedKernelImport.take(ik, il.isFile() ? il : null, image, e.plan.chunk, e.plan.build,
                 done -> e.progress.step(KERNEL, (int) Math.min(99, 100 * done / size), "Taking in the kernel"), e.cancelled);
+        // (before the copies go: a kill in between leaves the record with the kernel it is of)
+        recordOwnKernel(e.root, t.sha256);
         ik.delete();
         il.delete();
         imp.delete();
@@ -769,8 +790,35 @@ final class HostedSetupCore {
         e.progress.step(KERNEL, 100, "The kernel is in place");
     }
 
+    /** files/hosted27/kernel.own: beside the set, not in it (the set's files are listed) nor in setup/ (a Cancel empties that and keeps the kernel). */
+    static File ownKernelFile(File root) {
+        return new File(root, "kernel.own");
+    }
+
+    private static void recordOwnKernel(File root, String sha256) throws IOException {
+        Files.write(ownKernelFile(root).toPath(), (sha256 + "\n").getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /**
+     * The SHA-256 of the kernel the user brought and the kernel step took in, or null when there is no such record (a kernel
+     * the phone made, or a set from before the record was kept). HostedCurrency compares it with the set's kernel: a set whose
+     * kernel is this one is the user's own and no update replaces it.
+     */
+    static String ownKernel(File root) {
+        File f = ownKernelFile(root);
+        try {
+            if (!f.isFile() || f.length() > 200) {
+                return null;
+            }
+            String s = new String(Files.readAllBytes(f.toPath()), StandardCharsets.US_ASCII).trim();
+            return s.matches("[0-9a-f]{64}") ? s : null;
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
     /** What the kernel job leaves between runs: the unpacked kit, its tar and the checked result waiting to be taken in. Not the user's tar in import/. */
-    private static void dropKernelJob(Env e) {
+    static void dropKernelJob(Env e) {
         deleteTree(HostedKit.kernelDir(e.root));
         deleteTree(HostedKit.kernelTar(e.root));
         deleteTree(HostedKernelJob.made(e.root));
@@ -783,6 +831,16 @@ final class HostedSetupCore {
      * taken in leaves it there, and the next run checks it again and takes it in without the kit or the job. A result that fails the pins goes at once.
      */
     private static void kernelFromKit(Env e, File image) throws IOException {
+        kernelFromKit(e, image, true);
+    }
+
+    /**
+     * As above into @image: the set's image folder (the setup's kernel step), or the stage of an update of a finished set, whose
+     * own kernel must stay where it is until everything is made. @finish: the kernel is where it belongs, so the job's leftovers
+     * go, the record of a brought kernel with them, and the step says it is done; an update passes false and drops them itself
+     * once its files are in place (HostedUpdate), so that one that was stopped before that finds the checked kernel waiting.
+     */
+    static void kernelFromKit(Env e, File image, boolean finish) throws IOException {
         File made = HostedKernelJob.made(e.root);
         File mk = new File(made, HostedKernelImport.KERNEL), ml = new File(made, HostedKernelImport.HASHES);
         boolean checked = false;
@@ -827,6 +885,11 @@ final class HostedSetupCore {
         }, e.cancelled);
         e.progress.log("kernel.kc: " + t.size + " bytes, SHA-256 " + t.sha256 + "; made on this phone from Apple's kernelcache"
                 + (t.listChecked ? ", its hash list matches" : ""));
+        if (!finish) {
+            return;
+        }
+        // the set's kernel is the phone's own make now, whatever was brought before
+        ownKernelFile(e.root).delete();
         dropKernelJob(e);
         e.progress.step(KERNEL, 100, "The kernel is in place");
     }
@@ -956,5 +1019,83 @@ final class HostedSetupCore {
         }
         e.progress.log("manifest.json: " + text.length + " bytes, " + c.files + " files, " + HostedImage.gb(c.bytes));
         e.progress.step(MANIFEST, 100, "The image set is whole (" + c.files + " files)");
+    }
+
+    /**
+     * The manifest of the set as an update will leave it (HostedUpdate.run), written to @stage/manifest.json: made as manifest()
+     * makes it, from this plan and the files as they will be, each taken from @stage (what the update made again, laid out as the
+     * set is) when it is there and from the set when it is not. Nothing in the set is written.
+     *
+     * A seed that stays keeps the words the set's own manifest has for it: its entry's format, root and counts, and the whole
+     * tweaks block (they name the hook that made that seed, and this plan's hook may be another). And it must still be the file
+     * that manifest lists. The guest's kernel keeps the seed's SHA-256 in the Data store and starts the iPhone over (the store is
+     * erased) when the set's seed is another one (OneiOS's oneios_hosted_data_seed), so a manifest with another seed hash is
+     * never written over a seed that stays: the update stops instead. A seed the update made again brings its own reports,
+     * from @stageKeep (seed.json, hook-info.json).
+     */
+    static void updateManifest(Env e, File stage, File stageKeep) throws IOException {
+        HostedSetupPlan.ManifestPins pins = e.plan.needManifest();
+        File image = image(e.root);
+        stopCheck(e);
+        e.progress.step(MANIFEST, 0, "Reading what the set is made of");
+        boolean newSeed = new File(stage, pins.dataSeed).isFile(), newKernel = new File(stage, pins.kernel).isFile();
+        File seedBase = newSeed ? stage : image, kernelBase = newKernel ? stage : image;
+        File seed = new File(seedBase, pins.dataSeed), kernel = new File(kernelBase, pins.kernel), list = new File(kernelBase, pins.kernel + ".hashes");
+        List<File> overlay = new ArrayList<>();
+        listFiles(seedBase, new File(seedBase, "overlay"), overlay);
+        long total = 0;
+        for (File f : new File[] {seed, kernel, list}) {
+            if (!f.isFile()) {
+                throw new IOException(f.getName() + " is missing from " + (f.getParentFile().equals(image) ? "the image set" : "what the update made"));
+            }
+            total += f.length();
+        }
+        for (File f : overlay) {
+            total += f.length();
+        }
+        Hashed h = new Hashed(e, total);
+        HostedManifest.FileFact seedFact = h.fact(seedBase, seed), kernelFact = h.fact(kernelBase, kernel), listFact = h.fact(kernelBase, list);
+        List<HostedManifest.FileFact> overlayFacts = new ArrayList<>();
+        for (File f : overlay) {
+            overlayFacts.add(h.fact(seedBase, f));
+        }
+        Map<String, Object> seedInfo, hookInfo, tweaks = null;
+        if (newSeed) {
+            seedInfo = readObject(new File(stageKeep, "seed.json"));
+            hookInfo = readObject(new File(stageKeep, "hook-info.json"));
+        } else {
+            HostedCurrency.SetFacts old = HostedCurrency.read(image);
+            if (old.problem != null || old.seed == null || old.seedInfo == null || old.tweaks == null) {
+                throw new IOException("The set's own manifest does not say what its Data seed is ("
+                        + (old.problem != null ? old.problem : "no usable entry for the seed or its hook")
+                        + "): the update cannot keep that seed, and nothing was changed");
+            }
+            if (old.seed.size != seedFact.size || !old.seed.sha256.equals(seedFact.sha256)) {
+                throw new IOException("data.seed is not the file the set's manifest lists (" + seedFact.size + " bytes, SHA-256 "
+                        + seedFact.sha256.substring(0, 16) + "...; listed " + old.seed.size + " bytes, " + old.seed.sha256.substring(0, 16)
+                        + "...): nothing was changed. iOS 27 starts an iPhone over when its seed is another one.");
+            }
+            seedInfo = old.seedInfo;
+            tweaks = old.tweaks;
+            hookInfo = null;
+            Object info = tweaks.get("info");
+            if (info instanceof Map) {
+                hookInfo = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> en : ((Map<?, ?>) info).entrySet()) {
+                    hookInfo.put(String.valueOf(en.getKey()), en.getValue());
+                }
+            }
+        }
+        byte[] text = HostedManifest.build(e.plan,
+                new HostedManifest.Facts(seedFact, seedInfo, kernelFact, listFact, overlayFacts, hookInfo, tweaks));
+        File out = new File(stage, HostedImage.MANIFEST), part = new File(stage, HostedImage.MANIFEST + ".part");
+        try (FileOutputStream o = new FileOutputStream(part)) {
+            o.write(text);
+            o.getFD().sync();
+        }
+        Files.move(part.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        e.progress.log("the updated manifest.json: " + text.length + " bytes; kernel SHA-256 " + kernelFact.sha256 + (newKernel ? " (made again)" : " (kept)")
+                + ", seed SHA-256 " + seedFact.sha256 + (newSeed ? " (made again)" : " (kept)"));
+        e.progress.step(MANIFEST, 96, "The new manifest is written");
     }
 }

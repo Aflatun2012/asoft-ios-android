@@ -169,6 +169,10 @@ final class SetupState {
 
     /** The home panel's and the setup page's progress text of iOS 27's running setup: "step 2 of 4, 42%", else null. */
     static String runningHosted(Context c) {
+        if (SetupService.hostedUpdate()) {
+            // an update of a finished set makes two or three of its steps again: there is no "step n of 8" to say
+            return null;
+        }
         return progress(planHosted(c, false), SetupService.state.pct);
     }
 

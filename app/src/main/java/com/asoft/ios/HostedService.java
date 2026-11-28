@@ -275,9 +275,17 @@ public class HostedService extends Service {
             return "Only one iOS at a time: " + (SetupService.busy() ? "a setup is running" : Guest.osName(Guest.os(this)) + " is running");
         }
         File root = HostedRun.root(this);
+        // (an update a kill cut short is finished before the set is read)
+        PhoneSetupHosted.settle(this);
         HostedImage.Check image = HostedImage.check(HostedRun.image(root));
         if (!image.ok) {
             return image.problem;
+        }
+        // a set made with other pins than this build's waits for its update, which the panel offers (an adb-driven start and a
+        // stale panel meet this; the user's "start without it" lets it through)
+        String update = PhoneSetupHosted.startRefusal(this);
+        if (update != null) {
+            return update;
         }
         String engine = HostedRun.engineProblem(HostedRun.engineFile(this), runtimeJson());
         if (engine != null) {

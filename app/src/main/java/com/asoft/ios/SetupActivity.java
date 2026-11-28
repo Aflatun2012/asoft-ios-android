@@ -298,7 +298,7 @@ public class SetupActivity extends Activity {
             smallDetail.setText(importDone != null ? "done" : "open to see why");
             pct = -1;
         } else {
-            smallTitle.setText(SetupService.title(s.target, s.finished && !s.running && s.error == null));
+            smallTitle.setText(SetupService.title(s, s.finished && !s.running && s.error == null));
             smallDetail.setText(SmallWindow.setupDetail(s.running, s.finished, s.error, s.paused, s.held, s.waitingForWifi,
                     s.waitingForNetwork, s.running ? progressNow() : null, s.pct));
             pct = s.pct;
@@ -399,7 +399,10 @@ public class SetupActivity extends Activity {
         String text = importDone;
         String tail = " Start it from the home screen.";
         if (text == null && s.finished && !s.running && s.error == null) {
-            if (SetupService.HOSTED27.equals(s.target)) {
+            if (SetupService.hostedUpdate()) {
+                // an update of the finished set (the home panel ran it)
+                text = HostedUpdate.doneText(new RootedPrefs(this).grantedBefore());
+            } else if (SetupService.HOSTED27.equals(s.target)) {
                 // (iOS 27 starts only from a whole set: the four setup steps alone leave out the Data seed and the kernel)
                 text = HostedSetupText.banner(hosted != null && hosted.setOk());
                 tail = "";

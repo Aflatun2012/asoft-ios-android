@@ -44,6 +44,8 @@ public class SetupService extends Service {
         volatile String holdNote;               // while held for heat or battery: why, in plain words (HoldRule.Hold.note)
         volatile String slowNote;               // after the screen went off, while QEMU may run on slow cores only (FirstStartDiag.slowCoresNote)
         volatile String target = "ios16";       // "ios16" (PhoneSetup), "a26" (PhoneSetup26: iOS 26 and/or watchOS) or "hosted27" (PhoneSetupHosted)
+        /** With target "hosted27": the run is an update of a finished set (PhoneSetupHosted.update), not the setup that makes one. */
+        volatile boolean update;
         volatile List<IpswFetch.Item> items = new ArrayList<>();
         volatile long received;
         volatile int connections;
@@ -134,6 +136,24 @@ public class SetupService extends Service {
     /** iOS 27's image set (PhoneSetupHosted), from Apple on this phone, for the hosted XNU mode (a build that carries its engine). */
     static void startHosted(Context c) {
         c.startForegroundService(new Intent(c, SetupService.class).setAction("start").putExtra("what", HOSTED27));
+    }
+
+    /**
+     * An update of iOS 27's finished image set to this build's kernel and seed (PhoneSetupHosted.update): the same service, lock
+     * and notification as its setup, and nothing of the set is written until the new files are all made.
+     */
+    static void startHostedUpdate(Context c) {
+        c.startForegroundService(new Intent(c, SetupService.class).setAction("start").putExtra("what", HOSTED27).putExtra("update", true));
+    }
+
+    /** The hosted setup's service runs (or last ran) an update of a finished set. */
+    static boolean hostedUpdate() {
+        return state.update && HOSTED27.equals(state.target);
+    }
+
+    /** The title for the run the state names: an update of iOS 27 has its own. */
+    static String title(State s, boolean done) {
+        return s.update && HOSTED27.equals(s.target) ? HostedUpdate.title(done) : title(s.target, done);
     }
 
     /** The notification's title for a run of @target ("ios16", "a26" or "hosted27"), running or @done. */
@@ -236,7 +256,7 @@ public class SetupService extends Service {
         shown = PauseAfter.noteText(shown, worker != null && state.pauseAfter, state.paused || pause);
         Notification.Builder n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(title(state.target, state.finished))
+                .setContentTitle(title(state, state.finished))
                 .setContentText(shown)
                 .setStyle(new Notification.BigTextStyle().bigText(shown))
                 .setContentIntent(open)
@@ -354,6 +374,9 @@ public class SetupService extends Service {
                     // (a Cancel that names its target, cancel(c, target), is for that setup, whatever the service ran last)
                     String target = SetupCancel.target(intent == null ? null : intent.getStringExtra("what"), state.target);
                     new Thread(() -> {
+                        if (HOSTED27.equals(target) && hostedUpdate()) {
+                            PhoneSetupHosted.updateCancelled(this);
+                        }
                         cancelWork(this, target);
                         state.step = "";
                         state.items = new ArrayList<>();
@@ -368,6 +391,8 @@ public class SetupService extends Service {
                     String what = intent == null ? null : intent.getStringExtra("what");
                     if (what != null) {
                         state.target = what;
+                        // (a Resume from the notification names nothing and goes on with what ran: the setup, or the update)
+                        state.update = HOSTED27.equals(what) && intent.getBooleanExtra("update", false);
                     }
                     begin();
                 }
@@ -423,7 +448,7 @@ public class SetupService extends Service {
     /** Still downloading: nothing after the download needs the network. */
     private boolean downloadLeft() {
         if (HOSTED27.equals(state.target)) {
-            return PhoneSetupHosted.downloadLeft(this);
+            return state.update ? PhoneSetupHosted.updateDownloadLeft(this) : PhoneSetupHosted.downloadLeft(this);
         }
         if ("a26".equals(state.target)) {
             // from the markers: at a resume the step is still empty, and a run past its downloads waited for a
@@ -451,7 +476,7 @@ public class SetupService extends Service {
     /** "the iOS 16 setup", "the iOS 26 and watchOS setup", "the iOS 27 setup": what runs, for the app's own end (AppExit). */
     private String setupName(String target) {
         if (HOSTED27.equals(target)) {
-            return "the iOS 27 setup";
+            return state.update ? "the iOS 27 update" : "the iOS 27 setup";
         }
         if (!"a26".equals(target)) {
             return "the iOS 16 setup";
@@ -492,6 +517,7 @@ public class SetupService extends Service {
         applyScreenLock();
         IpswFetch[] current = new IpswFetch[1];
         final String target = state.target;
+        final boolean update = hostedUpdate();
         boolean a26 = "a26".equals(target);
         // a helper VM job is held (SIGSTOP) while paused, too hot or low on battery off the charger, and goes on after
         // (HoldRule: severe heat holds, moderate never does; the screens and the notification say why)
@@ -563,13 +589,15 @@ public class SetupService extends Service {
                     stopWhy = null;
                     try {
                         long free = getFilesDir().getUsableSpace();
-                        long need = HOSTED27.equals(target) ? PhoneSetupHosted.needBytes(this)
+                        long need = update ? PhoneSetupHosted.updateNeedBytes(this) : HOSTED27.equals(target) ? PhoneSetupHosted.needBytes(this)
                                 : a26 ? PhoneSetup26.needBytes(this) : PhoneSetup.needBytes(this);
                         if (free < need) {
                             throw new IOException(OwnAnswer.noRoom(free, need));
                         }
                         // the helper VM gets every core, as Build-iOSDisk.ps1 gives it up to 8 (measured with 8)
-                        if (HOSTED27.equals(target)) {
+                        if (update) {
+                            PhoneSetupHosted.update(this, Math.min(8, Runtime.getRuntime().availableProcessors()), progress(), this::stopNow, current);
+                        } else if (HOSTED27.equals(target)) {
                             PhoneSetupHosted.run(this, Math.min(8, Runtime.getRuntime().availableProcessors()), progress(), this::stopNow, current);
                         } else if (a26) {
                             PhoneSetup26.run(this, Math.min(8, Runtime.getRuntime().availableProcessors()), progress(), this::stopNow, current);
@@ -578,10 +606,13 @@ public class SetupService extends Service {
                         }
                         state.finished = true;
                         state.step = "done";
-                        state.text = title(target, true);
+                        state.text = title(state, true);
                         AppLog.note(this, "setup: done in " + (System.currentTimeMillis() - t0) / 1000 + " s");
                         times.finish(System.currentTimeMillis());
-                        WorksReport.setupDone(this, target, times);
+                        if (!update) {
+                            // (an update is not a setup: its minute is not what the works report's setup line is for)
+                            WorksReport.setupDone(this, target, times);
+                        }
                         break;
                     } catch (IOException e) {
                         if (cancel) {
@@ -611,6 +642,9 @@ public class SetupService extends Service {
                     }
                 }
                 if (cancel) {
+                    if (update) {
+                        PhoneSetupHosted.updateCancelled(this);
+                    }
                     cancelWork(this, target);
                     state.step = "";
                     state.items = new ArrayList<>();
@@ -631,7 +665,7 @@ public class SetupService extends Service {
                 AppExit.end(this, AppExit.SETUP);
                 worker = null;
                 if (state.finished) {
-                    post(HOSTED27.equals(target) ? hostedDoneNote(this)
+                    post(update ? HostedUpdate.doneText(new RootedPrefs(this).grantedBefore()) : HOSTED27.equals(target) ? hostedDoneNote(this)
                             : a26 ? "Set up: open ASoftware iOS and choose iOS 26 or watchOS" : "iOS 16 is set up: open ASoftware iOS and tap Start iOS 16", 100);
                     Quiet.run(this, "stopForeground", () -> stopForeground(STOP_FOREGROUND_DETACH));
                 } else if (state.error != null) {

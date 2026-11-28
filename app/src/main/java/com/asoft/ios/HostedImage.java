@@ -78,6 +78,14 @@ final class HostedImage {
 
     /** The manifest's text against the files in @dir. */
     static Check parse(File dir, String text) {
+        return parse(dir, null, text);
+    }
+
+    /**
+     * The manifest's text against the set as an update will leave it: a file that is in @over (what the update made again, laid
+     * out as the set is) counts in place of the one in @dir. @over null: the files in @dir alone.
+     */
+    static Check parse(File dir, File over, String text) {
         List<String> problems = new ArrayList<>();
         Object root = MiniJson.parse(text);
         if (!(root instanceof Map)) {
@@ -114,6 +122,9 @@ final class HostedImage {
             bytes += (long) size;
             roles.add(MiniJson.str(f, "role"));
             File file = new File(dir, path);
+            if (over != null && new File(over, path).isFile()) {
+                file = new File(over, path);
+            }
             if (!file.isFile()) {
                 add(problems, path + " is missing (" + gb((long) size) + ")");
             } else if (file.length() != (long) size) {

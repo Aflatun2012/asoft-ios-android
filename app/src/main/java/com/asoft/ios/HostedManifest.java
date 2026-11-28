@@ -57,15 +57,27 @@ final class HostedManifest {
         final List<FileFact> overlay;
         /** hook-info.json as the hook wrote it (tweaks.info). */
         final Map<String, Object> hookInfo;
+        /**
+         * The whole tweaks block to write as it is, or null for the plan's (hook, hook_sha256, commit, dirty) with hookInfo. An
+         * update that keeps the set's seed (HostedSetupCore.updateManifest) passes the block of the manifest that was there: it
+         * says which hook made that seed, and the plan of a later build names another.
+         */
+        final Map<String, Object> tweaks;
 
         Facts(FileFact seed, Map<String, Object> seedInfo, FileFact kernel, FileFact kernelList, List<FileFact> overlay,
                 Map<String, Object> hookInfo) {
+            this(seed, seedInfo, kernel, kernelList, overlay, hookInfo, null);
+        }
+
+        Facts(FileFact seed, Map<String, Object> seedInfo, FileFact kernel, FileFact kernelList, List<FileFact> overlay,
+                Map<String, Object> hookInfo, Map<String, Object> tweaks) {
             this.seed = seed;
             this.seedInfo = seedInfo;
             this.kernel = kernel;
             this.kernelList = kernelList;
             this.overlay = overlay;
             this.hookInfo = hookInfo;
+            this.tweaks = tweaks;
         }
     }
 
@@ -265,11 +277,15 @@ final class HostedManifest {
         Collections.sort(files, (a, b) -> compareBytes((String) a.get("path"), (String) b.get("path")));
 
         Map<String, Object> tweaks = new LinkedHashMap<>();
-        tweaks.put("hook", pins.hook);
-        tweaks.put("hook_sha256", pins.hookSha256);
-        tweaks.put("commit", pins.commit);
-        tweaks.put("dirty", pins.dirty);
-        tweaks.put("info", facts.hookInfo);
+        if (facts.tweaks != null) {
+            tweaks.putAll(facts.tweaks);
+        } else {
+            tweaks.put("hook", pins.hook);
+            tweaks.put("hook_sha256", pins.hookSha256);
+            tweaks.put("commit", pins.commit);
+            tweaks.put("dirty", pins.dirty);
+            tweaks.put("info", facts.hookInfo);
+        }
         Map<String, Object> doc = new LinkedHashMap<>(pins.head);
         doc.put("tweaks", tweaks);
         doc.put("files", files);

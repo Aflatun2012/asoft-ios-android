@@ -36,6 +36,11 @@ import java.util.function.BooleanSupplier;
  *   manifest manifest.json written from the pins and everything made, then the whole set checked (HostedManifest)
  *
  * The step table is what the screens, SetupService, the space check and the records read; nothing else lists steps.
+ *
+ * A finished set is not finished for good: a later build of the app may pin another kernel kit or another seed job. updateState
+ * says whether the set on the phone is the one this build would make (HostedCurrency) and update() makes what is not, beside
+ * the set, and puts it in place in one go (HostedUpdate), with no step marker touched: the set stays finished throughout, so a
+ * Cancel or a failure of an update leaves it as it was. startRefusal is what both starts ask before iOS 27 runs.
  */
 final class PhoneSetupHosted {
     private PhoneSetupHosted() {}
@@ -167,6 +172,238 @@ final class PhoneSetupHosted {
         Installer.deleteTree(HostedSetupCore.inputs(root(c)));
         Installer.deleteTree(HostedRun.image(root(c)));
         Installer.deleteTree(HostedKernelImport.importDir(root(c)));
+        HostedSetupCore.ownKernelFile(root(c)).delete();
+        updateUnfinished = null;
+        waived = null;
+    }
+
+    // -- a finished set and this build's pins -------------------------------------------------------------------
+
+    /**
+     * What the home panel and the two starts read about a finished set: whether it is the one this build would make
+     * (HostedCurrency) and what an update would do about it (HostedUpdate.decide).
+     */
+    static final class UpdateState {
+        /** Null for a set the setup did not finish here (none, a half-made one, one copied in by hand): not compared, not updated. */
+        final HostedUpdate.Action action;
+        /** This build's plan, for the words (null when it cannot be read). */
+        final HostedSetupPlan plan;
+        /** Why the last try of an update did not finish, in this run of the app; null when none failed or was cancelled. */
+        final String unfinished;
+        /** The user chose to start without the update that @action names. */
+        final boolean waived;
+
+        UpdateState(HostedUpdate.Action action, HostedSetupPlan plan, String unfinished, boolean waived) {
+            this.action = action;
+            this.plan = plan;
+            this.unfinished = unfinished;
+            this.waived = waived;
+        }
+
+        /** An update is to run before a start. */
+        boolean needed() {
+            return action != null && action.needed();
+        }
+    }
+
+    /** Why the last update did not finish (a failure's words, or HostedUpdate.CANCELLED); kept for this run of the app only. */
+    static volatile String updateUnfinished;
+    /** The finding (HostedUpdate.Action.key) the user chose to start without updating, or null; this run of the app only. */
+    private static volatile String waived;
+
+    /** The plan and the seed job's recipe do not change while the app runs: read once. */
+    private static volatile HostedSetupPlan planOnce;
+    private static volatile String recipeOnce;
+
+    private static HostedSetupPlan planOnce(Context c) {
+        HostedSetupPlan p = planOnce;
+        if (p == null) {
+            try {
+                p = plan(c);
+                planOnce = p;
+            } catch (IOException | RuntimeException e) {
+                return null;
+            }
+        }
+        return p;
+    }
+
+    /** The recipe of this build's seed job (HostedSeedJob.recipe), or null when the build's script or plan cannot be read. */
+    private static String recipeNow(Context c, HostedSetupPlan plan) {
+        String r = recipeOnce;
+        if (r == null && plan != null) {
+            try (InputStream s = c.getAssets().open("setup/phone/jobs/" + HostedSeedJob.JOB + ".sh")) {
+                r = HostedSeedJob.recipe(new String(Io.readAll(s), StandardCharsets.UTF_8).replace("\r\n", "\n"), plan);
+                recipeOnce = r;
+            } catch (IOException | RuntimeException e) {
+                return null;
+            }
+        }
+        return r;
+    }
+
+    /**
+     * Finishes what a kill left of an update (HostedUpdate.settle), before the set is read. Not while a setup or an update
+     * runs: that one settles for itself. Reads and renames a few files: not on the UI thread.
+     */
+    static void settle(Context c) {
+        if (SetupService.busy()) {
+            return;
+        }
+        try {
+            String did = HostedUpdate.settle(root(c));
+            if (did != null) {
+                AppLog.note(c, "setup-hosted: " + did);
+            }
+        } catch (IOException | RuntimeException e) {
+            AppLog.note(c, "setup-hosted: an interrupted update could not be finished: " + e);
+        }
+    }
+
+    /**
+     * The set against this build, and what an update would do. Settles first. It reads the set's manifest (10 KB) and two
+     * one-line records: not on the UI thread.
+     */
+    static UpdateState updateState(Context c) {
+        settle(c);
+        HostedSetupPlan plan = planOnce(c);
+        if (!installed(c)) {
+            return new UpdateState(null, plan, null, false);
+        }
+        File root = root(c);
+        HostedCurrency.Result found = HostedCurrency.check(HostedCurrency.read(HostedRun.image(root)), plan,
+                HostedSetupCore.ownKernel(root), HostedSeedJob.madeRecipe(HostedSeedJob.keep(root)), recipeNow(c, plan));
+        HostedUpdate.Action a = HostedUpdate.decide(found, plan, HostedData.exists(HostedRun.data(root)));
+        String w = waived;
+        return new UpdateState(a, plan, a.needed() ? updateUnfinished : null, w != null && w.equals(a.key()));
+    }
+
+    /**
+     * Why iOS 27 must not start from the set as it is, for both starts (HostedService, RootedJob); null when it may. A set
+     * that needs its update does not start until it ran, unless the user chose to (waive), which the menu offers once a try
+     * did not finish.
+     */
+    static String startRefusal(Context c) {
+        UpdateState u = updateState(c);
+        String no = HostedUpdate.startRefusal(u.action, u.waived);
+        // the app's log says at every start what the set is, so that a report shows which kernel and seed ran
+        AppLog.note(c, "hosted: the set against this version: " + (u.action == null ? "not compared (not made by Set up here)"
+                : u.action.found.line() + (u.action.seedHeld ? "; the seed is held (a Data store is there)" : ""))
+                + (no != null ? "; the start waits for the update" : u.needed() ? "; started without the update, by the user's choice" : ""));
+        return no;
+    }
+
+    /** The user's "Start without the update" for what @u found: it holds until the set or the build is another, or the app is started anew. */
+    static void waive(Context c, UpdateState u) {
+        if (u != null && u.needed()) {
+            waived = u.action.key();
+            AppLog.note(c, "hosted: the user starts without the update: " + u.action.found.line());
+        }
+    }
+
+    /** A Cancel of a running update: the set stays (HostedUpdate drops its stage), and the panel may offer the start without it. */
+    static void updateCancelled(Context c) {
+        updateUnfinished = HostedUpdate.CANCELLED;
+        settle(c);
+    }
+
+    /** Bytes the update needs free: the most any of its steps does (addGB and the margin); 0 when none is needed. */
+    static long updateNeedBytes(Context c) {
+        return updateNeedBytes(updateState(c).action);
+    }
+
+    static long updateNeedBytes(HostedUpdate.Action a) {
+        double most = 0;
+        if (a != null) {
+            for (String s : a.steps()) {
+                most = Math.max(most, addGB(s));
+            }
+        }
+        return most == 0 ? 0 : (long) ((most + 1.5) * 1e9);
+    }
+
+    /** The update would go to the network: for the kernel kit, or for this build's helper kit when the seed is made again. */
+    static boolean updateDownloadLeft(Context c) {
+        UpdateState u = updateState(c);
+        if (!u.needed() || u.plan == null) {
+            return false;
+        }
+        File root = root(c);
+        HostedSetupPlan plan = u.plan;
+        if (u.action.kernel && localKernelKit(root, plan) == null && kernelKitAsset(c, plan) == null
+                && !new File(HostedKernelJob.made(root), HostedKernelImport.KERNEL).isFile()) {
+            try {
+                if (HostedKit.problem(HostedKit.kernelDir(root), plan.kernelKit.kit, null) != null) {
+                    return true;
+                }
+            } catch (IOException e) {
+                return true;
+            }
+        }
+        if (u.action.seed && localKit(root, plan) == null && kitAsset(c, plan) == null) {
+            try {
+                return HostedKit.problem(HostedKit.dir(root), plan.needKit(), null) != null;
+            } catch (IOException e) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Runs the update of a finished set (HostedUpdate.run): what is not this build's is made again beside the set and put in
+     * place in one go. @cpus is the helper VM's. Nothing is asked of the step markers: the set stays finished throughout, so a
+     * Cancel or a failure leaves it as it was.
+     */
+    static void update(Context c, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled, IpswFetch[] current) throws IOException {
+        try {
+            String why = HostedDevice.problem(c);
+            if (why != null) {
+                throw new IOException(why);
+            }
+            File root = root(c);
+            String did = HostedUpdate.settle(root);
+            if (did != null) {
+                AppLog.note(c, "setup-hosted: " + did);
+            }
+            if (!installed(c)) {
+                throw new IOException("iOS 27 is not set up on this phone: Set up makes it.");
+            }
+            HostedImage.Check whole = HostedImage.check(HostedRun.image(root));
+            if (!whole.ok) {
+                throw new IOException(HostedSetupText.notWhole(whole.problem));
+            }
+            HostedSetupPlan plan = plan(c);
+            UpdateState u = updateState(c);
+            HostedUpdate.Action a = u.action;
+            AppLog.note(c, "setup-hosted: update: " + (a == null ? "nothing to compare" : a.found.line() + "; steps " + a.steps()
+                    + (a.seedHeld ? "; the seed is held (a Data store is there)" : "")));
+            if (a == null || !a.needed()) {
+                updateUnfinished = null;
+                p.step(HostedSetupCore.MANIFEST, 100, HostedUpdate.DONE);
+                return;
+            }
+            long need = updateNeedBytes(a), free = c.getFilesDir().getUsableSpace();
+            if (free < need) {
+                throw new IOException(OwnAnswer.noRoom(free, need));
+            }
+            // (no step marker is cleared: a step that finds a file gone says so and the update stops, the set as it was)
+            HostedSetupCore.Env env = env(c, plan, cpus, p, cancelled, current, step -> { });
+            env.seedJob = (e, toImage, toKeep) -> HostedSeedJob.run(c, e, cpus, toImage, toKeep);
+            long t0 = System.currentTimeMillis();
+            p.step(GROUP + ":" + a.steps().get(0), 0, "Updating iOS 27");
+            HostedUpdate.run(env, a, () -> HostedData.exists(HostedRun.data(root)));
+            updateUnfinished = null;
+            waived = null;
+            AppLog.note(c, String.format(Locale.ROOT, "setup-hosted: update done in %d s (%s), %.1f GB free",
+                    (System.currentTimeMillis() - t0) / 1000, String.join(", ", a.steps()), c.getFilesDir().getUsableSpace() / 1e9));
+        } catch (IOException e) {
+            // (a stop is a Pause, a wait for the network or a Cancel: the service says which; a Cancel sets its own word)
+            if (!"stopped".equals(e.getMessage())) {
+                updateUnfinished = e.getMessage();
+            }
+            throw e;
+        }
     }
 
     // -- the plan -----------------------------------------------------------------------------------------
@@ -325,22 +562,7 @@ final class PhoneSetupHosted {
         }
         work(c).mkdirs();
         HostedSetupPlan plan = plan(c);
-        HostedSetupCore.Env env = new HostedSetupCore.Env(root(c), plan, p, cancelled, current, keys(c, p),
-                Unpack::punchHole, step -> clearDone(c, step), plan.url);
-        env.hold = () -> holdWhileHot(c, p, cancelled);
-        env.kitUrl = localKit(root(c), plan);
-        env.kernelKitUrl = localKernelKit(root(c), plan);
-        if (plan.kernelKit != null) {
-            env.kernelJob = (e, kitDir, to) -> HostedKernelJob.run(c, e, cpus, kitDir, to);
-        }
-        String asset = kitAsset(c, plan);
-        if (asset != null) {
-            env.kitStream = () -> c.getAssets().open(asset);
-        }
-        String kernelAsset = env.kernelKitUrl == null ? kernelKitAsset(c, plan) : null;
-        if (kernelAsset != null) {
-            env.kernelKitStream = () -> c.getAssets().open(kernelAsset);
-        }
+        HostedSetupCore.Env env = env(c, plan, cpus, p, cancelled, current, step -> clearDone(c, step));
         startFree = c.getFilesDir().getUsableSpace();
         lowestFree = startFree;
         Thread sampler = new Thread(() -> {
@@ -394,6 +616,33 @@ final class PhoneSetupHosted {
         }
         AppLog.note(c, String.format(Locale.ROOT, "setup-hosted: peak use %.1f GB (%.1f GB free at the start, %.1f at the lowest)",
                 (startFree - lowestFree) / 1e9, startFree / 1e9, lowestFree / 1e9));
+    }
+
+    /**
+     * What the steps work with on this phone, for the setup and for an update alike: the folder, the plan, where the two kits
+     * come from (a file in import/, the build's own copy, else the download), the kernel job and the hold for heat and battery.
+     * @clearDone: what a step's "the step before me must run again" does to the markers (the setup forgets it; an update leaves
+     * the finished set's markers alone).
+     */
+    private static HostedSetupCore.Env env(Context c, HostedSetupPlan plan, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled,
+            IpswFetch[] current, java.util.function.Consumer<String> clearDone) throws IOException {
+        HostedSetupCore.Env env = new HostedSetupCore.Env(root(c), plan, p, cancelled, current, keys(c, p),
+                Unpack::punchHole, clearDone, plan.url);
+        env.hold = () -> holdWhileHot(c, p, cancelled);
+        env.kitUrl = localKit(root(c), plan);
+        env.kernelKitUrl = localKernelKit(root(c), plan);
+        if (plan.kernelKit != null) {
+            env.kernelJob = (e, kitDir, to) -> HostedKernelJob.run(c, e, cpus, kitDir, to);
+        }
+        String asset = kitAsset(c, plan);
+        if (asset != null) {
+            env.kitStream = () -> c.getAssets().open(asset);
+        }
+        String kernelAsset = env.kernelKitUrl == null ? kernelKitAsset(c, plan) : null;
+        if (kernelAsset != null) {
+            env.kernelKitStream = () -> c.getAssets().open(kernelAsset);
+        }
+        return env;
     }
 
     private static void step(Context c, HostedSetupCore.Env env, String step, int cpus) throws IOException {
