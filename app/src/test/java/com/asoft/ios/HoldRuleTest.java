@@ -245,7 +245,7 @@ public class HoldRuleTest {
 
     @Test
     public void aHotPhoneIsNeverHeldWithTheWaitSwitchedOff() {
-        // A#419, A#446, A#460, A#479: held ten minutes at a time by a "severe" the user did not feel. Off means off:
+        // A#419, A#446, A#449, A#479: held ten minutes at a time by a "severe" the user did not feel. Off means off:
         // critical, emergency and shutdown do not hold either
         for (boolean bounded : new boolean[] {true, false}) {
             for (int thermal = 3; thermal <= 6; thermal++) {

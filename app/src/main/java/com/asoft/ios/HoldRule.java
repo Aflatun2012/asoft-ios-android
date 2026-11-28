@@ -20,9 +20,10 @@ package com.asoft.ios;
  * twice a second). Battery: below 15 % and not charging holds until the charger is in (unchanged).
  *
  * The wait for heat can be switched off (Settings > "Pause setup when hot", SetupService.heatWait; on by default):
- * four reports of phones held ten minutes at a time by a "severe" their users did not feel (A#419, A#446, A#460,
- * A#479). The callers pass the status through seen(), which takes severe and everything hotter out when the switch is
- * off: nothing holds for heat then, critical included (off means off; the switch's dialog says what that can cost).
+ * four reports, from three phones, of a setup held ten minutes at a time by a "severe" its user did not feel (A#419,
+ * A#446 and A#449, A#479). The callers pass the status through seen(), which takes severe and everything hotter out
+ * when the switch is off: nothing holds for heat then, critical included (off means off; the switch's dialog says
+ * what that can cost).
  */
 final class HoldRule {
     static final int SEVERE = 3, CRITICAL = 4;
