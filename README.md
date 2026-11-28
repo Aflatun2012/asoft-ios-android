@@ -49,7 +49,7 @@ repository contain no Apple files.
 
 ## Install
 
-1. Download `ASoftware-iOS-Android-<version>.apk` (about 110 MB) from
+1. Download `ASoftware-iOS-Android-<version>.apk` (about 112 MB) from
    [Releases](https://github.com/alpersamur3/asoft-ios-android/releases/latest) and install it. Android
    asks once to allow installs from your browser or file manager.
 2. Open the app, tap **Set up**, and start iOS 16, iOS 26, watchOS or iOS 27.
@@ -95,10 +95,10 @@ These are the things that stop most setups, from the reports we get:
 - Each system's menu on the home screen (the three dots) has its memory size, Erase, Remove from this
   phone, and for iOS 26 **Install an .ipa…** (decrypted .ipa files; App Store downloads are encrypted
   and do not run).
-- iOS 27 has no saves. **Start** boots it (the first picture after about a minute, the home screen
-  after about three) and **Stop** turns it off; what you did stays in its own data. Its menu has the
-  screen (Fast or Full), the size of its storage, Erase the iPhone, and on a rooted phone the way
-  into the rooted mode.
+- iOS 27 has no saves. **Start** boots it (the first picture after about a minute, the lock screen
+  half a minute later) and **Stop** turns it off; what you did stays in its own data. Its menu has
+  the screen (Fast or Full), the small window, the storage size of a new iPhone, Erase the iPhone,
+  and on a rooted phone the way into the rooted mode.
 - Not working yet: the App Store and Apple ID, sound in iOS 16, iOS 26 and watchOS (iOS 27 has
   sound), and GPU acceleration on iOS 16.
 
@@ -202,10 +202,11 @@ own Linux kernel and iOS's processes run directly on the phone's CPU and GPU
 - **Without root**, from the *Native* card on the home screen, iOS 27 is an app like the other
   systems here: touch, iOS's keyboard, the side button and the volume keys, sound, and the network
   through the phone's own connection (iOS finds a Wi-Fi network and joins it by itself; Safari loads
-  pages). The first picture comes about a minute after Start and the home screen after about three;
-  the very first start takes about five. Its data lives in a store of its own, 16 GB unless you
-  choose another size before the first start. Not there: the camera, the mobile network, the App
-  Store and Apple ID.
+  pages). The first picture comes about a minute after Start and the lock screen at about a minute
+  and a half; a new iPhone's first start takes about three and a half. Its data lives in a store of
+  its own: a new iPhone gets 32 GB of storage unless you choose another size (16 to 256 GB) before
+  its first start, and the phone holds only what iOS really uses. Not there: the camera, the mobile
+  network, the App Store and Apple ID.
 - **With root**, the rooted mode: iOS runs on the phone's own kernel and takes the phone over.
   Android's framework stops while it runs, so there are no calls, SMS, alarms or notifications from
   Android, emergency calls included. Holding both volume keys for 3 seconds brings Android back; if
@@ -267,10 +268,10 @@ installers do: no PC, no adb.
 - The setup has no first boot. On the S25 Ultra it took 39 minutes: the download 33, the data volume
   4, the kernel 1.
 - It needs about 25 GB free at its height and keeps about 18 GB, plus iOS's own data: about 2 GB
-  after the first start, growing with use up to the size of its store.
+  after the first start. That follows what iOS holds: what iOS deletes is given back to the phone.
 - After an app update that brings a newer kernel, the card says **Update needed** and remakes only
-  the kernel on the phone; iOS's data is not touched, and a start that would have to erase it asks
-  first.
+  the kernel on the phone (about a minute, with a 40 MB download); iOS's data is not touched, and a
+  start that would have to erase it asks first.
 - The rooted mode uses the same set. Its page (the card's menu) has root copy the runtime the app
   carries into a folder of its own and runs a preflight that only reads; Android keeps running until
   you start iOS there.
