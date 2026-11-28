@@ -133,15 +133,19 @@ final class Helper {
      * 1.5 GiB. Read from the scripts (2026-11-12), not measured below 4 GiB.
      */
     static final int FLOOR_WORK_IN_RAM = 2048, FLOOR_IOS16 = 1536;
-    /** The sizes, largest first: a retry after Android's memory killer steps down one (smaller()). */
-    private static final int[] SIZES = {4096, 3072, 2048, 1536, 1024};
     /**
-     * The least an iOS 16 job gets after Android has closed the app for low memory during one (noteMemoryKill): the
-     * floor above holds when nothing went wrong, and a phone that was killed at it would be killed again at the same
-     * size on every Resume. Not measured: the jobs' own use is ~0.4 GB (initramfs 0.1, apfs-fuse and rsync ~0.2) and
-     * the rest of the guest RAM is page cache, so 1 GiB is slower, not too small.
+     * The sizes, largest first: a retry after Android's memory killer steps down one (smaller()), and so does every
+     * start after Android closed the app for low memory during a job (noteMemoryKill, stepDown), never below the
+     * job's floor.
+     *
+     * No 1 GiB. 0.1.6 and 0.1.7 let iOS 16's jobs go down to it after such a kill, unmeasured ("slower, not too
+     * small"): at 1 GiB the disk build's copy stops at the same place every time, rsync code 23 at 11.1 to 11.3 GB
+     * copied (A#144, A#374, A#433, A#481: four of four; A#421 passed that point at 3 GiB). And the count of kills is
+     * cleared only by a build that finishes, so a phone that got to 1 GiB stayed there for good. Since 0.1.8 the
+     * iOS 16 floor holds after a kill as well: a 4 GB phone starts the same 1.5 GiB again (as before 0.1.6), and a
+     * phone whose count is stuck is free of it with the update. Why 1 GiB fails is not measured.
      */
-    static final int FLOOR_IOS16_AFTER_KILL = 1024;
+    private static final int[] SIZES = {4096, 3072, 2048, 1536};
 
     /**
      * The helper VM's guest RAM for this phone, at least @floorMiB. Its guest RAM is a memfd the phone has to
@@ -169,7 +173,16 @@ final class Helper {
         }
         int mib = sizeFor(phoneRam(c), floorMiB);
         int kills = memoryKills(c);
-        return kills > 0 ? stepDown(mib, kills, floorMiB == FLOOR_IOS16 ? FLOOR_IOS16_AFTER_KILL : floorMiB) : mib;
+        return kills > 0 ? stepDown(mib, kills, floorMiB) : mib;
+    }
+
+    /**
+     * Whether a VM of @ramMiB is smaller than this phone's own size (@memTotal bytes): what "this run uses less
+     * memory" on the setup screens needs to be true. A phone already at the smallest size is not made smaller by
+     * a kill, and a job whose floor lifts it above the phone's size never was.
+     */
+    static boolean reduced(int ramMiB, long memTotal) {
+        return ramMiB < sizeFor(memTotal, 0);
     }
 
     /** @mib one size smaller per kill, not below @lowestMiB. */
@@ -184,13 +197,15 @@ final class Helper {
 
     /**
      * Android closed the app (LOW_MEMORY) while a helper job ran (AppExit.check at the next start): the next
-     * run steps down one size, per kill. Android takes the app's process, a few MB, while the memory is QEMU's, and the
-     * helper dies with it; the Resume that follows would start the same VM again.
+     * run steps down one size, per kill, while a smaller size is left above the job's floor. Android takes the app's
+     * process, a few MB, while the memory is QEMU's, and the helper dies with it; the Resume that follows would start
+     * the same VM again.
      */
     static void noteMemoryKill(Context c) {
         android.content.SharedPreferences p = c.getSharedPreferences("setup", Context.MODE_PRIVATE);
         p.edit().putInt(KILLS, Math.min(4, p.getInt(KILLS, 0) + 1)).apply();
-        AppLog.note(c, "helper: Android closed the app for low memory during a helper job: the next run uses less RAM");
+        AppLog.note(c, "helper: Android closed the app for low memory during a helper job: the next run uses a smaller VM"
+                + " where a smaller size is left");
     }
 
     static int memoryKills(Context c) {
@@ -493,7 +508,7 @@ final class Helper {
         File pidFile = new File(dir, "pid");
         killLeftover(c, pidFile);
         beforeJob(c, ramMiB);
-        if (memoryKills(c) > 0 && memoryNote == null) {
+        if (memoryKills(c) > 0 && memoryNote == null && reduced(ramMiB, phoneRam(c))) {
             memoryNote = "Android closed the app for low memory earlier, so this run uses less memory and takes longer.";
         }
         AppLog.note(c, String.format(java.util.Locale.ROOT, "helper run: %s of RAM (phone has %.1f GB, %.1f GB available)",

@@ -1,6 +1,7 @@
 package com.asoft.ios;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -8,14 +9,43 @@ import org.junit.Test;
 public class HelperSlowTest {
     @Test
     public void aKilledRunStepsDownOneSizePerKill() {
-        // a 4 GB phone: 1536 MiB for iOS 16's jobs; after the memory killer once, 1024
-        assertEquals(1536, Helper.stepDown(1536, 0, 1024));
-        assertEquals(1024, Helper.stepDown(1536, 1, 1024));
-        assertEquals(1024, Helper.stepDown(1536, 3, 1024));
-        // an 8 GB phone: 3072, 2048, 1536, 1024
-        assertEquals(2048, Helper.stepDown(3072, 1, 1024));
-        assertEquals(1536, Helper.stepDown(3072, 2, 1024));
-        assertEquals(1024, Helper.stepDown(3072, 3, 1024));
+        // an 8 GB phone, an iOS 16 job: 3072, 2048, 1536 and no further
+        assertEquals(3072, Helper.stepDown(3072, 0, Helper.FLOOR_IOS16));
+        assertEquals(2048, Helper.stepDown(3072, 1, Helper.FLOOR_IOS16));
+        assertEquals(1536, Helper.stepDown(3072, 2, Helper.FLOOR_IOS16));
+        assertEquals(1536, Helper.stepDown(3072, 3, Helper.FLOOR_IOS16));
+        assertEquals(1536, Helper.stepDown(3072, 4, Helper.FLOOR_IOS16));
+        // a 12 GB phone
+        assertEquals(3072, Helper.stepDown(4096, 1, Helper.FLOOR_IOS16));
+        assertEquals(1536, Helper.stepDown(4096, 4, Helper.FLOOR_IOS16));
+    }
+
+    @Test
+    public void iOS16sJobsNeverGoBelowOneAndAHalfGiB() {
+        // A#144, A#374, A#433, A#481: at 1 GiB the disk build's copy stops at 11.1 to 11.3 GB (rsync code 23), and
+        // the count of kills kept the phone at 1 GiB for good. A 4 GB phone starts at 1536 and stays at it, whatever
+        // the count says (the count goes up to 4)
+        for (int kills = 0; kills <= 4; kills++) {
+            assertEquals(1536, Helper.stepDown(1536, kills, Helper.FLOOR_IOS16));
+        }
+        // no smaller size exists any more, even for a floor that would allow one (0.1.7's after-kill floor was 1024)
+        assertEquals(1536, Helper.stepDown(1536, 3, 1024));
+        assertEquals(1536, Helper.stepDown(3072, 4, 1024));
+        assertEquals(1536, Helper.smaller(1536, 1024));
+        assertEquals(1536, Helper.smaller(1536, 0));
+    }
+
+    @Test
+    public void theScreensSayASmallerVmOnlyWhenItIsOne() {
+        // an 8 GB phone (its size: 3072) stepped down to 2048: "this run uses less memory" is true
+        assertTrue(Helper.reduced(2048, 7_400_000_000L));
+        assertFalse(Helper.reduced(3072, 7_400_000_000L));
+        // a 4 GB phone still at its 1536 after a kill: nothing got smaller
+        assertFalse(Helper.reduced(1536, 3_700_000_000L));
+        // a job whose floor lifts it above the phone's size (iOS 26's 2048 on a 4 GB phone) was never made smaller
+        assertFalse(Helper.reduced(2048, 3_700_000_000L));
+        // a 12 GB phone at 3072
+        assertTrue(Helper.reduced(3072, 11_500_000_000L));
     }
 
     @Test
@@ -28,10 +58,10 @@ public class HelperSlowTest {
 
     @Test
     public void theRetryStepsAreAsBefore() {
-        // smaller() with the iOS 16 floor does not reach the after-kill size
         assertEquals(1536, Helper.smaller(1536, Helper.FLOOR_IOS16));
         assertEquals(1536, Helper.smaller(2048, Helper.FLOOR_IOS16));
-        assertEquals(1024, Helper.smaller(1536, Helper.FLOOR_IOS16_AFTER_KILL));
+        assertEquals(2048, Helper.smaller(3072, Helper.FLOOR_IOS16));
+        assertEquals(3072, Helper.smaller(4096, Helper.FLOOR_IOS16));
     }
 
     @Test
