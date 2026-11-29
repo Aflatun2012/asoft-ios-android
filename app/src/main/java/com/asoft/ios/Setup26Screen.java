@@ -350,7 +350,9 @@ final class Setup26Screen {
         sec.device.show(null, installed, false);
 
         long fr = a.getFilesDir().getUsableSpace();
-        long needFree = watch ? 20_000_000_000L : 46_000_000_000L;
+        // iOS 26: a setup from nothing that began with 45.6 GB free stopped at the partition step, 1.7 GB short of
+        // that step's check (S25, 2026-11-29): 46 was the run's peak without the check's margin
+        long needFree = watch ? 20_000_000_000L : 48_000_000_000L;
         String info;
         if (installed) {
             info = "Start it from the home screen.";
@@ -363,7 +365,7 @@ final class Setup26Screen {
         } else if (watch) {
             info = "About 5 GB from Apple, about an hour. Needs about 20 GB free while it builds, keeps about 4 GB.";
         } else {
-            info = "About 10.2 GB from Apple, several hours. Needs about 46 GB free while it builds, keeps about 12 GB.";
+            info = "About 10.2 GB from Apple, several hours. Needs about 48 GB free while it builds, keeps about 12 GB.";
         }
         SetupSection.say(sec.info, info, Ui.DIM);
         // the room is said outside the details: short of it, the install stops

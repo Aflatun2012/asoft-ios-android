@@ -1912,8 +1912,8 @@ public class MainActivity extends Activity {
         }
         showSettings();
         showPowerWarning();
-        hint.setVisibility(!Guest.available(this) && !Guest.available26(this) && !WatchProfile.available(this)
-                && !SetupService.busy() ? View.VISIBLE : View.GONE);
+        hint.setVisibility(HomeHint.show(Guest.available(this), Guest.available26(this), WatchProfile.available(this),
+                HostedDevice.panelShown(this) && PhoneSetupHosted.installed(this), SetupService.busy()) ? View.VISIBLE : View.GONE);
         footer.setText(String.format(java.util.Locale.ROOT, "ASoftware iOS %s  ·  %.1f GB free on this phone",
                 UpdateCheck.version(this), getFilesDir().getUsableSpace() / 1e9));
     }

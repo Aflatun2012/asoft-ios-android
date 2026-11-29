@@ -1866,7 +1866,12 @@ final class PhoneSetup26 {
         return pm == null ? -1 : pm.getCurrentThermalStatus();
     }
 
-    /** The phone's state for a log line (SetupTick.hostText): screen, doze, power saving, battery whitelist, charger, heat. */
+    /**
+     * The phone's state for a log line (SetupTick.hostText): screen, doze, power saving, battery whitelist, charger, heat,
+     * and the clock the fastest core is allowed (PowerCheck). The clock is there because Android's thermal status
+     * does not say it: on the S25 "light" was already the floor, 1.02 of 4.47 GHz, and a DataMigration boot under it
+     * took 48 minutes against about 20 (2026-11-29) with nothing in the setup's log to show why.
+     */
     static String hostText(Context c, long lateMs) {
         int on = -1, idle = -1, save = -1, white = -1;
         try {
@@ -1882,6 +1887,7 @@ final class PhoneSetup26 {
         }
         float batteryC = Battery.temperatureC(c);
         return SetupTick.hostText(lateMs, on, idle, save, white, charging(c) ? 1 : 0, thermal(c)) + ", " + HostCpus.text()
+                + ", " + PowerCheck.describe()
                 + (Float.isNaN(batteryC) ? "" : String.format(java.util.Locale.ROOT, ", battery %.1f C", batteryC));
     }
 
