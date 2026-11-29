@@ -112,7 +112,8 @@ final class Screen26 {
         files.put("run.sh", "export ASOFT_S=scripts\n" + asset(c, "setup/phone/prelude.sh") + "\n"
                 + asset(c, "setup/phone/jobs/ios26-screen.sh").replace("{WIDTH}", String.valueOf(width))
                         .replace("{HEIGHT}", String.valueOf(height)));
-        files.put("scripts/root26-do.sh", asset(c, "setup/scripts/ios26/root26-do.sh"));
+        // with what it sources (hfs-settle.sh since 0.1.8: without it the job ended and iOS 26 did not start)
+        ScriptDeps.put(files, "scripts", "root26-do.sh", n -> asset(c, "setup/scripts/ios26/" + n));
         files.put("phone/gestalt.py", asset(c, "setup/phone/gestalt.py"));
         files.put("phone/autolock.py", asset(c, "setup/phone/autolock.py"));
         File inTar = new File(jd, "in.tar"), outRaw = new File(jd, "out.raw");

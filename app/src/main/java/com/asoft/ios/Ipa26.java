@@ -196,7 +196,8 @@ final class Ipa26 {
             files.put(".job/scratch", "");
             files.put("run.sh", "export ASOFT_S=scripts\n" + asset(c, "setup/phone/prelude.sh") + "\n"
                     + asset(c, "setup/phone/jobs/ios26-ipa.sh"));
-            files.put("scripts/root26-do.sh", asset(c, "setup/scripts/ios26/root26-do.sh"));
+            // with what it sources (hfs-settle.sh since 0.1.8)
+            ScriptDeps.put(files, "scripts", "root26-do.sh", n -> asset(c, "setup/scripts/ios26/" + n));
             for (String n : new String[] {"noget.py", "cdhash.py", "mktc.py"}) {
                 files.put("scripts/" + n, asset(c, "setup/scripts/ios26/" + n));
             }
