@@ -197,7 +197,8 @@ final class Setup26Screen {
         noDm.setEnabled(open);
         noDm.setAlpha(open ? 1f : 0.6f);
         String t = on ? "The setup writes what DataMigration would leave, and iOS's second boot only starts it and makes the"
-                + " wallpaper (on a PC 20 min instead of 32). New: tested on a PC."
+                + " wallpaper (on a Galaxy S25 Ultra 17 min, against 29 to 55 min with DataMigration). New: tested on one"
+                + " phone and a PC."
                 : "iOS's second boot runs DataMigration (about an hour on a phone).";
         if (!open) {
             t += " This setup's disk is already made this way: to change it, cancel the setup and set it up again.";

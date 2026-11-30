@@ -23,8 +23,11 @@ final class NoDataMigration {
 
     /** The switch's preference, in the "setup" preferences (with Set up's other choices). */
     static final String PREF = "a26-nodm";
-    /** The switch when the user never touched it. */
-    static final boolean DEFAULT = false;
+    /**
+     * The switch when the user never touched it: on since the S25 Ultra run of 2026-11-30 (nodm.md section 7: wallpaper step
+     * 1010 s, every check of the PC run passed, a second boot kept the note).
+     */
+    static final boolean DEFAULT = true;
     /** What the apps step wrote into the disk: "1" seeded (no DataMigration), "0" not; in files/setup/a26/phone/. */
     static final String RECORD = "ios26-apps.nodm";
 
