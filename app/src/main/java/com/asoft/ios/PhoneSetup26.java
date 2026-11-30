@@ -256,6 +256,7 @@ final class PhoneSetup26 {
         }
         if (IOS26.equals(group)) {
             out.add(NoDataMigration.record(c));     // what its apps step wrote into the disk goes with the disk
+            out.add(NoDataMigration.wallRecord(c));     // and what its second boot did
         }
         return out;
     }
@@ -1416,18 +1417,33 @@ final class PhoneSetup26 {
     private static void iosWallpaper(Context c, JSONObject m, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
         framesHigh = -1;        // this boot's frames count from zero (framesShown)
         WallpaperRun run = new WallpaperRun();
-        // what the apps step wrote into this disk (NoDataMigration): with the seed there is no DataMigration to wait for
-        boolean nodm = NoDataMigration.effective(c);
-        AppLog.note(c, "setup26: wallpaper: " + (nodm ? "no DataMigration (the apps step wrote the migrated state)" : "with DataMigration"));
+        // what the apps step wrote into this disk and the switch (NoDataMigration.plan): with the seed there is no
+        // DataMigration to wait for; a disk without it (a setup begun on 0.1.7, or with the box off) gets it below
+        NoDataMigration.Plan plan = NoDataMigration.plan(NoDataMigration.readRecord(NoDataMigration.record(c)), NoDataMigration.wanted(c));
+        NoDataMigration.wallRecord(c).delete();     // this boot writes it again at its end
         // 5.3.6: root.qcow2 on the top layer, booted once: DataMigration and then PosterBoard's first run write
         // into it (a disk stopped before DataMigration ends runs it again at every start)
         // debug: files/setup/a26/phone/keep-root boots the last run's root.qcow2 again (what its DataMigration
         // left: its crash reports, whether it goes on from there) instead of a fresh layer
-        if ((c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && new File(work(c), "phone/keep-root").isFile() && in(c, "root.qcow2").isFile()) {
+        boolean keepRoot = (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                && new File(work(c), "phone/keep-root").isFile() && in(c, "root.qcow2").isFile();
+        if (keepRoot) {
             AppLog.note(c, "setup26: keep-root: booting the last run's root.qcow2 again");
         } else {
             overlay(c, "root26-gpu.qcow2", "root.qcow2");
         }
+        boolean nodm = plan == NoDataMigration.Plan.SEEDED;
+        if (plan == NoDataMigration.Plan.LATE) {
+            if (keepRoot) {
+                // (that disk is what a DataMigration left half done: the seed belongs on a new layer only)
+                AppLog.note(c, "setup26: keep-root: the migrated state is not written into the last run's disk");
+            } else {
+                nodm = lateSeed(c, m, cpus, p, cancelled);
+            }
+        }
+        AppLog.note(c, "setup26: wallpaper: " + (nodm ? "no DataMigration (" + (plan == NoDataMigration.Plan.SEEDED
+                ? "the apps step wrote the migrated state" : "the migrated state written into this boot's layer: the apps step had not") + ")"
+                : "with DataMigration"));
         java.nio.file.Files.copy(in(c, "root26-gpu.tc").toPath(), in(c, "root.tc").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         startCool(c, boot26(c, "root.qcow2", "fw/bootkc", "dtree-phone-aod", "root.tc"), p, "ios26:wallpaper", cancelled);
         GuestConsole con = new GuestConsole(Guest.consoleSocket(c));
@@ -1464,6 +1480,7 @@ final class PhoneSetup26 {
             AppLog.note(c, "setup26: UI after " + (System.currentTimeMillis() - t0) / 1000 + " s" + (nodm ? " (no DataMigration; "
                     + hostText(c, 0) + ")" : ""));
             if (nodm && nodmEnd(c, con, p, cancelled, t0)) {
+                NoDataMigration.writeRecord(NoDataMigration.wallRecord(c), true);
                 return;
             }
             String info = con.run("ls /System/Library/DataClassMigrators | tr '\\n' ' '; for f in /System/Library/DataClassMigrators/SpringBoard.migrator/Info.plist;"
@@ -1619,6 +1636,7 @@ final class PhoneSetup26 {
             p.step("ios26:wallpaper", 98, "Saving the disk");
             saveBoot(c, con, in(c, "root.qcow2"), "ios26:wallpaper");
             new File(work(c), "phone/stalls.txt").delete();        // a finished boot ends the count of stalls
+            NoDataMigration.writeRecord(NoDataMigration.wallRecord(c), false);     // this boot ran DataMigration
         } catch (IOException | RuntimeException e) {
             if (Guest.running()) {
                 endBoot(c, null);
@@ -1628,6 +1646,32 @@ final class PhoneSetup26 {
                 collectLaunchd(c, m, cpus, p);
             }
             throw e;
+        }
+    }
+
+    /**
+     * The seed for a disk whose apps step did not write it (NoDataMigration.Plan.LATE: a setup begun on 0.1.7 or with the
+     * box off), into root.qcow2, the second boot's layer just made new, before that boot: jobs/ios26-nodm.sh runs
+     * root26-nodm.py on it as the apps job would have. Returns false when the job fails: the boot then runs DataMigration
+     * as it would have without the switch, on a layer made new again (nothing of the failed job in it), and the log says
+     * so. A Pause or a Cancel is not a failure: it ends the step.
+     */
+    private static boolean lateSeed(Context c, JSONObject m, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
+        p.step("ios26:wallpaper", 1, "Writing what DataMigration would leave (helper VM)");
+        AppLog.note(c, "setup26: wallpaper: this disk's apps step wrote no migrated state: writing it into root.qcow2 before the boot");
+        Job j = new Job("ios26-nodm", IOS26);
+        j.disk("root.qcow2", "rw");
+        currentStep = "wallpaper";
+        try {
+            runJob(c, m, j, cpus, p, cancelled);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            if (cancelled.getAsBoolean()) {
+                throw e;
+            }
+            AppLog.note(c, "setup26: wallpaper: the migrated state could not be written (" + e + "): this boot runs DataMigration");
+            overlay(c, "root26-gpu.qcow2", "root.qcow2");
+            return false;
         }
     }
 
@@ -1654,7 +1698,7 @@ final class PhoneSetup26 {
         }
         AppLog.note(c, "setup26: no DataMigration: com.apple.migration.plist " + (seed == NoDataMigration.Seed.SEEDED
                 ? "has LastSystemVersion" : seed == NoDataMigration.Seed.MISSING ? "has no LastSystemVersion: DataMigration runs, waiting for it"
-                : "not read (the shell did not answer " + SetupLimits.NODM_SEED_TRIES + " times); the apps step's record stands"));
+                : "not read (the shell did not answer " + SetupLimits.NODM_SEED_TRIES + " times); what the setup wrote into the disk stands"));
         if (seed == NoDataMigration.Seed.MISSING) {
             return false;
         }

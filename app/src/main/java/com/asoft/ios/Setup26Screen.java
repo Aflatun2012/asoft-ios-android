@@ -131,7 +131,8 @@ final class Setup26Screen {
                 + "10 GB from Apple and several hours of work, watchOS about 5 GB and about an hour, and their shared part "
                 + "1 GB once. Keep the phone on its charger and on Wi-Fi.", GRAY);
         alsoWatch = check(s26.body, "Set up watchOS in the same run");
-        // NoDataMigration: read by the apps step; from then on that step's record decides and the box only shows it
+        // NoDataMigration: read by the apps step, and by the second boot for a disk whose apps step wrote no seed; once
+        // the seed is in the disk or that boot has run the box only shows it (noDmOpen)
         noDm = check(s26.body, "Leave out DataMigration (a faster second boot)");
         noDm.setChecked(NoDataMigration.effective(a));
         noDm.setOnCheckedChangeListener((b, on) -> {
@@ -176,11 +177,16 @@ final class Setup26Screen {
         return "a26".equals(SetupService.state.target);
     }
 
-    /** The DataMigration box can still change this setup (NoDataMigration.open): its apps step has not run, nor runs now. */
+    /**
+     * The DataMigration box can still change this setup (NoDataMigration.open): until its second boot, unless the apps step
+     * has already written the seed into the disk; not while either of the two runs.
+     */
     private boolean noDmOpen() {
         SetupService.State s = SetupService.state;
-        return NoDataMigration.open(PhoneSetup26.done(a, PhoneSetup26.IOS26, "apps"),
-                s.running && mine() && "ios26:apps".equals(s.step));
+        boolean here = s.running && mine();
+        return NoDataMigration.open(here && "ios26:apps".equals(s.step), PhoneSetup26.done(a, PhoneSetup26.IOS26, "apps"),
+                NoDataMigration.readRecord(NoDataMigration.record(a)), here && "ios26:wallpaper".equals(s.step),
+                PhoneSetup26.done(a, PhoneSetup26.IOS26, "wallpaper"));
     }
 
     /** The DataMigration box and its line: what this setup does, and whether the box can still change it. */
@@ -196,9 +202,14 @@ final class Setup26Screen {
         }
         noDm.setEnabled(open);
         noDm.setAlpha(open ? 1f : 0.6f);
+        // a disk whose apps step is done without the seed (a setup begun before 0.1.8, or with the box off): written late
+        boolean late = NoDataMigration.late(PhoneSetup26.done(a, PhoneSetup26.IOS26, "apps"),
+                NoDataMigration.readRecord(NoDataMigration.record(a)), PhoneSetup26.done(a, PhoneSetup26.IOS26, "wallpaper"));
         String t = on ? "The setup writes what DataMigration would leave, and iOS's second boot only starts it and makes the"
-                + " wallpaper (on a Galaxy S25 Ultra 17 min, against 29 to 55 min with DataMigration). New: tested on one"
-                + " phone and a PC."
+                + " wallpaper (on a Galaxy S25 Ultra 17 min, against 29 to 55 min with DataMigration). "
+                + (late ? "This setup is already past its apps step: it is written just before the second boot, with no new"
+                + " download. If that cannot be done the boot runs DataMigration as before."
+                : "New: tested on one phone and a PC.")
                 : "iOS's second boot runs DataMigration (about an hour on a phone).";
         if (!open) {
             t += " This setup's disk is already made this way: to change it, cancel the setup and set it up again.";

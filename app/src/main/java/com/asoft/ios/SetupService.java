@@ -910,6 +910,7 @@ public class SetupService extends Service {
             }
             if (PhoneSetup26.IOS26.equals(g)) {
                 NoDataMigration.record(c).delete();     // a new setup reads the switch again
+                NoDataMigration.wallRecord(c).delete();
             }
         }
     }

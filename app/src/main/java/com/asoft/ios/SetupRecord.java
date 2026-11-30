@@ -145,7 +145,8 @@ final class SetupRecord {
         }
         if (a26 && step.startsWith(PhoneSetup26.IOS26 + ":")) {
             h.put("DataMigration", NoDataMigration.recordText(PhoneSetup26.done(c, PhoneSetup26.IOS26, "apps"),
-                    NoDataMigration.readRecord(NoDataMigration.record(c)), NoDataMigration.wanted(c)));
+                    NoDataMigration.readRecord(NoDataMigration.record(c)), NoDataMigration.wanted(c),
+                    PhoneSetup26.done(c, PhoneSetup26.IOS26, "wallpaper"), NoDataMigration.readRecord(NoDataMigration.wallRecord(c))));
         }
         h.put("app", CrashReport.appVersion(c));
         h.put("phone", CrashReport.phone());
