@@ -43,6 +43,10 @@ grep -q skip_system_app_migrator "$a/setup/scripts/ios26/root26-staged.py" \
 # the binary out and back (asoft-ios k18-no-launch-images)
 [ -f "$a/setup/scripts/ios26/sbm-patch.py" ] && grep -q 'install/work/sbm' "$a/setup/steps/ios26/apps-put.sh" \
     || { echo "$src: no sbm-patch.py or apps-put.sh without SpringBoard.migrator; pull-setup.sh needs asoft-ios with the launch-image patch" >&2; exit 1; }
+# the apps job exports ASOFT_NODM (jobs/ios26-apps.sh, NoDataMigration): without root26-nodm.py and an apply-staged.sh that
+# runs it the disk gets no seed, and a setup "without DataMigration" would run DataMigration after all (asoft-ios nodm-seed)
+[ -f "$a/setup/scripts/ios26/root26-nodm.py" ] && grep -q ASOFT_NODM "$a/setup/scripts/ios26/apply-staged.sh" \
+    || { echo "$src: no root26-nodm.py or apply-staged.sh without ASOFT_NODM; pull-setup.sh needs asoft-ios with nodm-seed (db93f83)" >&2; exit 1; }
 mkdir -p "$a/setup/phone/jobs"
 cp "$here"/setup/phone/*.sh "$here"/setup/phone/*.py "$a/setup/phone/"
 cp "$here"/setup/phone/jobs/*.sh "$a/setup/phone/jobs/"
