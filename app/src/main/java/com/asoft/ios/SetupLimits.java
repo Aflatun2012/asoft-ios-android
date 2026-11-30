@@ -93,4 +93,17 @@ final class SetupLimits {
 
     /** The same stall this many times in a row: say so and ask for a report instead of looping. */
     static final int STALLS_BEFORE_REPORT = 3;
+
+    // -- iOS 26, the second boot without DataMigration (PhoneSetup26.iosWallpaper, NoDataMigration) ----------------
+
+    /**
+     * With DataMigration its progress screen is the first picture (about a minute in), so 60 min without one is a boot
+     * that did not start. Without it the first picture is SpringBoard's: 13 min after QEMU's start on the PC (one run,
+     * 2026-11-30). A chosen number, not measured on a phone: 9 times the PC, past the S25's slowest DataMigration
+     * (48 min under One UI's CPU limit, 2026-11-29).
+     */
+    static final long NODM_FIRST_FRAME_MS = 120 * MIN;
+
+    /** Without DataMigration: the shell's answer about com.apple.migration.plist is tried this many times (90 s each). */
+    static final int NODM_SEED_TRIES = 3;
 }

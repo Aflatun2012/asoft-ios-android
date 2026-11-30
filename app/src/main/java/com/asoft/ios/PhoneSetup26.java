@@ -66,7 +66,7 @@ final class PhoneSetup26 {
             {"activation", "Activation (helper VM)"},
             {"apps", "Apps, dyld cache patches, gestures (helper VM)"},
             {"gpu", "The GPU driver on the disk (helper VM)"},
-            {"wallpaper", "Second boot: DataMigration and the wallpaper (about an hour)"},
+            {"wallpaper", NoDataMigration.TITLE_DM},
             {"locale", "This phone's time zone, region and clock (helper VM)"},
             {"pack", "Pack the iOS disk into the app"},
     };
@@ -83,6 +83,32 @@ final class PhoneSetup26 {
 
     static String[][] steps(String group) {
         return SHARED.equals(group) ? SHARED_STEPS : IOS26.equals(group) ? IOS26_STEPS : WATCH_STEPS;
+    }
+
+    /** steps(@group) as the screen and the record name them for this setup: iOS 26's second boot without DataMigration. */
+    static String[][] steps(Context c, String group) {
+        String[][] s = steps(group);
+        if (!IOS26.equals(group) || !NoDataMigration.effective(c)) {
+            return s;
+        }
+        String[][] t = new String[s.length][];
+        for (int i = 0; i < s.length; i++) {
+            t[i] = "wallpaper".equals(s[i][0]) ? new String[] {s[i][0], NoDataMigration.title(true)} : s[i];
+        }
+        return t;
+    }
+
+    /** What the screen calls step @id ("ios26:wallpaper") of this setup, null when there is no such step. */
+    static String label(Context c, String id) {
+        int k = id.indexOf(':');
+        if (k > 0) {
+            for (String[] s : steps(c, id.substring(0, k))) {
+                if (s[0].equals(id.substring(k + 1))) {
+                    return s[1];
+                }
+            }
+        }
+        return null;
     }
 
     static File work(Context c) {
@@ -227,6 +253,9 @@ final class PhoneSetup26 {
         }
         for (String[] s : steps(group)) {
             out.add(mark(c, group, s[0]));
+        }
+        if (IOS26.equals(group)) {
+            out.add(NoDataMigration.record(c));     // what its apps step wrote into the disk goes with the disk
         }
         return out;
     }
@@ -838,7 +867,10 @@ final class PhoneSetup26 {
             @Override
             public void line(String text) {
                 p.log(text);
-                if (text.startsWith("time zone ") || text.startsWith("region ") || text.endsWith("-hour clock")) {
+                if (text.startsWith("time zone ") || text.startsWith("region ") || text.endsWith("-hour clock")
+                        // root26-nodm.py's lines (the apps job without the DataMigration boot)
+                        || text.startsWith("com.apple.migration: ") || text.contains("MCMeta.plist: ") || text.startsWith("warning: legacy ")
+                        || text.startsWith("removed /var/datamigrator/")) {
                     AppLog.note(c, "setup26: " + text.trim());
                 }
             }
@@ -1074,11 +1106,19 @@ final class PhoneSetup26 {
                 new File(work(c), "phone/" + SystemAppMigrator.KEEP_FLAG).isFile());
         j.vars.put("KEEPSAM", keepSam ? "1" : "0");
         AppLog.note(c, "setup26: apps: SystemAppMigrator " + (keepSam ? "stays in the disk (debug flag)" : "goes out of the disk"));
+        // no DataMigration boot (Set up's switch, read here once): root26-nodm.py writes the state it would leave
+        boolean nodm = NoDataMigration.wanted(c);
+        j.vars.put("NODM", nodm ? "1" : "0");
+        AppLog.note(c, "setup26: apps: " + (nodm ? "no DataMigration boot (root26-nodm.py writes the migrated state)" : "with the DataMigration boot"));
         String[] dsc = patchArgs(m, "files").split(" ");
         for (int i = 0; i < 3; i++) {
             j.vars.put("DSC" + i, dsc[i]);
         }
+        File rec = NoDataMigration.record(c);
+        rec.delete();       // a redo writes it again: until then nothing says this disk has the seed
         runJob(c, m, j, cpus, p, cancelled);
+        // the step's "signature": the wallpaper boot follows what this job wrote into the disk, not the switch
+        NoDataMigration.writeRecord(rec, nodm);
         in(c, "os/" + var(m, IOS26, "OS")).delete();     // nothing after this reads the OS image
     }
 
@@ -1374,6 +1414,9 @@ final class PhoneSetup26 {
     private static void iosWallpaper(Context c, JSONObject m, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
         framesHigh = -1;        // this boot's frames count from zero (framesShown)
         WallpaperRun run = new WallpaperRun();
+        // what the apps step wrote into this disk (NoDataMigration): with the seed there is no DataMigration to wait for
+        boolean nodm = NoDataMigration.effective(c);
+        AppLog.note(c, "setup26: wallpaper: " + (nodm ? "no DataMigration (the apps step wrote the migrated state)" : "with DataMigration"));
         // 5.3.6: root.qcow2 on the top layer, booted once: DataMigration and then PosterBoard's first run write
         // into it (a disk stopped before DataMigration ends runs it again at every start)
         // debug: files/setup/a26/phone/keep-root boots the last run's root.qcow2 again (what its DataMigration
@@ -1389,6 +1432,9 @@ final class PhoneSetup26 {
         long t0 = System.currentTimeMillis();
         try {
             // the PC's Wait-Ui: "frame N shown" with N >= 5 (or the screen past the logo: the watch's reims logged two)
+            // (without DataMigration the first picture is SpringBoard's, not DataMigration's progress screen: a longer wait)
+            long uiLimitMin = (nodm ? SetupLimits.NODM_FIRST_FRAME_MS : 60 * SetupLimits.MIN) / SetupLimits.MIN;
+            long uiTick = 0;
             while (framesShown(c) < 5 && Guest.frameVariety() <= 20) {
                 if (cancelled.getAsBoolean()) {
                     throw new IOException("stopped");
@@ -1396,13 +1442,28 @@ final class PhoneSetup26 {
                 mustRun(c, "iOS's second boot");
                 SetupService.checkCores(c, Guest.pid(c));
                 long min = (System.currentTimeMillis() - t0) / 60_000;
-                if (min > 60) {
-                    throw new IOException("iOS showed no picture in 60 min");
+                if (min > uiLimitMin) {
+                    throw new IOException("iOS showed no picture in " + uiLimitMin + " min");
                 }
-                p.step("ios26:wallpaper", (int) Math.min(15, min), "iOS is starting (" + min + " min)");
+                if (nodm) {
+                    p.step("ios26:wallpaper", (int) Math.min(60, min * 3), "iOS is starting, without DataMigration (" + min
+                            + " min; on a PC about " + NoDataMigration.PC_FIRST_FRAME_MIN + ")");
+                    // (no DataMigration loop and its ticks: the phone's state every 5 min of this wait, its CPU clock first)
+                    if (min / 5 > uiTick) {
+                        uiTick = min / 5;
+                        AppLog.note(c, "setup26: no DataMigration: no picture yet at " + min + " min (frames " + framesShown(c)
+                                + "), " + hostText(c, 0));
+                    }
+                } else {
+                    p.step("ios26:wallpaper", (int) Math.min(15, min), "iOS is starting (" + min + " min)");
+                }
                 sleep(10_000);
             }
-            AppLog.note(c, "setup26: UI after " + (System.currentTimeMillis() - t0) / 1000 + " s");
+            AppLog.note(c, "setup26: UI after " + (System.currentTimeMillis() - t0) / 1000 + " s" + (nodm ? " (no DataMigration; "
+                    + hostText(c, 0) + ")" : ""));
+            if (nodm && nodmEnd(c, con, p, cancelled, t0)) {
+                return;
+            }
             String info = con.run("ls /System/Library/DataClassMigrators | tr '\\n' ' '; for f in /System/Library/DataClassMigrators/SpringBoard.migrator/Info.plist;"
                     + " do echo \" $f:\"; tr -c '[:print:]' ' ' < $f | tr -s ' ' | head -c 1500; done", 90_000, 60_000);
             SystemAppMigrator.State sam = SystemAppMigrator.state(info);
@@ -1566,6 +1627,51 @@ final class PhoneSetup26 {
             }
             throw e;
         }
+    }
+
+    /**
+     * The second boot without DataMigration (NoDataMigration), from its first frame on: the seed is checked in the disk
+     * iOS booted (com.apple.migration.plist has LastSystemVersion, as root26-nodm.py wrote it), then PosterBoard's first
+     * run gets the same 6 min as after a DataMigration, and the boot is saved. Returns false, having done nothing, when
+     * the shell answers without LastSystemVersion: DataMigration then runs in this boot, and the caller waits for it as
+     * without the switch. A shell that does not answer is no reason to wait an hour: the apps step's record stands.
+     */
+    private static boolean nodmEnd(Context c, GuestConsole con, PhoneSetup.Progress p, BooleanSupplier cancelled, long t0)
+            throws IOException {
+        String plist = "/var/mobile/Library/Preferences/com.apple.migration.plist";
+        NoDataMigration.Seed seed = NoDataMigration.Seed.UNKNOWN;
+        for (int i = 0; i < SetupLimits.NODM_SEED_TRIES && seed == NoDataMigration.Seed.UNKNOWN; i++) {
+            if (cancelled.getAsBoolean()) {
+                throw new IOException("stopped");
+            }
+            mustRun(c, "iOS's second boot");
+            p.step("ios26:wallpaper", 60, "iOS is up: checking that it skips DataMigration");
+            // (reset: as the DataMigration loop's poll)
+            String o = con.run("cat " + plist, 90_000, 60_000, true);
+            seed = NoDataMigration.seed(o, con.seen("LastSystemVersion"));
+        }
+        AppLog.note(c, "setup26: no DataMigration: com.apple.migration.plist " + (seed == NoDataMigration.Seed.SEEDED
+                ? "has LastSystemVersion" : seed == NoDataMigration.Seed.MISSING ? "has no LastSystemVersion: DataMigration runs, waiting for it"
+                : "not read (the shell did not answer " + SetupLimits.NODM_SEED_TRIES + " times); the apps step's record stands"));
+        if (seed == NoDataMigration.Seed.MISSING) {
+            return false;
+        }
+        long t2 = System.currentTimeMillis();
+        while (System.currentTimeMillis() - t2 < 6 * 60_000L) {
+            if (cancelled.getAsBoolean()) {
+                throw new IOException("stopped");
+            }
+            mustRun(c, "PosterBoard's first run");
+            SetupService.checkCores(c, Guest.pid(c));
+            p.step("ios26:wallpaper", 60 + (int) ((System.currentTimeMillis() - t2) / 10_000), "PosterBoard writes its poster store");
+            sleep(10_000);
+        }
+        AppLog.note(c, "setup26: no DataMigration: end of PosterBoard's wait " + (System.currentTimeMillis() - t0) / 1000
+                + " s after QEMU's start, frames " + framesShown(c) + ", " + hostText(c, 0));
+        p.step("ios26:wallpaper", 98, "Saving the disk");
+        saveBoot(c, con, in(c, "root.qcow2"), "ios26:wallpaper");
+        new File(work(c), "phone/stalls.txt").delete();        // a finished boot ends the count of stalls
+        return true;
     }
 
     /**

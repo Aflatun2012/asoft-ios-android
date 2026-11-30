@@ -57,7 +57,8 @@ final class Setup26Screen {
     private LinearLayout gpuButtons, files, steps;
     private View errorButtons;
     private ProgressBar totalBar;
-    private CheckBox alsoWatch, alsoIos26;
+    private CheckBox alsoWatch, alsoIos26, noDm;
+    private TextView noDmNote;
     private TextView primary26, primaryWatch, cancel;
     private final Map<String, TextView[]> fileRows = new LinkedHashMap<>();
     private final Map<String, ProgressBar> fileBars = new LinkedHashMap<>();
@@ -130,6 +131,16 @@ final class Setup26Screen {
                 + "10 GB from Apple and several hours of work, watchOS about 5 GB and about an hour, and their shared part "
                 + "1 GB once. Keep the phone on its charger and on Wi-Fi.", GRAY);
         alsoWatch = check(s26.body, "Set up watchOS in the same run");
+        // NoDataMigration: read by the apps step; from then on that step's record decides and the box only shows it
+        noDm = check(s26.body, "Leave out DataMigration (a faster second boot)");
+        noDm.setChecked(NoDataMigration.effective(a));
+        noDm.setOnCheckedChangeListener((b, on) -> {
+            if (noDmOpen()) {
+                NoDataMigration.setWanted(a, on);
+            }
+        });
+        noDmNote = text(s26.body, "", 13, GRAY);
+        noDmNote.setPadding(Ui.dp(a, 32), 0, 0, 0);
         sw.paragraph("watchOS 27.2 for an Apple Watch Series 9. It uses the same cloudOS files as iOS 26 (about 1 GB, downloaded "
                 + "once) and the same GPU check.", GRAY);
         alsoIos26 = check(sw.body, "Set up iOS 26 in the same run");
@@ -163,6 +174,35 @@ final class Setup26Screen {
 
     private boolean mine() {
         return "a26".equals(SetupService.state.target);
+    }
+
+    /** The DataMigration box can still change this setup (NoDataMigration.open): its apps step has not run, nor runs now. */
+    private boolean noDmOpen() {
+        SetupService.State s = SetupService.state;
+        return NoDataMigration.open(PhoneSetup26.done(a, PhoneSetup26.IOS26, "apps"),
+                s.running && mine() && "ios26:apps".equals(s.step));
+    }
+
+    /** The DataMigration box and its line: what this setup does, and whether the box can still change it. */
+    private void noDmRow(boolean installed) {
+        noDm.setVisibility(installed ? View.GONE : View.VISIBLE);
+        noDmNote.setVisibility(installed ? View.GONE : View.VISIBLE);
+        if (installed) {
+            return;
+        }
+        boolean open = noDmOpen(), on = NoDataMigration.effective(a);
+        if (noDm.isChecked() != on) {
+            noDm.setChecked(on);
+        }
+        noDm.setEnabled(open);
+        noDm.setAlpha(open ? 1f : 0.6f);
+        String t = on ? "The setup writes what DataMigration would leave, and iOS's second boot only starts it and makes the"
+                + " wallpaper (on a PC 20 min instead of 32). New: tested on a PC."
+                : "iOS's second boot runs DataMigration (about an hour on a phone).";
+        if (!open) {
+            t += " This setup's disk is already made this way: to change it, cancel the setup and set it up again.";
+        }
+        noDmNote.setText(t);
     }
 
     private static String name(String group) {
@@ -385,6 +425,9 @@ final class Setup26Screen {
         CheckBox also = watch ? alsoIos26 : alsoWatch;
         also.setVisibility(!PhoneSetup26.installed(a, watch ? PhoneSetup26.IOS26 : PhoneSetup26.WATCH) && !installed && !s.running
                 && !pending ? View.VISIBLE : View.GONE);
+        if (!watch) {
+            noDmRow(installed);
+        }
     }
 
     private void update() {
@@ -465,7 +508,7 @@ final class Setup26Screen {
                 TextView head = text(steps, PhoneSetup26.SHARED.equals(g) ? "Shared part" : PhoneSetup26.IOS26.equals(g) ? "iOS 26" : "watchOS",
                         13, Ui.FAINT);
                 head.setPadding(0, steps.getChildCount() > 1 ? Ui.dp(a, 12) : 0, 0, Ui.dp(a, 4));
-                for (String[] st : PhoneSetup26.steps(g)) {
+                for (String[] st : PhoneSetup26.steps(a, g)) {
                     TextView t = text(steps, "○  " + st[1], 14.5f, GRAY);
                     t.setPadding(0, Ui.dp(a, 5), 0, Ui.dp(a, 5));
                     stepRows.put(g + ":" + st[0], t);
@@ -475,7 +518,7 @@ final class Setup26Screen {
         for (Map.Entry<String, TextView> e : stepRows.entrySet()) {
             String[] k = e.getKey().split(":");
             String label = "";
-            for (String[] st : PhoneSetup26.steps(k[0])) {
+            for (String[] st : PhoneSetup26.steps(a, k[0])) {
                 if (st[0].equals(k[1])) {
                     label = st[1];
                 }

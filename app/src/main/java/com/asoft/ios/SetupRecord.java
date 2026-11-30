@@ -69,6 +69,12 @@ final class SetupRecord {
         return SetupService.HOSTED27.equals(target) ? labelHosted(step) : "a26".equals(target) ? label26(step) : label16(step);
     }
 
+    /** label() as this setup names its steps (iOS 26's second boot without DataMigration: PhoneSetup26.steps(c, group)). */
+    static String label(Context c, String target, String step) {
+        String l = "a26".equals(target) ? PhoneSetup26.label(c, step) : null;
+        return l != null ? l : label(target, step);
+    }
+
     /** What the record calls the system a run of @target made: "iOS 27", "iOS 26" / "watchOS" (by @step) or "iOS 16". */
     static String system(String target, String step) {
         return SetupService.HOSTED27.equals(target) ? "iOS 27" : "a26".equals(target) ? system26(step) : "iOS 16";
@@ -109,7 +115,7 @@ final class SetupRecord {
         long now = System.currentTimeMillis();
         boolean a26 = "a26".equals(target), hosted = SetupService.HOSTED27.equals(target);
         String system = system(target, step);
-        String label = label(target, step);
+        String label = label(c, target, step);
         LinkedHashMap<String, String> h = new LinkedHashMap<>();
         h.put("os", String.valueOf(osValue(target, step)));
         h.put("guest", system);
@@ -136,6 +142,10 @@ final class SetupRecord {
             h.put("helper RAM", String.format(Locale.ROOT, "%d MiB for this phone's %s jobs (the phone has %.1f GB)",
                     Helper.ramMiB(c, a26 ? Helper.FLOOR_WORK_IN_RAM : Helper.FLOOR_IOS16), a26 ? "iOS 26 / watchOS" : "iOS 16",
                     Helper.phoneRam(c) / 1e9));
+        }
+        if (a26 && step.startsWith(PhoneSetup26.IOS26 + ":")) {
+            h.put("DataMigration", NoDataMigration.recordText(PhoneSetup26.done(c, PhoneSetup26.IOS26, "apps"),
+                    NoDataMigration.readRecord(NoDataMigration.record(c)), NoDataMigration.wanted(c)));
         }
         h.put("app", CrashReport.appVersion(c));
         h.put("phone", CrashReport.phone());

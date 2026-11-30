@@ -748,7 +748,7 @@ public class SetupService extends Service {
                         stepSince = System.currentTimeMillis();
                     }
                     stepWas = step;
-                    String label = SetupRecord.label(state.target, step);
+                    String label = SetupRecord.label(SetupService.this, state.target, step);
                     AppExit.detail(SetupService.this, AppExit.SETUP, label);
                     times.step(label, System.currentTimeMillis());
                 }
@@ -907,6 +907,9 @@ public class SetupService extends Service {
             }
             for (String[] st : PhoneSetup26.steps(g)) {
                 new File(w, "phone/" + g + "-" + st[0] + ".done").delete();
+            }
+            if (PhoneSetup26.IOS26.equals(g)) {
+                NoDataMigration.record(c).delete();     // a new setup reads the switch again
             }
         }
     }

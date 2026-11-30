@@ -3,6 +3,9 @@
 # apps' launch images (sbm-patch.py: DataMigration's memory peak; its new CDHash like Apple's, tc-like.py)
 # SystemAppMigrator stays out of the disk (root26-staged.py, apply-staged.sh read this); 1 only for a debug build's flag file
 export ASOFT_KEEP_SYSTEMAPPMIGRATOR={KEEPSAM}
+# 1: no DataMigration boot; apply-staged.sh then runs root26-nodm.py, which writes the state DataMigration would leave
+# (LastSystemVersion, the MCMeta files' LastMigratedBuild): PhoneSetup26 iosApps, NoDataMigration
+export ASOFT_NODM={NODM}
 progress 5 "the dyld cache"
 step apps-get
 progress 40 "the dyld cache patches"
