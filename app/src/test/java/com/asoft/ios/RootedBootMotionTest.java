@@ -177,12 +177,28 @@ public class RootedBootMotionTest {
         // the system's radius, scaled to the panel in use
         assertEquals(160f, RootedBootMotion.corner(1440, 120, 1080), EPS);
         assertEquals(120f, RootedBootMotion.corner(1080, 120, 1080), EPS);
-        // a phone with square corners keeps them
-        assertEquals(0f, RootedBootMotion.corner(1080, 0, 1080), EPS);
+        // a system that says 0 is not believed (the S25 Ultra says 0): the share
+        assertEquals(RootedBootMotion.CORNER_SHARE * 1440, RootedBootMotion.corner(1440, 0, 1440), EPS);
         // not known: a share of the side
         assertEquals(RootedBootMotion.CORNER_SHARE * 1080, RootedBootMotion.corner(1080, -1, 0), EPS);
         // never more than half the side, and nothing for no panel
         assertEquals(360f, RootedBootMotion.corner(720, 5000, 1080), EPS);
         assertEquals(0f, RootedBootMotion.corner(0, 120, 1080), EPS);
+    }
+
+    @Test
+    public void theRingAndTextsComeWithTheGroundNotOverAndroidsPage() {
+        assertEquals(0f, RootedBootMotion.arrive(0), EPS);
+        // half-way the ground is half black and the texts are still faint
+        assertTrue(RootedBootMotion.arrive(RootedBootMotion.FADE_IN_MS / 2) < 0.2f);
+        assertEquals(1f, RootedBootMotion.arrive(RootedBootMotion.FADE_IN_MS), EPS);
+    }
+
+    @Test
+    public void theOpeningStartsAndEndsSlowly() {
+        long d = RootedBootMotion.REVEAL_DELAY_MS;
+        assertTrue(RootedBootMotion.reveal(d + RootedBootMotion.REVEAL_MS / 10) < 0.05f);
+        assertEquals(0.5f, RootedBootMotion.reveal(d + RootedBootMotion.REVEAL_MS / 2), 0.01f);
+        assertTrue(RootedBootMotion.reveal(d + RootedBootMotion.REVEAL_MS * 9 / 10) > 0.95f);
     }
 }

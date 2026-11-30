@@ -238,7 +238,7 @@ public final class RootedBootScreen {
             long drawsForMs = watch.drawsForMs(now);
             float opening = RootedBootMotion.reveal(drawsForMs);
             // The return's screen first closes over what the panel shows; its logo arrives after that.
-            long lead = order.back ? RootedBootMotion.CLOSE_MS : 0;
+            long lead = order.back ? RootedBootMotion.CLOSE_MS : RootedBootMotion.ARRIVE_MS;
             float edge = order.back ? 0f : RootedBootMotion.edge(shownMs, drawsForMs);
             boolean fast = motion.moving() || shownMs < lead + RootedBootMotion.POP_MS + FRAME_MS
                     || shownMs < RootedBootMotion.FADE_IN_MS + FRAME_MS || edge > 0f
@@ -259,7 +259,8 @@ public final class RootedBootScreen {
                     m.opening = opening;
                     m.black = order.back ? 1f : RootedBootMotion.fadeIn(shownMs);
                     m.closing = order.back ? RootedBootMotion.closing(shownMs) : 0f;
-                    m.edge = edge;
+                    m.edge = edge * (1f - opening);
+                    m.arrive = order.back ? 1f : RootedBootMotion.arrive(shownMs);
                     m.turn = (now % 9000) * 360f / 9000f;
                     m.corner = RootedBootMotion.corner(Math.min(width, height), systemCorner[0], systemCorner[1]);
                     draw(buffers.surface, width, height, logo, picture, m);
@@ -478,6 +479,8 @@ public final class RootedBootScreen {
         float closing;
         /** How bright the light along the panel's edges is. */
         float edge;
+        /** How much of the ring and the texts shows while the screen comes up. */
+        float arrive = 1f;
         /** That light's turn, in degrees. */
         float turn;
         /** The panel's corner radius in pixels. */
@@ -486,8 +489,7 @@ public final class RootedBootScreen {
 
     /**
      * The system's own corner radius and the shorter side of the panel it was measured on, {radius, side}; {-1, 0}
-     * where the system names none. A phone with square corners gets 0 from the system, and its light then follows
-     * square corners too (the fallback share is only for "not known").
+     * where the system names none.
      */
     private static int[] systemCorner(int[] size) {
         try {
@@ -560,7 +562,7 @@ public final class RootedBootScreen {
         // screen comes up its ground is not yet black, and what the panel showed before is seen through it.
         canvas.drawColor(faded(Color.BLACK, m.black), PorterDuff.Mode.SRC);
         // While the opening grows, the ring and the texts go and the logo grows a little and goes too.
-        float staying = 1f - Math.min(1f, opening * 2f);
+        float staying = (1f - Math.min(1f, opening * 2f)) * m.arrive;
 
         if (m.edge > 0f) {
             // The light along the panel's edges: the brand's colours on two opposite sides, turning slowly, as a

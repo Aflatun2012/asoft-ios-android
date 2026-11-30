@@ -22,7 +22,7 @@ final class RootedBootMotion {
     static final long POP_FADE_MS = 150;
     /** The opening begins this long after iOS drew its first picture, and takes {@link #REVEAL_MS}. */
     static final long REVEAL_DELAY_MS = 250;
-    static final long REVEAL_MS = 750;
+    static final long REVEAL_MS = 900;
     /** A longer gap between two looks than this counts as this much (a stalled process must not jump the ring). */
     private static final long MAX_STEP_MS = 1000;
     private static final float BACK = 2.7f;
@@ -102,8 +102,8 @@ final class RootedBootMotion {
             return 0f;
         }
         float q = Math.min(1f, (float) (drawsForMs - REVEAL_DELAY_MS) / REVEAL_MS);
-        float left = 1f - q;
-        return 1f - left * left * left;
+        // slow at both ends: on the phone a fast start was over in three frames
+        return q * q * (3f - 2f * q);
     }
 
     /** The screen comes over what the panel shows in this time (black from clear), instead of at once. */
@@ -157,15 +157,26 @@ final class RootedBootMotion {
     /**
      * The corner radius in pixels for a panel whose shorter side is {@code side}: the system's own radius
      * ({@code systemRadius}, measured on a panel whose shorter side was {@code systemSide}) scaled to it; where the
-     * system names none (below 0, or no side), {@link #CORNER_SHARE} of the side. Never more than half the side.
+     * system names none or says 0 (the Galaxy S25 Ultra says 0 and has round corners), {@link #CORNER_SHARE} of the side:
+     * a round light on a square panel only stands a little off its corners, a square one on a round panel is cut.
+     * Never more than half the side.
      */
     static float corner(int side, int systemRadius, int systemSide) {
         if (side <= 0) {
             return 0f;
         }
-        float radius = systemRadius >= 0 && systemSide > 0 ? (float) systemRadius * side / systemSide
+        float radius = systemRadius > 0 && systemSide > 0 ? (float) systemRadius * side / systemSide
                 : CORNER_SHARE * side;
         return Math.min(radius, side / 2f);
+    }
+
+    /** The logo starts to arrive this long after the screen came up, when its ground is nearly black. */
+    static final long ARRIVE_MS = 300;
+
+    /** How much of the ring and the texts shows (0 to 1) {@code sinceMs} after the screen came up. */
+    static float arrive(long sinceMs) {
+        float black = fadeIn(sinceMs);
+        return black * black * black;
     }
 
     /** True while the opening grows. */
