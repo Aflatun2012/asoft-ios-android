@@ -183,14 +183,18 @@ final class RootedBootFrame {
         final long seconds;
         /** The way-back hint (both volume keys) is shown. */
         final boolean hint;
+        /** The ring empties as the bar grows (the return's screen) instead of filling. */
+        final boolean emptying;
 
-        private Picture(String title, String line, boolean warn, int bar, long seconds, boolean hint) {
+        private Picture(String title, String line, boolean warn, int bar, long seconds, boolean hint,
+                boolean emptying) {
             this.title = title;
             this.line = line;
             this.warn = warn;
             this.bar = bar;
             this.seconds = seconds;
             this.hint = hint;
+            this.emptying = emptying;
         }
 
         /** Two pictures with equal keys look the same (the seconds count in steps of 5). */
@@ -347,12 +351,17 @@ final class RootedBootFrame {
             return null;
         }
 
+        /** How long ago iOS drew its first picture, as seen by {@link #look}; -1 while it has not. */
+        long drawsForMs(long nowMs) {
+            return drawing ? Math.max(0, nowMs - drawingSinceMs) : -1;
+        }
+
         /** What the screen shows at {@code nowMs}. */
         Picture picture(long nowMs) {
             long seconds = Math.max(0, (nowMs - startMs) / 1000);
             if (returning) {
                 int bar = Math.min(RootedBootStage.TOP, Math.max(1, returnStep) * 2);
-                return new Picture(TITLE_BACK, returnCaption(returnStep), false, bar, seconds, false);
+                return new Picture(TITLE_BACK, returnCaption(returnStep), false, bar, seconds, false, true);
             }
             int shownStage = stage;
             String ending = kept.howEnded();
@@ -373,7 +382,7 @@ final class RootedBootFrame {
             }
             boolean warn = goingBack || !ending.isEmpty();
             int bar = goingBack ? 0 : shownStage;
-            return new Picture(goingBack ? TITLE_BACK : TITLE, line, warn, bar, seconds, !goingBack);
+            return new Picture(goingBack ? TITLE_BACK : TITLE, line, warn, bar, seconds, !goingBack, false);
         }
     }
 

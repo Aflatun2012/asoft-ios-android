@@ -6,6 +6,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Process;
@@ -41,6 +43,8 @@ public final class RootedBootScreen {
     // screen until the return restarts the display.
     private static final int LAYER_Z = Integer.MAX_VALUE;
     private static final long ROUND_MS = 250;
+    /** The time between two pictures while something moves fast (a part of the ring, the logo, the opening). */
+    private static final long FRAME_MS = 33;
     private static final int MAX_SIZE_LINES = 10;
     private static final int MAX_FAILED_DRAWS = 20;
 
@@ -171,13 +175,22 @@ public final class RootedBootScreen {
         boolean posted = false;
         int sizeLines = 0;
         int failedDraws = 0;
+        RootedBootMotion motion = new RootedBootMotion();
+        long shownSinceMs = SystemClock.elapsedRealtime();
+        long lastRoundMs = 0;
+        boolean openingLogged = false;
         while (true) {
             long now = SystemClock.elapsedRealtime();
             if (now > deadline) {
                 log("time bound reached");
                 return;
             }
-            if (!order.alone) {
+            // The files are read once a round; between two rounds only the picture moves.
+            boolean round = lastRoundMs == 0 || now - lastRoundMs >= ROUND_MS;
+            if (round) {
+                lastRoundMs = now;
+            }
+            if (round && !order.alone) {
                 if (stopFile.exists()) {
                     log("stop mark found");
                     return;
@@ -193,9 +206,12 @@ public final class RootedBootScreen {
                     return;
                 }
             }
-            int[] size = watch.panelIsNative() ? physicalSize() : null;
-            if (size == null) {
-                size = logicalSize();
+            int[] size = null;
+            if (round) {
+                size = watch.panelIsNative() ? physicalSize() : null;
+                if (size == null) {
+                    size = logicalSize();
+                }
             }
             if (size != null && (size[0] != width || size[1] != height)) {
                 try {
@@ -212,10 +228,22 @@ public final class RootedBootScreen {
                 }
             }
             RootedBootFrame.Picture picture = watch.picture(now);
-            String key = picture.key();
-            if (!key.equals(drawnKey) || width != drawnWidth || height != drawnHeight) {
+            float ring = motion.ring(now, picture.bar);
+            long shownMs = now - shownSinceMs;
+            long drawsForMs = watch.drawsForMs(now);
+            float opening = RootedBootMotion.reveal(drawsForMs);
+            boolean fast = motion.moving() || shownMs < RootedBootMotion.POP_MS + FRAME_MS
+                    || RootedBootMotion.revealing(drawsForMs);
+            if (opening > 0f && !openingLogged) {
+                openingLogged = true;
+                log("opening onto iOS's picture");
+            }
+            // The slow filling of a part moves a pixel in seconds: it is drawn in steps of 1/400 of a part.
+            String key = picture.key() + "|" + Math.round(ring * 400f) + "|" + (opening >= 1f ? "open" : "");
+            if (fast || !key.equals(drawnKey) || width != drawnWidth || height != drawnHeight) {
                 try {
-                    draw(buffers.surface, width, height, logo, picture);
+                    draw(buffers.surface, width, height, logo, picture, ring,
+                            RootedBootMotion.popScale(shownMs), RootedBootMotion.popAlpha(shownMs), opening);
                     failedDraws = 0;
                     drawnKey = key;
                     drawnWidth = width;
@@ -234,7 +262,7 @@ public final class RootedBootScreen {
                     }
                 }
             }
-            Thread.sleep(ROUND_MS);
+            Thread.sleep(fast ? FRAME_MS : ROUND_MS);
         }
     }
 
@@ -416,10 +444,11 @@ public final class RootedBootScreen {
 
     // ----------------------------------------------------------------- drawing
 
-    private static void draw(Surface surface, int width, int height, Bitmap logo, RootedBootFrame.Picture picture) {
+    private static void draw(Surface surface, int width, int height, Bitmap logo, RootedBootFrame.Picture picture,
+            float ring, float logoScale, float logoAlpha, float opening) {
         Canvas page = surface.lockCanvas(null);
         try {
-            paint(page, width, height, logo, picture);
+            paint(page, width, height, logo, picture, ring, logoScale, logoAlpha, opening);
         } finally {
             surface.unlockCanvasAndPost(page);
         }
@@ -434,63 +463,108 @@ public final class RootedBootScreen {
         return p;
     }
 
-    private static void paint(Canvas canvas, int width, int height, Bitmap logo, RootedBootFrame.Picture picture) {
+    /** The colour with its opacity scaled by {@code share} (0 to 1). */
+    private static int faded(int color, float share) {
+        int alpha = Math.round((color >>> 24) * Math.max(0f, Math.min(1f, share)));
+        return (alpha << 24) | (color & 0x00FFFFFF);
+    }
+
+    /**
+     * One picture. {@code ring}: the ring's fill in parts; {@code logoScale}, {@code logoAlpha}: the logo while it
+     * arrives; {@code opening}: 0 = this screen covers the panel, up to 1 = a round opening has grown over all of it
+     * and what is under this layer (iOS's own picture) shows.
+     */
+    private static void paint(Canvas canvas, int width, int height, Bitmap logo, RootedBootFrame.Picture picture,
+            float ring, float logoScale, float logoAlpha, float opening) {
         float u = RootedBootFrame.unit(width, height);
         float middle = width / 2f;
-        canvas.drawColor(Color.BLACK);
-
-        // The logo's square keeps its place when there is no logo, so the texts do not move.
-        float side = Math.min(0.8f * width, 300f * u);
         float centreY = 0.36f * height;
-        RectF square = new RectF(middle - side / 2f, centreY - side / 2f, middle + side / 2f, centreY + side / 2f);
-        if (logo != null) {
-            Paint filtered = new Paint(Paint.FILTER_BITMAP_FLAG);
-            canvas.drawBitmap(logo, null, square, filtered);
-        }
+        // The whole layer is written, so nothing of the frame before is left where this one is clear.
+        canvas.drawColor(Color.BLACK, PorterDuff.Mode.SRC);
+        // While the opening grows, the ring and the texts go and the logo grows a little and goes too.
+        float staying = 1f - Math.min(1f, opening * 2f);
 
-        float titleBase = square.bottom + 30f * u;
-        canvas.drawText(picture.title, middle, titleBase, text(0xFFFFFFFF, 26f * u, true));
-
-        float lineStart = titleBase + 32f * u;
-        if (picture.bar > 0) {
-            float barHeight = Math.max(2f, 2.5f * u);
-            float barTop = titleBase + 26f * u;
-            float barLeft = middle - 95f * u;
-            float radius = barHeight / 2f;
-            Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-            fill.setColor(0xFF24262B);
-            canvas.drawRoundRect(new RectF(barLeft, barTop, barLeft + 190f * u, barTop + barHeight), radius, radius,
-                    fill);
-            int parts = Math.min(picture.bar, RootedBootStage.TOP);
-            fill.setColor(0xFFE6E8EC);
-            canvas.drawRoundRect(
-                    new RectF(barLeft, barTop, barLeft + 190f * u * parts / RootedBootStage.TOP, barTop + barHeight),
-                    radius, radius, fill);
-            lineStart = barTop + barHeight + 32f * u;
-        }
-
-        float lastBase = lineStart;
-        if (!picture.line.isEmpty()) {
-            final Paint p = text(picture.warn ? 0xFFFFB454 : 0xFFB8BCC4, 16.5f * u, false);
-            List<String> lines = RootedBootFrame.fold(picture.line, width - 48f * u, 3, ruler(p));
-            for (int i = 0; i < lines.size(); i++) {
-                lastBase = lineStart + 23f * u * i;
-                canvas.drawText(lines.get(i), middle, lastBase, p);
+        float radius = Math.min(0.4f * width, 112f * u);
+        float stroke = Math.max(2f, 4f * u);
+        if (staying > 0f) {
+            RectF circle = new RectF(middle - radius, centreY - radius, middle + radius, centreY + radius);
+            Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+            arc.setStyle(Paint.Style.STROKE);
+            arc.setStrokeWidth(stroke);
+            arc.setStrokeCap(Paint.Cap.ROUND);
+            int parts = RootedBootStage.TOP;
+            float part = 360f / parts;
+            float gap = 3f;
+            float filled = picture.emptying ? parts - ring : ring;
+            for (int i = 0; i < parts; i++) {
+                float from = -90f + i * part + gap;
+                float sweep = part - 2f * gap;
+                arc.setColor(faded(0xFF2A2A2A, staying));
+                canvas.drawArc(circle, from, sweep, false, arc);
+                float share = Math.max(0f, Math.min(1f, filled - i));
+                if (share > 0f) {
+                    arc.setColor(faded(0xFFFFFFFF, staying));
+                    canvas.drawArc(circle, from, sweep * share, false, arc);
+                }
             }
         }
 
-        if (picture.bar > 0 && picture.seconds > 0) {
-            canvas.drawText(picture.seconds + " s", middle, lastBase + 22f * u, text(0xFF666B73, 12f * u, false));
+        float logoShare = logoAlpha * (1f - Math.min(1f, opening * 1.5f));
+        if (logo != null && logoShare > 0f && logoScale > 0f) {
+            float side = radius * 150f / 112f * logoScale * (1f + 0.3f * opening);
+            RectF square = new RectF(middle - side / 2f, centreY - side / 2f, middle + side / 2f, centreY + side / 2f);
+            Paint filtered = new Paint(Paint.FILTER_BITMAP_FLAG);
+            filtered.setAlpha(Math.round(255f * Math.min(1f, logoShare)));
+            canvas.drawBitmap(logo, null, square, filtered);
         }
 
-        if (!picture.hint) {
-            return;
+        if (staying > 0f) {
+            // The texts keep their places whether there is a logo or not.
+            float titleBase = centreY + radius + 56f * u;
+            canvas.drawText(picture.title, middle, titleBase, text(faded(0xFFFFFFFF, staying), 22f * u, true));
+
+            float lineStart = titleBase + 34f * u;
+            float lastBase = lineStart;
+            if (!picture.line.isEmpty()) {
+                final Paint p = text(faded(picture.warn ? 0xFFFFB454 : 0xFFB8BCC4, staying), 16.5f * u, false);
+                List<String> lines = RootedBootFrame.fold(picture.line, width - 48f * u, 3, ruler(p));
+                for (int i = 0; i < lines.size(); i++) {
+                    lastBase = lineStart + 23f * u * i;
+                    canvas.drawText(lines.get(i), middle, lastBase, p);
+                }
+            }
+
+            if (picture.bar > 0 && picture.seconds > 0) {
+                canvas.drawText(picture.seconds + " s", middle, lastBase + 22f * u,
+                        text(faded(0xFF666B73, staying), 12f * u, false));
+            }
+
+            if (picture.hint) {
+                Paint hint = text(faded(0xFF8A8F98, staying), 14f * u, false);
+                List<String> hintLines = RootedBootFrame.fold(RootedBootFrame.HINT, width - 56f * u, 2, ruler(hint));
+                for (int i = 0; i < hintLines.size(); i++) {
+                    float base = height - 56f * u - 21f * u * (hintLines.size() - 1 - i);
+                    canvas.drawText(hintLines.get(i), middle, base, hint);
+                }
+            }
         }
-        Paint hint = text(0xFF8A8F98, 14f * u, false);
-        List<String> hintLines = RootedBootFrame.fold(RootedBootFrame.HINT, width - 56f * u, 2, ruler(hint));
-        for (int i = 0; i < hintLines.size(); i++) {
-            float base = height - 56f * u - 21f * u * (hintLines.size() - 1 - i);
-            canvas.drawText(hintLines.get(i), middle, base, hint);
+
+        if (opening > 0f) {
+            // The opening: this layer is made clear in a circle that grows from the ring's middle to past the
+            // panel's far corner, with a thin white rim that goes as it grows.
+            float far = (float) Math.hypot(Math.max(middle, width - middle), Math.max(centreY, height - centreY));
+            float hole = opening * (far + stroke);
+            Paint clear = new Paint(Paint.ANTI_ALIAS_FLAG);
+            clear.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+            canvas.drawCircle(middle, centreY, hole, clear);
+            float rimShare = 1f - Math.min(1f, opening / 0.6f);
+            if (rimShare > 0f) {
+                Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+                rim.setStyle(Paint.Style.STROKE);
+                rim.setStrokeWidth(Math.max(2f, 3f * u));
+                rim.setColor(faded(0xFFFFFFFF, rimShare));
+                canvas.drawCircle(middle, centreY, hole, rim);
+            }
         }
     }
 
