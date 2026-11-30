@@ -370,7 +370,9 @@ final class PhoneSetup26 {
                                 + " Free some space, then tap Resume.", free / 1e9, need / 1e9));
                     }
                     long t0 = System.currentTimeMillis();
-                    p.step(g + ":" + s[0], 0, s[1]);
+                    // (as this setup names it: iOS 26's second boot without DataMigration, NoDataMigration)
+                    String title = label(c, g + ":" + s[0]);
+                    p.step(g + ":" + s[0], 0, title != null ? title : s[1]);
                     try {
                         step(c, m, g, s[0], cpus, p, cancelled, current);
                     } catch (Refetch r) {
