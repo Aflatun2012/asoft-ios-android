@@ -137,4 +137,52 @@ public class RootedBootMotionTest {
         assertEquals(1f, last, EPS);
         assertFalse(RootedBootMotion.revealing(RootedBootMotion.REVEAL_DELAY_MS + RootedBootMotion.REVEAL_MS));
     }
+
+    @Test
+    public void theScreenComesOverWhatThePanelShows() {
+        assertEquals(0f, RootedBootMotion.fadeIn(0), EPS);
+        assertEquals(0.5f, RootedBootMotion.fadeIn(RootedBootMotion.FADE_IN_MS / 2), 0.01f);
+        assertEquals(1f, RootedBootMotion.fadeIn(RootedBootMotion.FADE_IN_MS), EPS);
+        assertEquals(1f, RootedBootMotion.fadeIn(600000), EPS);
+    }
+
+    @Test
+    public void theReturnsScreenClosesFromTheWholePanelToNothing() {
+        assertEquals(1f, RootedBootMotion.closing(0), EPS);
+        float last = 1f;
+        for (long ms = 0; ms <= RootedBootMotion.CLOSE_MS; ms += 25) {
+            float now = RootedBootMotion.closing(ms);
+            assertTrue(now <= last);
+            last = now;
+        }
+        assertEquals(0f, RootedBootMotion.closing(RootedBootMotion.CLOSE_MS), EPS);
+        assertEquals(0f, RootedBootMotion.closing(600000), EPS);
+    }
+
+    @Test
+    public void theEdgeLightShowsTwiceAndIsOffInBetween() {
+        assertEquals(0f, RootedBootMotion.edge(0, -1), EPS);
+        assertEquals(1f, RootedBootMotion.edge(RootedBootMotion.EDGE_START_MS / 2, -1), 0.01f);
+        assertEquals(0f, RootedBootMotion.edge(RootedBootMotion.EDGE_START_MS, -1), EPS);
+        // the minutes of a boot
+        for (long ms = RootedBootMotion.EDGE_START_MS; ms < 600000; ms += 997) {
+            assertEquals(0f, RootedBootMotion.edge(ms, -1), EPS);
+        }
+        assertEquals(1f, RootedBootMotion.edge(90000, RootedBootMotion.EDGE_END_MS / 2), 0.01f);
+        assertEquals(0f, RootedBootMotion.edge(90000, RootedBootMotion.EDGE_END_MS), EPS);
+    }
+
+    @Test
+    public void theCornerFollowsThePhone() {
+        // the system's radius, scaled to the panel in use
+        assertEquals(160f, RootedBootMotion.corner(1440, 120, 1080), EPS);
+        assertEquals(120f, RootedBootMotion.corner(1080, 120, 1080), EPS);
+        // a phone with square corners keeps them
+        assertEquals(0f, RootedBootMotion.corner(1080, 0, 1080), EPS);
+        // not known: a share of the side
+        assertEquals(RootedBootMotion.CORNER_SHARE * 1080, RootedBootMotion.corner(1080, -1, 0), EPS);
+        // never more than half the side, and nothing for no panel
+        assertEquals(360f, RootedBootMotion.corner(720, 5000, 1080), EPS);
+        assertEquals(0f, RootedBootMotion.corner(0, 120, 1080), EPS);
+    }
 }

@@ -8,6 +8,9 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Matrix;
+import android.graphics.SweepGradient;
+import android.content.res.Resources;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Process;
@@ -176,6 +179,8 @@ public final class RootedBootScreen {
         int sizeLines = 0;
         int failedDraws = 0;
         RootedBootMotion motion = new RootedBootMotion();
+        int[] systemCorner = systemCorner(first);
+        log("corner radius: " + systemCorner[0] + " px on a side of " + systemCorner[1]);
         long shownSinceMs = SystemClock.elapsedRealtime();
         long lastRoundMs = 0;
         boolean openingLogged = false;
@@ -232,18 +237,32 @@ public final class RootedBootScreen {
             long shownMs = now - shownSinceMs;
             long drawsForMs = watch.drawsForMs(now);
             float opening = RootedBootMotion.reveal(drawsForMs);
-            boolean fast = motion.moving() || shownMs < RootedBootMotion.POP_MS + FRAME_MS
+            // The return's screen first closes over what the panel shows; its logo arrives after that.
+            long lead = order.back ? RootedBootMotion.CLOSE_MS : 0;
+            float edge = order.back ? 0f : RootedBootMotion.edge(shownMs, drawsForMs);
+            boolean fast = motion.moving() || shownMs < lead + RootedBootMotion.POP_MS + FRAME_MS
+                    || shownMs < RootedBootMotion.FADE_IN_MS + FRAME_MS || edge > 0f
                     || RootedBootMotion.revealing(drawsForMs);
             if (opening > 0f && !openingLogged) {
                 openingLogged = true;
                 log("opening onto iOS's picture");
             }
             // The slow filling of a part moves a pixel in seconds: it is drawn in steps of 1/400 of a part.
-            String key = picture.key() + "|" + Math.round(ring * 400f) + "|" + (opening >= 1f ? "open" : "");
+            String key = picture.key() + "|" + Math.round(ring * 400f) + "|" + (opening >= 1f ? "open" : "")
+                    + (fast ? "|moving" : "|still");
             if (fast || !key.equals(drawnKey) || width != drawnWidth || height != drawnHeight) {
                 try {
-                    draw(buffers.surface, width, height, logo, picture, ring,
-                            RootedBootMotion.popScale(shownMs), RootedBootMotion.popAlpha(shownMs), opening);
+                    Motion m = new Motion();
+                    m.ring = ring;
+                    m.logoScale = RootedBootMotion.popScale(shownMs - lead);
+                    m.logoAlpha = RootedBootMotion.popAlpha(shownMs - lead);
+                    m.opening = opening;
+                    m.black = order.back ? 1f : RootedBootMotion.fadeIn(shownMs);
+                    m.closing = order.back ? RootedBootMotion.closing(shownMs) : 0f;
+                    m.edge = edge;
+                    m.turn = (now % 9000) * 360f / 9000f;
+                    m.corner = RootedBootMotion.corner(Math.min(width, height), systemCorner[0], systemCorner[1]);
+                    draw(buffers.surface, width, height, logo, picture, m);
                     failedDraws = 0;
                     drawnKey = key;
                     drawnWidth = width;
@@ -444,11 +463,56 @@ public final class RootedBootScreen {
 
     // ----------------------------------------------------------------- drawing
 
+    /** What moves in one picture; see {@link RootedBootMotion}. */
+    private static final class Motion {
+        /** The ring's fill in parts. */
+        float ring;
+        /** The logo while it arrives. */
+        float logoScale;
+        float logoAlpha;
+        /** 0 = this screen covers the panel, up to 1 = a round opening has grown over all of it. */
+        float opening;
+        /** How black the ground is (below 1 while the screen comes over what the panel shows). */
+        float black;
+        /** The return's screen: how much of the panel is still open (1 = all), shrinking to 0. */
+        float closing;
+        /** How bright the light along the panel's edges is. */
+        float edge;
+        /** That light's turn, in degrees. */
+        float turn;
+        /** The panel's corner radius in pixels. */
+        float corner;
+    }
+
+    /**
+     * The system's own corner radius and the shorter side of the panel it was measured on, {radius, side}; {-1, 0}
+     * where the system names none. A phone with square corners gets 0 from the system, and its light then follows
+     * square corners too (the fallback share is only for "not known").
+     */
+    private static int[] systemCorner(int[] size) {
+        try {
+            Resources system = Resources.getSystem();
+            int id = system.getIdentifier("rounded_corner_radius", "dimen", "android");
+            if (id == 0) {
+                return new int[] {-1, 0};
+            }
+            int radius = system.getDimensionPixelSize(id);
+            int side = Math.min(system.getDisplayMetrics().widthPixels, system.getDisplayMetrics().heightPixels);
+            if (side <= 0) {
+                side = Math.min(size[0], size[1]);
+            }
+            return new int[] {Math.max(0, radius), Math.max(0, side)};
+        } catch (Throwable t) {
+            logOnce("corner radius unavailable: " + describe(t));
+            return new int[] {-1, 0};
+        }
+    }
+
     private static void draw(Surface surface, int width, int height, Bitmap logo, RootedBootFrame.Picture picture,
-            float ring, float logoScale, float logoAlpha, float opening) {
+            Motion m) {
         Canvas page = surface.lockCanvas(null);
         try {
-            paint(page, width, height, logo, picture, ring, logoScale, logoAlpha, opening);
+            paint(page, width, height, logo, picture, m);
         } finally {
             surface.unlockCanvasAndPost(page);
         }
@@ -469,49 +533,88 @@ public final class RootedBootScreen {
         return (alpha << 24) | (color & 0x00FFFFFF);
     }
 
-    /**
-     * One picture. {@code ring}: the ring's fill in parts; {@code logoScale}, {@code logoAlpha}: the logo while it
-     * arrives; {@code opening}: 0 = this screen covers the panel, up to 1 = a round opening has grown over all of it
-     * and what is under this layer (iOS's own picture) shows.
-     */
+    // ASoftware's own colours, as on its site: violet-blue to blue to cyan.
+    private static final int BRAND_A = 0xFF7A7CFF;
+    private static final int BRAND_B = 0xFF4F9DFF;
+    private static final int BRAND_C = 0xFF38C6F4;
+
+    /** The brand's colours once round the point, starting at the top; {@code share} scales the opacity. */
+    private static SweepGradient brandRound(float x, float y, float share) {
+        SweepGradient g = new SweepGradient(x, y,
+                new int[] {faded(BRAND_A, share), faded(BRAND_B, share), faded(BRAND_C, share), faded(BRAND_A, share)},
+                new float[] {0f, 0.35f, 0.7f, 1f});
+        Matrix top = new Matrix();
+        top.setRotate(-90f, x, y);
+        g.setLocalMatrix(top);
+        return g;
+    }
+
+    /** One picture; what moves in it is in {@code m}. */
     private static void paint(Canvas canvas, int width, int height, Bitmap logo, RootedBootFrame.Picture picture,
-            float ring, float logoScale, float logoAlpha, float opening) {
+            Motion m) {
         float u = RootedBootFrame.unit(width, height);
         float middle = width / 2f;
         float centreY = 0.36f * height;
-        // The whole layer is written, so nothing of the frame before is left where this one is clear.
-        canvas.drawColor(Color.BLACK, PorterDuff.Mode.SRC);
+        float opening = m.opening;
+        // The whole layer is written, so nothing of the frame before is left where this one is clear. While the
+        // screen comes up its ground is not yet black, and what the panel showed before is seen through it.
+        canvas.drawColor(faded(Color.BLACK, m.black), PorterDuff.Mode.SRC);
         // While the opening grows, the ring and the texts go and the logo grows a little and goes too.
         float staying = 1f - Math.min(1f, opening * 2f);
+
+        if (m.edge > 0f) {
+            // The light along the panel's edges: the brand's colours on two opposite sides, turning slowly, as a
+            // sharp line with two wide faint ones under it. It follows the panel's own corner radius.
+            float inset = 2f * u;
+            RectF frame = new RectF(inset, inset, width - inset, height - inset);
+            float corner = Math.max(0f, m.corner - inset);
+            SweepGradient light = new SweepGradient(width / 2f, height / 2f,
+                    new int[] {BRAND_A, 0x0038C6F4, BRAND_C, 0x007A7CFF, BRAND_A},
+                    new float[] {0f, 0.25f, 0.5f, 0.75f, 1f});
+            Matrix turned = new Matrix();
+            turned.setRotate(m.turn, width / 2f, height / 2f);
+            light.setLocalMatrix(turned);
+            Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+            line.setStyle(Paint.Style.STROKE);
+            line.setShader(light);
+            float[][] layers = {{14f, 0.10f}, {8f, 0.18f}, {3f, 0.9f}};
+            for (float[] layer : layers) {
+                line.setStrokeWidth(layer[0] * u);
+                line.setAlpha(Math.round(255f * Math.min(1f, m.edge * layer[1])));
+                canvas.drawRoundRect(frame, corner, corner, line);
+            }
+        }
 
         float radius = Math.min(0.4f * width, 112f * u);
         float stroke = Math.max(2f, 4f * u);
         if (staying > 0f) {
             RectF circle = new RectF(middle - radius, centreY - radius, middle + radius, centreY + radius);
-            Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG);
-            arc.setStyle(Paint.Style.STROKE);
-            arc.setStrokeWidth(stroke);
-            arc.setStrokeCap(Paint.Cap.ROUND);
+            Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+            track.setStyle(Paint.Style.STROKE);
+            track.setStrokeWidth(stroke);
+            track.setStrokeCap(Paint.Cap.ROUND);
+            track.setColor(faded(0xFF2A2A2A, staying));
+            Paint lit = new Paint(track);
+            lit.setColor(0xFFFFFFFF);
+            lit.setShader(brandRound(middle, centreY, staying));
             int parts = RootedBootStage.TOP;
             float part = 360f / parts;
             float gap = 3f;
-            float filled = picture.emptying ? parts - ring : ring;
+            float filled = picture.emptying ? parts - m.ring : m.ring;
             for (int i = 0; i < parts; i++) {
                 float from = -90f + i * part + gap;
                 float sweep = part - 2f * gap;
-                arc.setColor(faded(0xFF2A2A2A, staying));
-                canvas.drawArc(circle, from, sweep, false, arc);
+                canvas.drawArc(circle, from, sweep, false, track);
                 float share = Math.max(0f, Math.min(1f, filled - i));
                 if (share > 0f) {
-                    arc.setColor(faded(0xFFFFFFFF, staying));
-                    canvas.drawArc(circle, from, sweep * share, false, arc);
+                    canvas.drawArc(circle, from, sweep * share, false, lit);
                 }
             }
         }
 
-        float logoShare = logoAlpha * (1f - Math.min(1f, opening * 1.5f));
-        if (logo != null && logoShare > 0f && logoScale > 0f) {
-            float side = radius * 150f / 112f * logoScale * (1f + 0.3f * opening);
+        float logoShare = m.logoAlpha * (1f - Math.min(1f, opening * 1.5f));
+        if (logo != null && logoShare > 0f && m.logoScale > 0f) {
+            float side = radius * 150f / 112f * m.logoScale * (1f + 0.3f * opening);
             RectF square = new RectF(middle - side / 2f, centreY - side / 2f, middle + side / 2f, centreY + side / 2f);
             Paint filtered = new Paint(Paint.FILTER_BITMAP_FLAG);
             filtered.setAlpha(Math.round(255f * Math.min(1f, logoShare)));
@@ -549,20 +652,22 @@ public final class RootedBootScreen {
             }
         }
 
-        if (opening > 0f) {
-            // The opening: this layer is made clear in a circle that grows from the ring's middle to past the
-            // panel's far corner, with a thin white rim that goes as it grows.
-            float far = (float) Math.hypot(Math.max(middle, width - middle), Math.max(centreY, height - centreY));
-            float hole = opening * (far + stroke);
+        // A round opening in this layer, from the ring's middle: it grows over the panel when iOS has drawn (what
+        // is under this layer shows in it), and on the return's screen it shrinks from the whole panel to nothing.
+        float far = (float) Math.hypot(Math.max(middle, width - middle), Math.max(centreY, height - centreY));
+        float open = Math.max(opening, m.closing);
+        if (open > 0f) {
+            float hole = open * (far + stroke);
             Paint clear = new Paint(Paint.ANTI_ALIAS_FLAG);
             clear.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
             canvas.drawCircle(middle, centreY, hole, clear);
-            float rimShare = 1f - Math.min(1f, opening / 0.6f);
+            float rimShare = m.closing > 0f ? 1f - m.closing : 1f - Math.min(1f, opening / 0.6f);
             if (rimShare > 0f) {
                 Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
                 rim.setStyle(Paint.Style.STROKE);
-                rim.setStrokeWidth(Math.max(2f, 3f * u));
-                rim.setColor(faded(0xFFFFFFFF, rimShare));
+                rim.setStrokeWidth(Math.max(2f, 5f * u));
+                rim.setColor(0xFFFFFFFF);
+                rim.setShader(brandRound(middle, centreY, rimShare));
                 canvas.drawCircle(middle, centreY, hole, rim);
             }
         }

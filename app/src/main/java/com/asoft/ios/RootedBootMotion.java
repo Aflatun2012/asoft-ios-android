@@ -106,6 +106,68 @@ final class RootedBootMotion {
         return 1f - left * left * left;
     }
 
+    /** The screen comes over what the panel shows in this time (black from clear), instead of at once. */
+    static final long FADE_IN_MS = 450;
+    /** The return's screen closes over what the panel shows in this time: a round opening that shrinks to nothing. */
+    static final long CLOSE_MS = 650;
+    /** The light along the panel's edges shows twice: for this long when the screen comes up... */
+    static final long EDGE_START_MS = 1400;
+    /** ...and for this long from iOS's first picture on (it ends with the opening). */
+    static final long EDGE_END_MS = REVEAL_DELAY_MS + REVEAL_MS;
+
+    /** How black the screen is (0 = clear, 1 = black) {@code sinceMs} after it came up. */
+    static float fadeIn(long sinceMs) {
+        if (sinceMs <= 0) {
+            return 0f;
+        }
+        return Math.min(1f, (float) sinceMs / FADE_IN_MS);
+    }
+
+    /**
+     * The return's screen: how much of the panel is still open (1 = all of it, 0 = closed) {@code sinceMs} after it
+     * came up. It starts slowly and ends fast, the opening's motion the other way round.
+     */
+    static float closing(long sinceMs) {
+        if (sinceMs <= 0) {
+            return 1f;
+        }
+        if (sinceMs >= CLOSE_MS) {
+            return 0f;
+        }
+        float q = (float) sinceMs / CLOSE_MS;
+        return 1f - q * q * q;
+    }
+
+    /**
+     * How bright the light along the panel's edges is (0 to 1): a rise and fall when the screen comes up
+     * ({@code sinceMs}) and another from iOS's first picture on ({@code drawsForMs}, below 0 = not yet). Between the
+     * two it is off, so nothing circles the panel for the minutes a boot takes.
+     */
+    static float edge(long sinceMs, long drawsForMs) {
+        float start = sinceMs > 0 && sinceMs < EDGE_START_MS
+                ? (float) Math.sin(Math.PI * sinceMs / EDGE_START_MS) : 0f;
+        float end = drawsForMs >= 0 && drawsForMs < EDGE_END_MS
+                ? (float) Math.sin(Math.PI * drawsForMs / EDGE_END_MS) : 0f;
+        return Math.max(0f, Math.max(start, end));
+    }
+
+    /** The share of the panel's shorter side that its corner radius is taken as when the system does not say. */
+    static final float CORNER_SHARE = 0.085f;
+
+    /**
+     * The corner radius in pixels for a panel whose shorter side is {@code side}: the system's own radius
+     * ({@code systemRadius}, measured on a panel whose shorter side was {@code systemSide}) scaled to it; where the
+     * system names none (below 0, or no side), {@link #CORNER_SHARE} of the side. Never more than half the side.
+     */
+    static float corner(int side, int systemRadius, int systemSide) {
+        if (side <= 0) {
+            return 0f;
+        }
+        float radius = systemRadius >= 0 && systemSide > 0 ? (float) systemRadius * side / systemSide
+                : CORNER_SHARE * side;
+        return Math.min(radius, side / 2f);
+    }
+
     /** True while the opening grows. */
     static boolean revealing(long drawsForMs) {
         return drawsForMs >= REVEAL_DELAY_MS && drawsForMs < REVEAL_DELAY_MS + REVEAL_MS;
