@@ -1,6 +1,6 @@
 {
  "format": 1,
- "about": "iOS 27.0.1 for the hosted XNU mode (OneiOS's xnuhost, rootless, no root): what the phone fetches from Apple and the image set it makes of it. Draft 2026-11-22 by the hosted-setup session, from OneiOS's profiles/ios-27.0.1-iPhone18,2.toml (c2d281a) and docs/image-format.md, the IPSW's own zip directory (read 2026-11-22: 165 entries, every size and CRC-32 below equals the profile's) and the manifest of a set made on the PC. Not the PC installers' file: it has no PC counterpart, so it is its own asset (pull-setup.sh copies it always). bytes = the member's size once unpacked, zipBytes = its size inside the zip when deflated (method 8). Each member that is not AEA carries the SHA-384 BuildManifest.plist names for it (BuildManifest and Restore.plist: SHA-256); the two AEA members have no hash of their own, their images are pinned in files[] by size and SHA-256 (the same for everyone: Linux and macOS builds agreed). files[] = the image set files K1 makes (docs/image-format.md section 1): size and SHA-256 of each, and of its chunk hash list. K2: the rest of the set is made on the phone by the seed job (kit + helper VM). manifest = the constants of manifest.json in its own order (the reference manifest of the PC set, docs/image-format.md section 3), which HostedManifest writes the way Python's json.dumps(indent=2) does; tweaks.info comes from the job (hook-info.json) at run time; tweaks.commit c2d281a and dirty true are what the reference set says (its device-iphone18,2.toml is a working-tree file, see the kit). files[].entry = what the manifest lists for that file after path, size, sha256 and role. seed = the job's constants (epoch is the profile's [data] epoch; roottweakArgs --no-awake is the phone's default: the guest's display may sleep, which the PC original does not do, so the phone's seed is NOT the PC's byte for byte; the PC original (awake on, roottweakArgs empty) gives data.seed sha256 d9daf052b05ab7f2f091075763f28317ea71231ae83245a3b41e5fa400f2bd05, 1268551680 bytes, entries 20862 added 64 changed 1). seed.expect pins what the job gives for each roottweakArgs (reproduced byte for byte in the helper VM under PC QEMU and in WSL): the step logs whether the phone's result matches and never fails on a difference. kit = the OneiOS text files and the signed iOS binaries the job runs (36.8 MB tar, files pinned one by one); url is where it will be published (a release of this app's repository): NOTHING IS UPLOADED YET, so the kit step answers 404 until the owner publishes the file. K3: kernelKit = what makes kernel.kc on the phone (hosted27-kernel.sh in the helper VM): one tar (the stand-in kernel xnu.macho that has no corecrypto in it, OneiOS's static aarch64 oneios-tool and its prelink data; 39.6 MB, files pinned one by one), the IPSW's kernelcache member it reads (kernelcache.decodedSha256 = what the profile pins for the decoded file) and result = the files the job must give, byte for byte (kernel.kc, its hash list, the audit summary). url is where the tar will be published; NOTHING IS UPLOADED YET, and the tar never goes into an APK. Since the kit of 2026-11-28 (c98f4d1d) the stand-in kernel's disk driver takes unmap for the Data store: what iOS frees there goes back to the phone through xnuhost's discard (oneios-disk-unmap=0 in the boot arguments turns it off).",
+ "about": "iOS 27.0.1 for the hosted XNU mode (OneiOS's xnuhost, rootless, no root): what the phone fetches from Apple and the image set it makes of it. Draft 2026-11-22 by the hosted-setup session, from OneiOS's profiles/ios-27.0.1-iPhone18,2.toml (c2d281a) and docs/image-format.md, the IPSW's own zip directory (read 2026-11-22: 165 entries, every size and CRC-32 below equals the profile's) and the manifest of a set made on the PC. Not the PC installers' file: it has no PC counterpart, so it is its own asset (pull-setup.sh copies it always). bytes = the member's size once unpacked, zipBytes = its size inside the zip when deflated (method 8). Each member that is not AEA carries the SHA-384 BuildManifest.plist names for it (BuildManifest and Restore.plist: SHA-256); the two AEA members have no hash of their own, their images are pinned in files[] by size and SHA-256 (the same for everyone: Linux and macOS builds agreed). files[] = the image set files K1 makes (docs/image-format.md section 1): size and SHA-256 of each, and of its chunk hash list. K2: the rest of the set is made on the phone by the seed job (kit + helper VM). manifest = the constants of manifest.json in its own order (the reference manifest of the PC set, docs/image-format.md section 3), which HostedManifest writes the way Python's json.dumps(indent=2) does; tweaks.info comes from the job (hook-info.json) at run time; tweaks.commit c2d281a and dirty true are what the reference set says (its device-iphone18,2.toml is a working-tree file, see the kit). files[].entry = what the manifest lists for that file after path, size, sha256 and role. seed = the job's constants (epoch is the profile's [data] epoch; roottweakArgs --no-awake is the phone's default: the guest's display may sleep, which the PC original does not do, so the phone's seed is NOT the PC's byte for byte; the PC original (awake on, roottweakArgs empty) gives data.seed sha256 d9daf052b05ab7f2f091075763f28317ea71231ae83245a3b41e5fa400f2bd05, 1268551680 bytes, entries 20862 added 64 changed 1). seed.expect pins what the job gives for each roottweakArgs (reproduced byte for byte in the helper VM under PC QEMU and in WSL): the step logs whether the phone's result matches and never fails on a difference. kit = the OneiOS text files and the signed iOS binaries the job runs (36.8 MB tar, files pinned one by one); url is where it will be published (a release of this app's repository): NOTHING IS UPLOADED YET, so the kit step answers 404 until the owner publishes the file. K3: kernelKit = what makes kernel.kc on the phone (hosted27-kernel.sh in the helper VM): one tar (the stand-in kernel xnu.macho that has no corecrypto in it, OneiOS's static aarch64 oneios-tool and its prelink data; 39.6 MB, files pinned one by one), the IPSW's kernelcache member it reads (kernelcache.decodedSha256 = what the profile pins for the decoded file) and result = the files the job must give, byte for byte (kernel.kc, its hash list, the audit summary). url is where the tar will be published; NOTHING IS UPLOADED YET, and the tar never goes into an APK. Since the kit of 2026-11-28 (c98f4d1d) the stand-in kernel's disk driver takes unmap for the Data store: what iOS frees there goes back to the phone through xnuhost's discard (oneios-disk-unmap=0 in the boot arguments turns it off). The kit of 2026-12-06 (2cc01be7) has OneiOS's later display and brightness driver fixes in the stand-in kernel: the scanout worker does not sleep while a posted swap is in flight; the brightness driver takes the slider as 16.16, lets nits win over the slider, sends only a change and sends level 0 for nits at or under 0 (oneios-bl-zero-off=0 turns that off); off unless the boot arguments name them: sheng-vsync-fixed, sheng-vsync-min, sheng-vsync-grid, oneios-display-pipe-align. The slider after the display's first sleep also needs the Metal plug-in's part (BacklightMode.inc), which is in the Data store, not in this kit.",
  "id": "ios-27.0.1-24A446-iPhone18-2",
  "title": "iOS 27.0.1 (iPhone18,2, 24A446) for the hosted XNU mode",
  "os": "iOS",
@@ -423,9 +423,9 @@
   ]
  },
  "kernelKit": {
-  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446-c98f4d1d/hosted27-kernel-kit-24A446.tar",
+  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446-2cc01be7/hosted27-kernel-kit-24A446.tar",
   "size": 39598080,
-  "sha256": "c98f4d1d1f1137f35159d965ad389204751cf1f97984700d6f9f26675a81a270",
+  "sha256": "2cc01be7a40edef24d9a44ed7704162ec7cf515ef1a42be171eca70e822532a3",
   "files": [
    {
     "path": "bin/oneios-tool",
@@ -434,8 +434,8 @@
    },
    {
     "path": "kernel/xnu.macho",
-    "size": 24466528,
-    "sha256": "a645541fa22089be0bcd1c4d1f1f76dd7cc1ef31c0de270fc50f9cde5d233ecb"
+    "size": 24468512,
+    "sha256": "579fcf7452128cc7c48bc0a7d88523578e38d3c9e006fd49ed359c75c6a9b41d"
    },
    {
     "path": "oneios/external/XnuPrelink/fileset_match.py",
@@ -500,11 +500,11 @@
   "result": {
    "kernel": {
     "size": 93683712,
-    "sha256": "899bd5df6771e56e56ae8a470f81446965790c34fc33fb7f1ce5d048c4554644"
+    "sha256": "2e4acc52c356a20d1ae666ae68ff61c394a4043ebac1bbdaec0933f03f7a01f5"
    },
    "hashes": {
     "size": 2912,
-    "sha256": "1b2d510df2b02985d2b8420e7122cd8178d80ccd60ec31cdcaa3f4f1e8a30bb9"
+    "sha256": "8a1ce13a8360099e74e86406413f9daa9fa1e448a7d83da9e0a317bc554cc3a9"
    },
    "summary": {
     "size": 47,
