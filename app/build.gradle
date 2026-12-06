@@ -37,7 +37,9 @@ android {
     sourceSets {
         // iOS 27's engine and helpers from OneiOS's tree (pull-xnuhost.sh, pull-rooted-runtime.sh) are in src/oneios, git-ignored,
         // and every build carries them, debug and release. The two kits are not in any release: the setup downloads them when
-        // someone sets iOS 27 up (setup/hosted27.json); pull-hosted-kit.sh puts them into a debug build's assets only.
+        // someone sets iOS 27 up (setup/hosted27.json); pull-hosted-kit.sh puts them into a debug build's assets only. The GPU
+        // plug-in (assets/hosted/kernel.kc.gpuaddon) travels the same way: pull-gpuaddon.sh puts it into src/debug/assets, a release
+        // downloads it (HostedAddon), so no release APK carries its 12 MB.
         main {
             jniLibs.srcDirs = ['src/main/jniLibs', 'src/main/jniLibs26', 'src/oneios/jniLibs']
             assets.srcDirs += ['src/oneios/assets']

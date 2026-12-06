@@ -26,12 +26,15 @@ import java.util.regex.Pattern;
  * then fails to load, so the list is always put there first.
  *
  * Why the app lays them and the seed does not carry them: a changed Data seed erases the iPhone data of everyone who has a
- * store (HostedStoreSeed). The plug-in has to be able to change with an app update alone. The add-on is an asset of every
- * build (app/src/oneios/assets/hosted, git-ignored, pull-gpuaddon.sh) and runtime.json pins it ("gpu_addon": size, SHA-256
- * and the CDHash list); a build without the asset behaves as before (nothing laid, nothing refused).
+ * store (HostedStoreSeed). The plug-in has to be able to change with an app update alone. runtime.json pins it ("gpu_addon":
+ * size, SHA-256 and the CDHash list). Where its bytes come from is the kits' rule: a debug build carries it as an asset
+ * (app/src/debug/assets/hosted, git-ignored, pull-gpuaddon.sh); a release does not (it is 12 MB and holds GPL and LGPL code), it
+ * downloads the file from the release that setup/hosted27.json ("gpuAddon": url, size, SHA-256) names, checks size and SHA-256,
+ * and only then lays it. Unlike a kernel kit, a plug-in that cannot be had never stops a start: iOS 27 then starts with the
+ * plug-in of its seed, as it did before this one existed (a pending kit makes the set wait for its Update; this does not).
  *
- * The core (Pins, parse, listText, state, lay, stampPart) has no Android classes, so the JVM tests run it (HostedAddonTest);
- * ensure() is the phone's side.
+ * The core (Pins, parse, downloadUrl, listText, state, lay, fetch, obtain, stampPart) has no Android classes, so the JVM tests
+ * run it (HostedAddonTest); ensure() is the phone's side.
  */
 final class HostedAddon {
     private HostedAddon() {}
@@ -39,8 +42,11 @@ final class HostedAddon {
     /** The names beside the kernel (the engine reads them from there). */
     static final String ADDON = "kernel.kc.gpuaddon";
     static final String LIST = "kernel.kc.gpuaddon.cdhashes";
-    /** Where this build carries the add-on, as an asset. */
+    /** Where a debug build carries the add-on, as an asset (a release has none). */
     static final String ASSET = "hosted/kernel.kc.gpuaddon";
+    /** The words of the download's errors (HostedKit.open: a 404 is "not published yet"). */
+    static final String NOUN = "iOS 27 GPU plug-in", NOT_PUBLISHED = "The iOS 27 GPU plug-in is not published yet",
+            NOT_PUBLISHED_TAIL = " This build knows where it will be, but nobody has uploaded it yet.";
 
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern CDHASH = Pattern.compile("[0-9a-f]{40}");
@@ -143,6 +149,29 @@ final class HostedAddon {
         return null;
     }
 
+    /**
+     * Where a release gets the add-on: the "gpuAddon" entry of setup/hosted27.json (@hostedJson), which pins the same size and
+     * SHA-256 as runtime.json's "gpu_addon" (@p). IOException with the reason when the entry is missing, is not an http(s)
+     * address, or pins another file than @p (then nothing is downloaded: the bytes would be refused anyway).
+     */
+    static String downloadUrl(String hostedJson, Pins p) throws IOException {
+        Object root = MiniJson.parse(hostedJson);
+        Object e = root instanceof Map ? ((Map<?, ?>) root).get("gpuAddon") : null;
+        if (!(e instanceof Map)) {
+            throw new IOException("setup/hosted27.json has no \"gpuAddon\" entry");
+        }
+        Map<?, ?> m = (Map<?, ?>) e;
+        String url = MiniJson.str(m, "url");
+        if (!url.startsWith("https://") && !url.startsWith("http://")) {
+            throw new IOException("hosted27.json's gpuAddon url \"" + url + "\" is not an http(s) address");
+        }
+        Object sz = m.get("size");
+        if (!(sz instanceof Double) || (Double) sz != p.size || !p.sha256.equals(MiniJson.str(m, "sha256"))) {
+            throw new IOException("hosted27.json's gpuAddon pins another file than runtime.json's gpu_addon");
+        }
+        return url;
+    }
+
     /** The list file's text: {@code <CDHash> <name>} and an LF for each entry, in the order runtime.json has them. */
     static String listText(Pins p) {
         StringBuilder b = new StringBuilder();
@@ -211,35 +240,108 @@ final class HostedAddon {
                 out.getFD().sync();
             }
             move(tmpList, list);
-            long n = 0;
-            String got;
-            try (InputStream in = source.open(); FileOutputStream out = new FileOutputStream(tmpAddon)) {
-                if (in == null) {
-                    throw new IOException("the add-on cannot be read");
-                }
-                MessageDigest d = MessageDigest.getInstance("SHA-256");
-                byte[] buf = new byte[1 << 16];
-                int r;
-                // one byte more than pinned is enough to know it is not the file
-                while (n <= p.size && (r = in.read(buf, 0, (int) Math.min(buf.length, p.size + 1 - n))) > 0) {
-                    d.update(buf, 0, r);
-                    out.write(buf, 0, r);
-                    n += r;
-                }
-                out.getFD().sync();
-                got = hex(d.digest());
-            } catch (NoSuchAlgorithmException e) {
-                throw new IOException("no SHA-256: " + e.getMessage());
-            }
-            if (n != p.size || !got.equals(p.sha256)) {
-                throw new IOException("the add-on is not the pinned one: its SHA-256 is " + got.substring(0, 8) + " (" + n
-                        + " bytes), runtime.json records " + p.sha256.substring(0, 8) + " (" + p.size + " bytes)");
-            }
+            copyChecked(source, tmpAddon, p);
             move(tmpAddon, addon);
             return true;
         } finally {
             tmpList.delete();
             tmpAddon.delete();
+        }
+    }
+
+    /**
+     * @source's bytes into @to, which must be the pinned file: one byte more than pinned is enough to know it is not, and a
+     * short stream is not either. IOException otherwise (the caller deletes @to).
+     */
+    private static void copyChecked(Source source, File to, Pins p) throws IOException {
+        long n = 0;
+        String got;
+        try (InputStream in = source.open(); FileOutputStream out = new FileOutputStream(to)) {
+            if (in == null) {
+                throw new IOException("the add-on cannot be read");
+            }
+            MessageDigest d = MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[1 << 16];
+            int r;
+            while (n <= p.size && (r = in.read(buf, 0, (int) Math.min(buf.length, p.size + 1 - n))) > 0) {
+                d.update(buf, 0, r);
+                out.write(buf, 0, r);
+                n += r;
+            }
+            out.getFD().sync();
+            got = hex(d.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("no SHA-256: " + e.getMessage());
+        }
+        if (n != p.size || !got.equals(p.sha256)) {
+            throw new IOException("the add-on is not the pinned one: its SHA-256 is " + got.substring(0, 8) + " (" + n
+                    + " bytes), runtime.json records " + p.sha256.substring(0, 8) + " (" + p.size + " bytes)");
+        }
+    }
+
+    /**
+     * The add-on from @net (a download) into a file of @tmpDir, size and SHA-256 checked as pinned before anything is
+     * named after it; a short, long or other file is deleted and an IOException. The caller lays the file (lay) and deletes it.
+     */
+    static File fetch(File tmpDir, Pins p, Source net) throws IOException {
+        if (!tmpDir.isDirectory() && !tmpDir.mkdirs() && !tmpDir.isDirectory()) {
+            throw new IOException("the folder " + tmpDir.getPath() + " cannot be made");
+        }
+        File got = new File(tmpDir, ADDON + ".download");
+        try {
+            copyChecked(net, got, p);
+        } catch (IOException | RuntimeException e) {
+            got.delete();
+            throw e instanceof IOException ? (IOException) e : new IOException(String.valueOf(e));
+        }
+        return got;
+    }
+
+    /** What obtain() did. */
+    enum Result {
+        /** Nothing to do: no kernel in the set, or the pins are no good. */
+        NOTHING,
+        /** Both files were already as pinned. */
+        IN_PLACE,
+        /** Laid now. */
+        LAID,
+        /** Wanted but not had: no source, or the download failed (the files beside the kernel are as they were). */
+        UNAVAILABLE
+    }
+
+    /**
+     * What a start does about the add-on: nothing when there is no kernel or the files are as pinned; else it takes the build's
+     * own copy (@asset, a debug build's) when there is one, otherwise downloads (@net), and lays what it has (lay). A wrong
+     * @asset is an IOException, as in lay (a build made wrong). A download that cannot be had, or is not the pinned file, is never
+     * an exception: the reason goes to @log, the files beside the kernel stay as they were (an older plug-in of the user's
+     * set stays too) and the result is UNAVAILABLE, so that iOS 27 starts with what it has. Only a failure to write into the
+     * image folder after a good download is an IOException.
+     */
+    static Result obtain(File imageDir, File tmpDir, Pins p, Source asset, Source net, java.util.function.Consumer<String> log)
+            throws IOException {
+        if (p == null || p.problem != null || !new File(imageDir, HostedKernelImport.KERNEL).isFile()) {
+            return Result.NOTHING;
+        }
+        if (state(imageDir, p) == State.CURRENT) {
+            return Result.IN_PLACE;
+        }
+        if (asset != null) {
+            return lay(imageDir, tmpDir, p, asset) ? Result.LAID : Result.IN_PLACE;
+        }
+        if (net == null) {
+            return Result.UNAVAILABLE;
+        }
+        File got;
+        try {
+            got = fetch(tmpDir, p, net);
+        } catch (IOException e) {
+            log.accept(e.getMessage());
+            return Result.UNAVAILABLE;
+        }
+        try {
+            return lay(imageDir, tmpDir, p, () -> new java.io.FileInputStream(got)) ? Result.LAID : Result.IN_PLACE;
+        } finally {
+            got.delete();
         }
     }
 
@@ -277,8 +379,8 @@ final class HostedAddon {
 
     /**
      * Lays this version's add-on beside the kernel of the image set, as far as it should: true when it laid it now. Not on
-     * the UI thread (it reads 12 MB, and copies them when it lays). IOException: the add-on could not be laid; the caller
-     * refuses the start with the words.
+     * the UI thread (it reads 12 MB, copies them when it lays, and downloads them in a release). IOException: the add-on could
+     * not be laid; the caller refuses the start with the words. A plug-in that cannot be fetched is no IOException (obtain).
      *
      * Only for a set that does not wait for an update (PhoneSetupHosted.updateState needs none): an add-on of this build
      * beside an older kernel was never run together, and a set the user starts without the update (waive) is to keep exactly
@@ -296,42 +398,66 @@ final class HostedAddon {
         }
         File root = HostedRun.root(c);
         File image = HostedRun.image(root);
-        InputStream asset;
-        try {
-            asset = c.getAssets().open(ASSET);
-        } catch (IOException e) {
-            AppLog.note(c, "hosted: gpu add-on: this build carries none (nothing laid)");
+        if (!new File(image, HostedKernelImport.KERNEL).isFile()) {
+            AppLog.note(c, "hosted: gpu add-on: no kernel in the image set, nothing laid");
             return false;
         }
+        if (PhoneSetupHosted.updateState(c).needed()) {
+            AppLog.note(c, "hosted: gpu add-on: the set waits for its update (or starts without it), left as it is");
+            return false;
+        }
+        if (state(image, pins) == State.CURRENT) {
+            AppLog.note(c, "hosted: gpu add-on: already in place");
+            return false;
+        }
+        File tmp = tmpDir(root);
+        HostedSetupCore.deleteTree(tmp);
+        InputStream asset = openAsset(c);
         try {
-            if (!new File(image, HostedKernelImport.KERNEL).isFile()) {
-                AppLog.note(c, "hosted: gpu add-on: no kernel in the image set, nothing laid");
-                return false;
+            Source own = asset == null ? null : () -> asset;
+            Source net = null;
+            if (own == null) {
+                try (InputStream s = c.getAssets().open("setup/hosted27.json")) {
+                    String url = downloadUrl(new String(Io.readAll(s), StandardCharsets.UTF_8), pins);
+                    AppLog.note(c, "hosted: gpu add-on: this build carries none, fetching it (" + pins.size + " bytes) from " + url);
+                    net = () -> HostedKit.open(url, NOUN, NOT_PUBLISHED, NOT_PUBLISHED_TAIL);
+                } catch (IOException | RuntimeException e) {
+                    AppLog.note(c, "hosted: gpu add-on: not fetched: " + e.getMessage());
+                }
             }
-            if (PhoneSetupHosted.updateState(c).needed()) {
-                AppLog.note(c, "hosted: gpu add-on: the set waits for its update (or starts without it), left as it is");
-                return false;
-            }
-            File tmp = tmpDir(root);
-            HostedSetupCore.deleteTree(tmp);
-            boolean laid = lay(image, tmp, pins, () -> asset);
-            HostedSetupCore.deleteTree(tmp);
-            AppLog.note(c, laid ? "hosted: gpu add-on: laid beside the kernel (" + pins.size + " bytes, SHA-256 "
+            Result r = obtain(image, tmp, pins, own, net, why -> AppLog.note(c,
+                    "hosted: gpu add-on: not fetched, iOS 27 starts with the plug-in of its seed: " + why));
+            AppLog.note(c, r == Result.LAID ? "hosted: gpu add-on: laid beside the kernel (" + pins.size + " bytes, SHA-256 "
                     + pins.sha256.substring(0, 8) + ", " + pins.entries.size() + " CDHashes)"
-                    : "hosted: gpu add-on: already in place");
-            return laid;
+                    : r == Result.UNAVAILABLE ? "hosted: gpu add-on: not had, nothing laid" : "hosted: gpu add-on: already in place");
+            return r == Result.LAID;
         } finally {
-            try {
-                asset.close();
-            } catch (IOException ignored) {
-                // nothing left to do with it
+            HostedSetupCore.deleteTree(tmp);
+            if (asset != null) {
+                try {
+                    asset.close();
+                } catch (IOException ignored) {
+                    // nothing left to do with it
+                }
             }
+        }
+    }
+
+    /** This build's own copy of the add-on (a debug build's), open; null when it carries none. */
+    private static InputStream openAsset(Context c) {
+        try {
+            return c.getAssets().open(ASSET);
+        } catch (IOException e) {
+            return null;
         }
     }
 
     /**
      * Whether this build carries an add-on that ensure() would lay now but has not: pins whole, the asset there, a kernel in
      * the set, no update to wait for, and the files not as pinned. The rooted start asks it instead of laying (see RootedJob).
+     * Only the build's own copy counts: a release has to download it, which a start must not wait for (the network may be
+     * out, and Set up cannot be asked to do what it cannot), so for a release this is false and the rooted Set up (or a start
+     * without root) lays it when it can.
      */
     static boolean waiting(Context c) {
         Pins pins = parse(HostedRun.runtimeJson(c));

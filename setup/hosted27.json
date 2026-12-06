@@ -512,6 +512,13 @@
    }
   }
  },
+ "gpuAddon": {
+  "about": "iOS 27's GPU plug-in (the Metal add-on) that the app lays beside the kernel as kernel.kc.gpuaddon with its CDHash list (HostedAddon), so that a plug-in fix needs no new Data seed. One file, not a tar. Its CDHashes and the engine it needs are in app/src/main/assets/hosted/runtime.json (gpu_addon, which pins the same size and SHA-256: a mismatch downloads nothing). A release downloads it from url at a start (Rooted: at Set up), checks size and SHA-256 and only then lays it; a debug build carries it as the asset hosted/kernel.kc.gpuaddon instead (pull-gpuaddon.sh) and never downloads. A plug-in that cannot be fetched never stops a start: iOS 27 then starts with the plug-in of its seed. NOTHING IS UPLOADED YET: the url follows the kits' scheme (tag = the file's name without its extension, a dash and the first eight hex digits of the SHA-256) and answers 404 until the owner publishes the file. It holds GPL-2.0+ and LGPL-3.0+ code and is not in any release APK.",
+  "file": "kernel.kc.gpuaddon",
+  "url": "https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-gpu-addon-24A446-9d140d12/hosted27-gpu-addon-24A446.bin",
+  "size": 12343368,
+  "sha256": "9d140d1272f46f32d5ea3b9191ba28709832d6d865fe90b465f840093bca47fd"
+ },
  "files": [
   {
    "path": "os.img",

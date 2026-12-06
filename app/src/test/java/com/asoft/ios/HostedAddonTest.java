@@ -378,4 +378,192 @@ public class HostedAddonTest {
             assertFalse(n, n.endsWith(".part") || n.endsWith(".tmp") || n.endsWith(".progress"));
         }
     }
+
+    // -- where the bytes come from: the debug asset, the download
+
+    private static final String URL = "https://example.invalid/releases/download/hosted27-gpu-addon-24A446-9d140d12/hosted27-gpu-addon-24A446.bin";
+
+    private String hostedJson(String url, String size, String sha256) {
+        return "{\"format\": 1, \"gpuAddon\": {\"file\": \"kernel.kc.gpuaddon\", \"url\": \"" + url + "\", \"size\": " + size
+                + ", \"sha256\": \"" + sha256 + "\"}}";
+    }
+
+    private static File find(String... names) {
+        for (String n : names) {
+            if (new File(n).isFile()) {
+                return new File(n);
+            }
+        }
+        return null;
+    }
+
+    private java.util.List<String> said = new java.util.ArrayList<>();
+
+    private HostedAddon.Result obtain(HostedAddon.Source asset, HostedAddon.Source net) throws IOException {
+        return HostedAddon.obtain(image, tmp, pins(), asset, net, said::add);
+    }
+
+    @Test
+    public void downloadUrlIsTheEntryWhenItPinsTheSameFileAsRuntimeJson() throws Exception {
+        assertEquals(URL, HostedAddon.downloadUrl(hostedJson(URL, Integer.toString(bytes.length), sha), pins()));
+    }
+
+    @Test
+    public void downloadUrlRefusesAMissingEntryABadAddressAndAnotherFile() throws Exception {
+        String[] bad = {
+                "{\"format\": 1}",
+                "not json",
+                hostedJson("ftp://example.invalid/x", Integer.toString(bytes.length), sha),
+                hostedJson("/sdcard/x", Integer.toString(bytes.length), sha),
+                hostedJson(URL, Integer.toString(bytes.length + 1), sha),
+                hostedJson(URL, Integer.toString(bytes.length), sha.replace(sha.charAt(0), sha.charAt(0) == 'a' ? 'b' : 'a')),
+        };
+        for (String b : bad) {
+            try {
+                HostedAddon.downloadUrl(b, pins());
+                fail("expected an IOException for " + b);
+            } catch (IOException e) {
+                assertNotNull(e.getMessage());
+            }
+        }
+    }
+
+    @Test
+    public void theRealHostedPinsNameTheDownloadOfTheRealRuntimePins() throws Exception {
+        File rt = find("src/main/assets/hosted/runtime.json", "app/src/main/assets/hosted/runtime.json");
+        File hp = find("../setup/hosted27.json", "setup/hosted27.json");
+        assertNotNull(rt);
+        assertNotNull(hp);
+        HostedAddon.Pins p = HostedAddon.parse(new String(Files.readAllBytes(rt.toPath()), StandardCharsets.UTF_8));
+        String url = HostedAddon.downloadUrl(new String(Files.readAllBytes(hp.toPath()), StandardCharsets.UTF_8), p);
+        // the kits' scheme: the release tag is the file's name without its extension, a dash and the first eight digits of the SHA-256
+        String name = url.substring(url.lastIndexOf('/') + 1);
+        String tag = url.substring(0, url.lastIndexOf('/')).substring(url.substring(0, url.lastIndexOf('/')).lastIndexOf('/') + 1);
+        assertEquals(name.substring(0, name.lastIndexOf('.')) + "-" + p.sha256.substring(0, 8), tag);
+        assertTrue(url, url.startsWith("https://github.com/alpersamur3/asoft-ios-android/releases/download/"));
+    }
+
+    @Test
+    public void aReleaseDownloadsTheAddOnWhenItIsWanted() throws Exception {
+        kernel();
+        assertEquals(HostedAddon.Result.LAID, obtain(null, source()));
+        assertEquals(HostedAddon.State.CURRENT, HostedAddon.state(image, pins()));
+        assertArrayEquals(bytes, Files.readAllBytes(addon().toPath()));
+        assertEquals(HostedAddon.listText(pins()), new String(Files.readAllBytes(list().toPath()), StandardCharsets.UTF_8));
+        assertEquals(0, tmp.list().length);
+        assertNoPartIn(image);
+        assertTrue(said.isEmpty());
+    }
+
+    @Test
+    public void nothingIsFetchedWhenTheFilesAreAlreadyCurrent() throws Exception {
+        kernel();
+        assertTrue(HostedAddon.lay(image, tmp, pins(), source()));
+        long when = addon().lastModified();
+        HostedAddon.Source net = () -> {
+            throw new AssertionError("the network must not be asked");
+        };
+        assertEquals(HostedAddon.Result.IN_PLACE, obtain(null, net));
+        assertEquals(when, addon().lastModified());
+    }
+
+    @Test
+    public void anotherVersionBesideTheKernelIsReplacedByTheDownload() throws Exception {
+        kernel();
+        byte[] older = new byte[5000];
+        new Random(3).nextBytes(older);
+        Files.write(addon().toPath(), older);
+        Files.write(list().toPath(), "0000000000000000000000000000000000000000 old\n".getBytes(StandardCharsets.UTF_8));
+        assertEquals(HostedAddon.State.OTHER, HostedAddon.state(image, pins()));
+        assertEquals(HostedAddon.Result.LAID, obtain(null, source()));
+        assertEquals(HostedAddon.State.CURRENT, HostedAddon.state(image, pins()));
+        assertArrayEquals(bytes, Files.readAllBytes(addon().toPath()));
+    }
+
+    @Test
+    public void aDownloadWithTheWrongSizeIsDeletedNeverLaidAndLeavesTheOlderAddOn() throws Exception {
+        kernel();
+        byte[] older = {9, 9, 9};
+        Files.write(addon().toPath(), older);
+        for (byte[] wrong : new byte[][] {Arrays.copyOf(bytes, bytes.length - 1), Arrays.copyOf(bytes, bytes.length + 5), new byte[0]}) {
+            said.clear();
+            assertEquals(HostedAddon.Result.UNAVAILABLE, obtain(null, () -> new ByteArrayInputStream(wrong)));
+            assertEquals(1, said.size());
+            assertTrue(said.get(0), said.get(0).contains("not the pinned one"));
+            assertArrayEquals(older, Files.readAllBytes(addon().toPath()));
+            assertFalse(list().exists());
+            assertEquals(0, tmp.list().length);
+            assertNoPartIn(image);
+        }
+    }
+
+    @Test
+    public void aDownloadWithTheWrongHashIsDeletedAndNeverLaid() throws Exception {
+        kernel();
+        byte[] other = bytes.clone();
+        other[bytes.length / 2] ^= 1;
+        assertEquals(HostedAddon.Result.UNAVAILABLE, obtain(null, () -> new ByteArrayInputStream(other)));
+        assertTrue(said.get(0), said.get(0).contains(hex(sha256(other)).substring(0, 8)));
+        assertFalse(addon().exists());
+        assertFalse(list().exists());
+        assertEquals(0, tmp.list().length);
+    }
+
+    @Test
+    public void aDownloadThatFailsIsNotAnExceptionAndLaysNothing() throws Exception {
+        kernel();
+        assertEquals(HostedAddon.Result.UNAVAILABLE, obtain(null, () -> {
+            throw new java.net.UnknownHostException("github.com");
+        }));
+        assertEquals(HostedAddon.Result.UNAVAILABLE, obtain(null, () -> new java.io.InputStream() {
+            int n;
+
+            @Override
+            public int read() throws IOException {
+                if (n++ > 1000) {
+                    throw new java.net.SocketTimeoutException("slow");
+                }
+                return 1;
+            }
+        }));
+        assertEquals(HostedAddon.Result.UNAVAILABLE, obtain(null, null));
+        assertEquals(2, said.size());
+        assertFalse(addon().exists());
+        assertFalse(list().exists());
+        assertEquals(0, tmp.list().length);
+    }
+
+    @Test
+    public void aDebugBuildsAssetIsLaidAndTheNetworkIsNotAsked() throws Exception {
+        kernel();
+        HostedAddon.Source net = () -> {
+            throw new AssertionError("the network must not be asked");
+        };
+        assertEquals(HostedAddon.Result.LAID, obtain(source(), net));
+        assertEquals(HostedAddon.State.CURRENT, HostedAddon.state(image, pins()));
+    }
+
+    @Test
+    public void aWrongAssetIsStillAnErrorAsInLay() throws Exception {
+        kernel();
+        byte[] other = bytes.clone();
+        other[0] ^= 1;
+        try {
+            obtain(() -> new ByteArrayInputStream(other), source());
+            fail("expected an IOException");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("not the pinned one"));
+        }
+        assertFalse(addon().exists());
+    }
+
+    @Test
+    public void obtainDoesNothingWithoutAKernelOrWithBadPins() throws Exception {
+        assertEquals(HostedAddon.Result.NOTHING, obtain(null, source()));
+        kernel();
+        assertEquals(HostedAddon.Result.NOTHING, HostedAddon.obtain(image, tmp, null, null, source(), said::add));
+        HostedAddon.Pins bad = HostedAddon.parse(json("{\"file\": \"x\"}"));
+        assertEquals(HostedAddon.Result.NOTHING, HostedAddon.obtain(image, tmp, bad, null, source(), said::add));
+        assertFalse(addon().exists());
+    }
 }
