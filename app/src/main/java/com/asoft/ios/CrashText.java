@@ -243,7 +243,7 @@ final class CrashText {
             return "the helper VM crashed (" + signalText(signal(raw)) + ")" + during;
         }
         if (raw != -1 && exitCode(raw) != 0) {
-            return "the helper VM's QEMU ended with exit code " + exitCode(raw) + during;
+            return "the helper VM's QEMU ended with exit code " + exitCode(raw) + during + (exitCode(raw) == 127 ? HostArch.HINT_127 : "");
         }
         // exit code 0 without "done": the VM's Linux powered off or panicked (QEMU runs it with -no-reboot)
         return "the helper VM stopped before its job was done" + during;
@@ -797,7 +797,7 @@ final class CrashText {
             return cap(errorLine, 600);
         }
         if (raw != -1) {
-            return "QEMU ended with exit code " + exitCode(raw);
+            return "QEMU ended with exit code " + exitCode(raw) + (exitCode(raw) == 127 ? HostArch.HINT_127 : "");
         }
         return "QEMU ended by itself";
     }
