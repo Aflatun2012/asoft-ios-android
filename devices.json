@@ -378,6 +378,78 @@
       "note": "one report: iOS 16 ran 10 min on Android 15 at 3 GB, up to 27 fps; the setup took 5 h 59 min (disk build 2 h 36 min, first start 3 h 2 min); free memory went down to 1109 MB"
     },
     {
+      "soc": "SM8750",
+      "gpu": "Turnip Adreno (TM) 830",
+      "os": ["watch"],
+      "state": "works",
+      "phone": "Samsung SM-S931B",
+      "note": "one report: watchOS ran 10 min, up to 56 fps; the setup took 13 min 33 s"
+    },
+    {
+      "soc": "SM8750",
+      "gpu": "Turnip Adreno (TM) 830",
+      "os": ["ios26"],
+      "state": "works",
+      "phone": "Motorola razr ultra 2025",
+      "note": "one report: iOS 26 ran 10 min at the 2x screen with 4 GB, up to 55 fps; the setup took 1 h 51 min; free memory went down to 132 MB"
+    },
+    {
+      "soc": "SM6650",
+      "gpu": "Turnip Adreno (TM) 810",
+      "os": ["ios26"],
+      "state": "works",
+      "phone": "HONOR MTN-NX1",
+      "note": "one report: iOS 26 ran 1 h 25 min at the 2x screen with 6 GB, up to 26 fps; the setup took 2 h 13 min; free memory went down to 810 MB"
+    },
+    {
+      "soc": "MT6769V/CZ",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "Xiaomi 23100RN82L",
+      "note": "one report, on 0.1.6: iOS 16 ran 25 min, up to 29 fps, with 7 GB for iOS on a 5.9 GB phone, at \"severe\" heat"
+    },
+    {
+      "soc": "Exynos 9611",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "Samsung SM-M317F",
+      "note": "one report: iOS 16 ran 15 min, up to 28 fps; the first start took 2 h 37 min (the CPU lacks the fast mode's instructions, iOS is fully emulated)"
+    },
+    {
+      "soc": "MT6989",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "Xiaomi 2407FPN8EG",
+      "note": "one report: iOS 16 ran 10 min after a save was loaded, up to 15 fps; the setup took 4 h 49 min (disk build 2 h 24 min, first start 2 h 1 min)"
+    },
+    {
+      "soc": "s5e8835",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "Samsung SM-A546E",
+      "note": "one report: iOS 16 ran 20 min with 2 GB, but only up to 1 fps, barely usable; a save took 5 min 54 s to load"
+    },
+    {
+      "soc": "MT6855",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "HONOR ABR-NX1",
+      "note": "one report: iOS 16 ran 20 min, up to 6 fps, very slow, at \"emergency\" heat; the setup took 17 h 40 min (disk build 13 h 14 min, first start 4 h 8 min)"
+    },
+    {
+      "soc": "UMS9230E",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "Xiaomi 25028RN03A",
+      "note": "one report: iOS 16 ran 10 min with 2 GB on a 4 GB phone, but only up to 1 fps, barely usable; the phone's own cleaner closed the app twice before"
+    },
+    {
       "soc": "",
       "gpu": "Mali",
       "os": ["ios26", "watch"],
