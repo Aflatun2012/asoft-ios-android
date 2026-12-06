@@ -1513,8 +1513,18 @@ restore_clocks() {
       is_int "$rc_o" || continue
       rd1 "$TR$rc_n"
       rc_w=$RD
-      if a_write "$rc_n" "$rc_o"; then
-        say "$rc_n ${rc_w:-?} -> $rc_o (Android's)"
+      rc_v=$rc_o
+      rc_t="(Android's)"
+      # The port's CPU limit is not put back: the value Android had at the switch is a limit its own limiter set
+      # for the heat of that moment, and written back it stays although nothing asks for it any more (seen on the
+      # Galaxy S25 Ultra: 1.96 and 2.84 GHz held on a cool phone, gone for good once lifted). The session's own
+      # value (no limit) stays, and Android's limiter sets its limit again when it needs one (R-7.17).
+      if [ -n "$CK_CPU" ] && [ "$rc_n" = "$CK_CPU/cpufreq_max_limit" ] && is_int "$rc_s"; then
+        rc_v=$rc_s
+        rc_t="(left free: Android had $rc_o and sets its own limit again)"
+      fi
+      if a_write "$rc_n" "$rc_v"; then
+        say "$rc_n ${rc_w:-?} -> $rc_v $rc_t"
       else
         say "$rc_n could not be written (left at ${rc_w:-?})"
       fi
