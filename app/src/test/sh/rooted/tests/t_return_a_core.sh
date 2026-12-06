@@ -73,7 +73,7 @@ test_T70() {
       '^WRITE /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 1785600$' \
       '^WRITE /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq 307200$' \
       '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_min_limit 300000$' \
-      '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit 2054400$' \
+      '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit -1$' \
       '^RESETPROP -n crashrecovery.boot_mitigation_count 2$' \
       '^RESETPROP -n sys.rescue_boot_count 0$' \
       '^PROP ctl.restart vendor.qti.hardware.display.composer$' \

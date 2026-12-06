@@ -62,7 +62,7 @@ test_T113() {
   ret_run app
   assert_early_inplace
   assert_trace_order '^WRITE /sys/class/kgsl/kgsl-3d0/max_gpuclk 680000000$' '^WRITE /sys/kernel/gpu/gpu_max_clock 680000000$' \
-    '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_min_limit 300000$' '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit 2054400$'
+    '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_min_limit 300000$' '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit -1$'
 }
 reg T-113 return_reads_port_file
 
@@ -388,7 +388,7 @@ EOF
   assert_early_inplace
   # in reverse order of the file; the S25's own lines of the fixture are not this port's nodes and are not written
   assert_trace_order '^WRITE /sys/class/acmegl/acmegl0/max_gpuclk 600000000$' '^WRITE /sys/kernel/acmegpu/cap_clock 500$' \
-    '^WRITE /sys/devices/system/cpu/acme_limit/cpufreq_min_limit 100000$' '^WRITE /sys/devices/system/cpu/acme_limit/cpufreq_max_limit 2000000$'
+    '^WRITE /sys/devices/system/cpu/acme_limit/cpufreq_min_limit 100000$' '^WRITE /sys/devices/system/cpu/acme_limit/cpufreq_max_limit -1$'
   assert_trace_count '^WRITE /sys/devices/system/cpu/acme_limit/' 2
   assert_trace_count '^WRITE /sys/kernel/' 1
   assert_trace_count '^WRITE /sys/class/acmegl/' 1
@@ -419,11 +419,11 @@ EOF
           assert_trace_count '^WRITE /sys/kernel/gpu/gpu_max_clock 680000000$' 1
           assert_trace_count '^WRITE /sys/class/kgsl/kgsl-3d0/max_gpuclk 680000000$' 1 ;;
         clocks.gpu_cap) assert_no_trace '^WRITE /sys/kernel/gpu/'
-          assert_trace_count '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit 2054400$' 1
+          assert_trace_count '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit -1$' 1
           assert_trace_count '^WRITE /sys/class/kgsl/kgsl-3d0/max_gpuclk 680000000$' 1 ;;
         gpu.sysfs) assert_no_trace '^WRITE /sys/class/kgsl/'
           assert_trace_count '^WRITE /sys/kernel/gpu/gpu_max_clock 680000000$' 1
-          assert_trace_count '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit 2054400$' 1 ;;
+          assert_trace_count '^WRITE /sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit -1$' 1 ;;
       esac
       assert_trace_count '^WRITE /sys/devices/system/cpu/cpufreq/policy' 4 "$_key $_how"
     done
