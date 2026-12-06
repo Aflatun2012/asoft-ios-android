@@ -329,7 +329,9 @@ final class CrashText {
      * Whether an EXIT_OTHER @description is the phone maker's cleaner: the recent apps' "clear all", the security
      * app's clean-up, or its tidying by itself. Xiaomi names these "...Clean". Seen in real reports: "OneKeyClean"
      * (A#240, A#451, half an hour into a setup) and "OptimizationClean" (A#441, 3 minutes into a first start); the
-     * family's other names are taken by the ending and were not seen in a report yet. (A swipe in the recent apps,
+     * family's other names are taken by the ending and were not seen in a report yet. Two more, from the Redmi
+     * 25028RN03A on HyperOS with 4 GB (issues #582/#583), are not "...Clean" names but the same memory cleaner:
+     * "PeriodicCleaner(3|2|pressure)" and "Watermark Pressure" (its low-memory watermark). (A swipe in the recent apps,
      * "SwipeUpClean", is the user's own end and never gets here: exitWeight.)
      */
     static boolean makerClean(String description) {
@@ -337,7 +339,8 @@ final class CrashText {
             return false;
         }
         String d = description.trim().toLowerCase(java.util.Locale.ROOT);
-        return d.contains("onekeyclean") || d.contains("optimizationclean") || d.endsWith("clean");
+        return d.contains("onekeyclean") || d.contains("optimizationclean") || d.endsWith("clean")
+                || d.contains("periodiccleaner") || d.contains("watermark pressure");
     }
 
     /** The reason in plain words: "low memory", "killed (signal 9), usually Android freeing memory". */
@@ -364,7 +367,8 @@ final class CrashText {
             case EXIT_OTHER:
                 if (makerClean(description)) {
                     return "the phone's own cleaner closed it (" + cap(description, 120) + "); locking the app in the"
-                            + " recent apps, and not clearing them or running the cleaner while it works, avoids it";
+                            + " recent apps, and not clearing them or running the cleaner while it works, avoids it;"
+                            + " setting the app's battery saver to no restrictions helps too";
                 }
                 if (makerKill(description)) {
                     return "the phone's own battery manager closed it (" + cap(description, 120) + "); allowing the app to run"
