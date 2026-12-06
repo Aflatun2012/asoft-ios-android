@@ -23,7 +23,7 @@ version ([asoft-ios](https://github.com/alpersamur3/asoft-ios)). The licenses ar
 | Linux 6.12 and Ubuntu 24.04 packages | kernel.org, Ubuntu | That helper VM. |
 | [Termux packages](https://github.com/termux/termux-packages) | Termux | The libraries QEMU links on Android. On Windows the same job is done by MSYS2's packages. |
 | [lzfse](https://github.com/lzfse/lzfse), [Conscrypt](https://github.com/google/conscrypt), the [Vulkan loader](https://github.com/KhronosGroup/Vulkan-Loader) | Apple, Google, Khronos | Decoding Apple's archives during setup, TLS 1.3 for Wireless debugging pairing, and loading Turnip. |
-| [OneiOS](https://github.com/akshaynexus/OneiOS) | akshaynexus | iOS 27 on the phone. Its engine (xnuhost) and sound helper run iOS 27 in the app without root; the rooted mode adds its display and camera helpers. The setup downloads its helper and kernel kits. We build them from its source, the engine with our changes. |
+| [OneiOS](https://github.com/akshaynexus/OneiOS) | akshaynexus | iOS 27 on the phone. Its engine (xnuhost) and sound helper run iOS 27 in the app without root; the rooted mode adds its display and camera helpers. The setup downloads its helper and kernel kits. We build them from its source, the engine with our changes. OneiOS is under the MIT License; its notice is at the end of this page. |
 | [UniXNU](https://github.com/UniXNU/UniXNU) and [Droid-VM's fork](https://github.com/Droid-VM/UniXNU) | UniXNU, Droid-VM | The patches, platform drivers, prelink method and OS profile behind iOS 27's kernel, and iOS 27's Adreno Metal driver: [NativeMetal](https://github.com/Droid-VM/NativeMetal), [NativeAdreno](https://github.com/Droid-VM/NativeAdreno), [AdrenoPM4](https://github.com/UniXNU/AdrenoPM4) and Droid-VM's [Mesa fork](https://github.com/Droid-VM/mesa), Turnip for iOS. |
 | [dash](https://git.kernel.org/pub/scm/utils/dash/dash.git) and [Dropbear](https://github.com/mkj/dropbear) | the dash project, mkj | The shell and the SSH server in iOS 27's helper kit. |
 
@@ -141,3 +141,29 @@ Ran a test build on their own phone and sent the result back:
 | Windows: visionOS's first boot waits for the folder its next step needs | 0.3.1 | windowsglass44 (asoft-ios #10) |
 
 Missing, or want your name changed or taken off? Open an issue, it is a one-line edit.
+
+## License notices
+
+The app carries programs built from OneiOS's source (iOS 27's engine and its sound, display, camera
+and network helpers). OneiOS's license asks that this notice travels with them:
+
+MIT License
+
+Copyright (c) 2026 akshaynexus and OneiOS contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The licenses of everything else the app carries are in the [README](README.md#licenses).

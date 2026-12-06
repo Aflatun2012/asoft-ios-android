@@ -28,8 +28,8 @@ import java.util.regex.Pattern;
  * Why this can be done here and the kernel of OneiOS's own build cannot: that kernel links Apple's corecrypto (a source
  * licence that forbids passing it on). The kit's kernel links a stand-in instead (a symbol and a 32-byte field); the
  * collection carries Apple's own com.apple.kec.corecrypto, which the kernel starts as the only crypto provider. The kit is
- * still never an asset of an APK: xnu.macho holds OneiOS's hosted machine layer, whose licence is not settled (plan Ö1), the
- * same reason libxnuhost.so stays a debug-only file. The kit comes from import/ or the pinned download (HostedKit).
+ * still never an asset of an APK: that was decided while OneiOS's hosted machine layer in xnu.macho had no licence file (it is MIT
+ * since 2026-11-29), and the kit stays a download. The kit comes from import/ or the pinned download (HostedKit).
  *
  * The pure parts (placeholders, the in.tar's files, the check of what the VM hands back, the pins) are static and tested
  * without Android (HostedKernelJobTest); only run() needs the app. The job hands back, in kwork/: kernel.kc, kernel.kc.hashes,

@@ -38,7 +38,7 @@ import java.util.function.IntUnaryOperator;
  * The kernel job's kit (HostedSetupPlan.KernelKit, setup/kernelkit/) is the same thing with other pins, words and folders:
  * the code here is written for a Spec, which says which kit, where it goes, what it is called to the user and what source it
  * has. run(Env) is the helper kit's; run(Env, Spec) takes any. The kernel kit holds the hosted kernel (xnu.macho), which is
- * never an asset of an APK (OneiOS's tree has no licence yet): its Spec has no stream, only a file in import/ and the download.
+ * never an asset of an APK (decided before OneiOS's tree had its MIT LICENSE of 2026-11-29; still so): its Spec has no stream, only a file in import/ and the download.
  *
  * Idempotent: a setup/kit/ that holds exactly the pinned files (every size and SHA-256) is the result and nothing is
  * fetched; a whole kit.tar that was not unpacked yet is unpacked without a new download. Any file the tar has and the
