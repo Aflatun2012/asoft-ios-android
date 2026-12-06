@@ -135,8 +135,20 @@ public class RootedRuntimeTest {
     }
 
     @Test
+    public void theImageStampNamesTheGpuAddonOnlyWhenOneIsThere() {
+        // a set without the add-on keeps the stamp it always had
+        assertEquals("1234:99", RootedRuntime.imageStamp(1234, 99, RootedRuntime.NO_ADDON));
+        assertEquals("1234:99", RootedRuntime.imageStamp(1234, 99, null));
+        assertEquals("1234:99:7:5:3:4", RootedRuntime.imageStamp(1234, 99, "7:5:3:4"));
+        // the add-on laid, replaced or taken away changes it, so root lists again
+        assertTrue(RootedRuntime.listImage(true, true, "1234:99", RootedRuntime.imageStamp(1234, 99, "7:5:3:4")));
+        assertTrue(RootedRuntime.listImage(true, true, "1234:99:7:5:3:4", RootedRuntime.imageStamp(1234, 99, "7:6:3:4")));
+        assertFalse(RootedRuntime.listImage(true, true, "1234:99:7:5:3:4", RootedRuntime.imageStamp(1234, 99, "7:5:3:4")));
+    }
+
+    @Test
     public void theImageListRunsWhenThereAreNoListsOrTheImageChanged() {
-        String now = RootedRuntime.imageStamp(1234, 99);
+        String now = RootedRuntime.imageStamp(1234, 99, RootedRuntime.NO_ADDON);
         assertEquals("1234:99", now);
         assertTrue(RootedRuntime.listImage(true, false, "", now));
         assertTrue(RootedRuntime.listImage(true, false, now, now));

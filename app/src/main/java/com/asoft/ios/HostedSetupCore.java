@@ -607,9 +607,13 @@ final class HostedSetupCore {
 
     private static final int MAX_PROBLEMS = 12;
 
-    /** Names a later step adds to image/ that this one has no pin for. */
+    /**
+     * Names a later step adds to image/ that this one has no pin for: the manifest, the seed, the kernel and its hash list,
+     * and the GPU add-on of this build with its CDHash list (HostedAddon lays them at a start, after the setup).
+     */
     private static boolean laterFile(String rel) {
         return rel.equals("manifest.json") || rel.equals("data.seed") || rel.equals("kernel.kc") || rel.equals("kernel.kc.hashes")
+                || rel.equals(HostedAddon.ADDON) || rel.equals(HostedAddon.LIST)
                 || rel.startsWith("overlay/");
     }
 

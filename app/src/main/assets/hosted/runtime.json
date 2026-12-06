@@ -23,6 +23,18 @@
     "source": "k2-overlay bfdc036c and rooted-d2 f3e9978, f9b378c, d593710 and 26fc59e and rooted-sms 33d6ce4, 248f769 and 9a75c98 and oneios-sync-all d044830f, the same bytes as from 28fc46e2 (runtime/bridges/Makefile: build/android/liboneiosaudio.so, llvm-strip)",
     "shipped_in": "every build, with the engine: pull-xnuhost.sh"
   },
+  "gpu_addon": {
+    "file": "kernel.kc.gpuaddon",
+    "size": 12343368,
+    "sha256": "9d140d1272f46f32d5ea3b9191ba28709832d6d865fe90b465f840093bca47fd",
+    "cdhashes": [
+      {"cdhash": "4735440ddfb804e51753761c537514a2f14fb2b8", "name": "addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal"},
+      {"cdhash": "cc90871362f97bdbded0f94c2c5d22e638e17d70", "name": "addons/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib"}
+    ],
+    "what": "the Metal plug-in rebuilt with the brightness fix (BacklightMode.inc of OneiOS 6d82440: iOS 27's frame-synchronous brightness answer), laid beside the set's kernel with its CDHash list so that the Data seed and the user's data stay as they are; needs engine d044830f or later",
+    "source": "built on a PC without Xcode from the same pins as the seed's plug-in (NativeMetal b0d6a07, metal2vulkan 624bab3, mesa-droidvm cecc0e96 + 30 patches); D:\\asoft-android\\tmp-oneios-sync\\metal\\local-build\\cand0",
+    "shipped_in": "every build (app/src/oneios/assets/hosted, gitignored): pull-gpuaddon.sh puts it there and checks this hash"
+  },
   "screen": {
     "library": "libxhscreen.so",
     "source": "app/src/main/cpp/xhscreen.c (adapted from OneiOS runtime/display/src/jni.c) + xhd.c / xhd.h (as they are)",

@@ -151,10 +151,19 @@ final class RootedRuntime {
         return wantedListSha != null && !wantedListSha.equals(stageListSha);
     }
 
-    /** The marker of the image set root listed: the manifest's length and mtime. */
-    static String imageStamp(long manifestLength, long manifestModified) {
-        return manifestLength + ":" + manifestModified;
+    /**
+     * The marker of the image set root listed: the manifest's length and mtime, and then @addonPart (HostedAddon.stampPart)
+     * when the GPU add-on or its list is in the folder. Root refuses a start when the folder holds a file its lists do not
+     * name, so laying or replacing the add-on must make root list again; a set without the add-on keeps exactly the stamp it
+     * always had (no needless listing after an app update on a phone that has none).
+     */
+    static String imageStamp(long manifestLength, long manifestModified, String addonPart) {
+        String s = manifestLength + ":" + manifestModified;
+        return addonPart == null || addonPart.equals(NO_ADDON) ? s : s + ":" + addonPart;
     }
+
+    /** HostedAddon.stampPart of a folder with neither file. */
+    static final String NO_ADDON = "-:-:-:-";
 
     /**
      * Whether {@code image-list} is to run: the stage says it has no lists, or it has (said "present") but the image

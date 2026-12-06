@@ -319,7 +319,8 @@ branch, which is `rooted-d2` `26fc59e` + three commits), the helpers as OneiOS's
 helpers are unchanged up to `4ef4cd7`, the sound helper's bytes are the same as from `28fc46e2`);
 `app/src/main/assets/hosted/runtime.json` pins them. Without root only the engine and the sound helper run; root copies
 all of them into its stage (RootedRuntime), so the paragraph above about a set already on the phone no longer holds. The two
-kits are not in the APK: the iOS 27 setup downloads them. OneiOS is named in CREDITS.md and the README's licences.
+kits are not in the APK: the iOS 27 setup downloads them. Every APK now also carries the rebuilt Metal plug-in as `kernel.kc.gpuaddon` (pinned in runtime.json, `gpu_addon`; the app lays it beside the kernel at a start), built from NativeMetal, metal2vulkan, Mesa/Turnip (from mesa-droidvm) and the brightness include of OneiOS; their licence notices are those the kits already list.
+OneiOS is named in CREDITS.md and the README's licences.
 
 ## 4. Not licensing, but not ours
 
