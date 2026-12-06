@@ -372,6 +372,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         DevNight.apply(this);
+        if (HostArch.notArm(android.os.Build.SUPPORTED_ABIS)) {
+            notArmDialog();
+        }
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
         scroll.setFitsSystemWindows(true);
@@ -635,11 +638,21 @@ public class MainActivity extends Activity {
         return os == Guest.WATCH ? "watchOS" : os == Guest.IOS26 ? "iOS 26" : "iOS 16";
     }
 
+    /** An Android emulator on a PC: the engine is arm64 only (HostArch). */
+    private void notArmDialog() {
+        new AlertDialog.Builder(this).setTitle("Not an ARM phone").setMessage(HostArch.MESSAGE)
+                .setPositiveButton("OK", null).show();
+    }
+
     private boolean installed(int os) {
         return os == Guest.WATCH ? WatchProfile.available(this) : os == Guest.IOS26 ? Guest.available26(this) : Guest.available(this);
     }
 
     private void primaryAction(int os) {
+        if (HostArch.notArm(android.os.Build.SUPPORTED_ABIS)) {
+            notArmDialog();
+            return;
+        }
         if (os == Guest.IOS16 && (!Guest.available(this) || SetupState.settingUp(this, Guest.IOS16))) {
             startActivity(new Intent(this, SetupActivity.class));
         } else if (os != Guest.IOS16 && !installed(os)) {

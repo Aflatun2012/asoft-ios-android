@@ -452,6 +452,24 @@ public class CrashTextTest {
         assertEquals("Android closed it (something else)", CrashText.exitWords(CrashText.EXIT_OTHER, 0, "something else"));
     }
 
+    @Test
+    public void hyperOsMemoryCleanerIsNamed() {
+        // issues #582/#583 (Redmi 25028RN03A, HyperOS, 4 GB): the descriptions as the reports had them
+        for (String d : new String[] {"PeriodicCleaner(3|2|pressure)", "Watermark Pressure", "watermark pressure"}) {
+            assertTrue(d, CrashText.makerClean(d));
+            String w = CrashText.exitWords(CrashText.EXIT_OTHER, 0, d);
+            assertTrue(w, w.startsWith("the phone's own cleaner closed it (" + d + ")"));
+            assertTrue(w, w.contains("recent apps"));
+            assertTrue(w, w.contains("battery saver"));
+            assertEquals(0, CrashText.exitWeight(CrashText.EXIT_OTHER, d));
+        }
+        // plain Android's own memory words are not the maker's cleaner
+        for (String d : new String[] {"low memory", "lowmemorykiller", "memory pressure", "watermark", "cleaning periodically"}) {
+            assertFalse(d, CrashText.makerClean(d));
+            assertTrue(d, CrashText.exitWords(CrashText.EXIT_OTHER, 0, d).startsWith("Android closed it"));
+        }
+    }
+
     // -- why QEMU ended, in a shortened link
 
     private static final String SAMPLE_LINE = "el-sample t=1234.5 vcpu0 el0=6% tcg=71% futex=46% tlbi=12 stubs=24 "
