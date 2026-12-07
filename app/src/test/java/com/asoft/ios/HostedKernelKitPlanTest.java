@@ -56,13 +56,13 @@ public class HostedKernelKitPlanTest {
         HostedSetupPlan.KernelKit k = HostedSetupPlan.load(PINS).needKernelKit();
         // the tar, as a release asset like the helper kit's: the tag ends in the tar's own SHA-256, so a changed kit is a new address
         assertEquals(HostedK2Fixture.releaseUrl("hosted27-kernel-kit-24A446.tar", k.kit.sha256), k.kit.url);
-        assertEquals("https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446-8e7a90dc/hosted27-kernel-kit-24A446.tar",
+        assertEquals("https://github.com/alpersamur3/asoft-ios-android/releases/download/hosted27-kernel-kit-24A446-0e532689/hosted27-kernel-kit-24A446.tar",
                 k.kit.url);
         assertEquals(39618560L, k.kit.size);
-        assertEquals("8e7a90dc7d47fce8ff7ff8d7f81a3e9e04e19516775f863aa9a8e1f34abb54c7", k.kit.sha256);
+        assertEquals("0e53268934c33ad4490c191145e43e6ea717ec5eaffd01003ba0c8c920721aa7", k.kit.sha256);
         assertEquals(13, k.kit.files.size());
         assertEquals(24487144L, k.kit.file("kernel/xnu.macho").size);
-        assertEquals("c53396be6103ea6c9f750ef6507156f926bce898fc14703d4b4db9c88d67f603", k.kit.file("kernel/xnu.macho").sha256);
+        assertEquals("842ec0e1538d1c8bedff983130d649d6ce6028b2078015d9922a893642492e74", k.kit.file("kernel/xnu.macho").sha256);
         assertEquals(13775768L, k.kit.file("bin/oneios-tool").size);
         // Apple's kernelcache as the IPSW has it (an IM4P) and what it decodes to
         assertEquals("kernelcache.release.v54", k.member);
@@ -70,9 +70,9 @@ public class HostedKernelKitPlanTest {
         assertEquals("349c4692a6a85df0d396681f28d2d48dc04b95c6d60df0f94d84501e3d0c57e3", k.decodedSha256);
         // the files the helper VM made on the PC (out\kernel.kc and its list), and the audit's line (kwork/kernel.kc.binds.summary)
         assertEquals(93683712L, k.kernel.size);
-        assertEquals("2592a7c8319d8d51912282758f776b1ae8324012ae36093bdee7a5ac0d4d0fcd", k.kernel.sha256);
+        assertEquals("f07c69e521e42016ae804b25f81013ecb6c6e7567390f0b4f7a45f41409f013d", k.kernel.sha256);
         assertEquals(2912L, k.hashes.size);
-        assertEquals("247e8772b46c83fb45a3ee959594461b2a895fa88603d8091552a102ff4e67d9", k.hashes.sha256);
+        assertEquals("9cfbe14a07ea50d18792f014c68465a1f8e9e1add9007c7f8575d3fcd4922d81", k.hashes.sha256);
         assertEquals(HostedHashList.listSize(k.kernel.size, HostedSetupPlan.CHUNK), k.hashes.size);
         assertEquals(47L, k.summary.size);
         assertEquals("029a631cc26728da09f43d745219970c40808acbd441d4eea846f8fb609f6a4f", k.summary.sha256);
