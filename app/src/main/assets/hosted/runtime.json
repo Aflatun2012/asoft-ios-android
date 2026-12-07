@@ -25,13 +25,16 @@
   },
   "gpu_addon": {
     "file": "kernel.kc.gpuaddon",
-    "size": 12343368,
-    "sha256": "9d140d1272f46f32d5ea3b9191ba28709832d6d865fe90b465f840093bca47fd",
+    "size": 13966168,
+    "sha256": "c9436ae8ab4dcc9c5f4df39738e4551a08da051a46422a7b0c09b39d7f5f4b51",
     "cdhashes": [
       {"cdhash": "4735440ddfb804e51753761c537514a2f14fb2b8", "name": "addons/NativeAdrenoMetal.bundle/NativeAdrenoMetal"},
-      {"cdhash": "cc90871362f97bdbded0f94c2c5d22e638e17d70", "name": "addons/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib"}
+      {"cdhash": "cc90871362f97bdbded0f94c2c5d22e638e17d70", "name": "addons/NativeAdrenoMetal.bundle/libvulkan_freedreno.dylib"},
+      {"cdhash": "8381a31b9e0319c014abfb0e5a4105d9e67cf7af", "name": "oneios/sapd/sapd-ios"},
+      {"cdhash": "716f33888167b2745fc577c77c34a1139623a64b", "name": "oneios/sapd/lib/libhakios-mescal.dylib"},
+      {"cdhash": "ea0b7c63618650800d1f282fda2daa2cbff9f8ae", "name": "oneios/sapd/lib/libhakios-store.dylib"}
     ],
-    "what": "the Metal plug-in rebuilt with the brightness fix (BacklightMode.inc of OneiOS 6d82440: iOS 27's frame-synchronous brightness answer), laid beside the set's kernel with its CDHash list so that the Data seed and the user's data stay as they are; needs engine d044830f or later",
+    "what": "the App Store browsing service (sapd, its two hook libraries) and the Metal plug-in rebuilt with the brightness fix (BacklightMode.inc of OneiOS 6d82440: iOS 27's frame-synchronous brightness answer), laid beside the set's kernel with its CDHash list so that the Data seed and the user's data stay as they are; needs engine d044830f or later",
     "source": "built on a PC without Xcode from the same pins as the seed's plug-in (NativeMetal b0d6a07, metal2vulkan 624bab3, mesa-droidvm cecc0e96 + 30 patches); D:\\asoft-android\\tmp-oneios-sync\\metal\\local-build\\cand0",
     "shipped_in": "debug builds only (app/src/debug/assets/hosted, gitignored): pull-gpuaddon.sh puts it there and checks this hash; a release carries no plug-in bytes and downloads the file from the url setup/hosted27.json pins (gpuAddon, same size and SHA-256; not uploaded yet, so a release has no plug-in until the owner publishes it and iOS 27 starts with the plug-in of its seed)"
   },
