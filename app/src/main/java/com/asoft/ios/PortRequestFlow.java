@@ -2,15 +2,7 @@ package com.asoft.ios;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Typeface;
-import android.net.Uri;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,9 +13,10 @@ import java.util.List;
  * (PortRequest.blocking) is told so and gets no request: before root is asked for what the app reads itself, and after the
  * reading for the GPU. The steps: say what is read and ask; ask root (RootedGrant);
  * without root, say that root is needed and stop (no issue); with root, read the phone read-only (PortProbe, through
- * RootedShell), show the whole text, and only then open GitHub's new-issue page with the summary and the packed facts in the
- * link (PortRequest). Nothing is sent by the app and nothing goes to the clipboard. What can be tested without a phone is in
- * PortRequest, PortProbe, ReportPack and PortFilter.
+ * RootedShell) and open the request's page (PortRequestActivity), which shows everything that was read and the ways to
+ * send it: a pull request in two steps, or an issue. Either carries one line about the phone and the packed facts in a
+ * link (PortRequest). Nothing is sent by the app and nothing goes to the clipboard. What can be tested without a phone is
+ * in PortRequest, PortProbe, ReportPack and PortFilter.
  */
 final class PortRequestFlow {
     private PortRequestFlow() {
@@ -153,7 +146,7 @@ final class PortRequestFlow {
                 if (stop != null) {
                     blocked(a, stop);
                 } else {
-                    preview(a, done);
+                    PortRequestActivity.show(a, done);
                 }
             });
         }, "port-request-read").start();
@@ -212,42 +205,5 @@ final class PortRequestFlow {
             String problem = o.fault != null ? o.fault : o.cutOff ? "it did not finish in time" : o.stopped ? "it was stopped" : null;
             return new PortProbe.Out(lines, problem);
         };
-    }
-
-    /** Everything that will be in the issue, before GitHub opens; Open GitHub is the only way on. */
-    private static void preview(Activity a, PortRequest.Draft d) {
-        LinearLayout col = new LinearLayout(a);
-        col.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * a.getResources().getDisplayMetrics().density);
-        col.setPadding(pad, pad / 2, pad, 0);
-        TextView intro = new TextView(a);
-        intro.setText("This is everything that will be in the issue. Nothing was sent, and nothing is on the clipboard: GitHub "
-                + "opens with this text filled in, and you press Submit there yourself."
-                + (d.fits ? "" : "\n\n" + PortRequest.sentenceForTooLong(d)));
-        intro.setTextSize(13);
-        col.addView(intro);
-        TextView text = new TextView(a);
-        text.setTypeface(Typeface.MONOSPACE);
-        text.setTextSize(11);
-        text.setPadding(0, pad / 2, 0, pad / 2);
-        text.setText(String.join("\n", d.readable));
-        text.setTextIsSelectable(true);
-        col.addView(text);
-        ScrollView scroll = new ScrollView(a);
-        scroll.addView(col);
-        new AlertDialog.Builder(a)
-                .setTitle("Check the request")
-                .setView(scroll)
-                .setPositiveButton(PortRequest.OPEN_GITHUB, (x, y) -> open(a, d.url))
-                .setNegativeButton(StartChoice.CANCEL, null)
-                .show();
-    }
-
-    private static void open(Activity a, String url) {
-        try {
-            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(a, "No browser to open GitHub with", Toast.LENGTH_LONG).show();
-        }
     }
 }

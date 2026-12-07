@@ -18,7 +18,8 @@ final class PortFacts {
 
     /** The sections, in the order a request writes them. */
     static final String REQUEST = "request", PHONE = "phone", HOST = "host", ROOT = "root", CPU = "cpu", THERMAL = "thermal",
-            INPUT = "input", DISPLAY = "display", GPU = "gpu", SERVICES = "services", RADIO = "radio", POWER = "power";
+            INPUT = "input", DISPLAY = "display", GPU = "gpu", HAL = "hal", INIT = "init", NODES = "nodes", RADIO = "radio",
+            WIFI = "wifi";
 
     private final Map<String, List<String>> sections = new LinkedHashMap<>();
     private int dropped;

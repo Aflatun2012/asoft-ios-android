@@ -1,0 +1,56 @@
+# After a port request is merged (a push to main that adds ports/requests/<maker>/<device>/<name>.md), writes next to it
+# <name>.summary.md (the request, readable) and <name>.draft.toml (a draft port file with every hint as a comment), and
+# commits the two to main (tools/port-request/ci.py after-merge). A draft is not a port: nothing reads ports/requests/,
+# and a port stays a hand-checked ports/device/<maker>/<device>/port.toml.
+#
+# It runs on main only, on code that is on main, with the run's own token (no personal token, no secret). A push made with
+# that token starts no workflow, and the script writes only for request files a push added, so this cannot loop. Where
+# main does not take direct pushes (a branch rule), the last step fails and the two files are made by hand:
+#   python tools/port-request/decode.py --summary FILE, python tools/port-request/decode.py FILE
+name: Port request summary
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ports/requests/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: port-request-merged
+  cancel-in-progress: false
+
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Write the summary and the draft
+        env:
+          # values of the event reach the script as environment, never as text of the script
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          # the commit before the push; a new branch or a forced push has none that is known here
+          if ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            BEFORE="$(git rev-parse -q --verify "${AFTER}^" || git hash-object -t tree /dev/null)"
+          fi
+          git diff --name-status --no-renames "$BEFORE" "$AFTER" -- ports/requests > "$RUNNER_TEMP/changes.txt"
+          python3 -I tools/port-request/ci.py after-merge --repo . --changes "$RUNNER_TEMP/changes.txt"
+      - name: Commit them
+        run: |
+          git add -A -- ports/requests
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "ports: the summary and the draft of a merged port request"
+          # main may have moved since this run's commit: once more on top of it
+          git push origin HEAD:main || { git pull --rebase origin main && git push origin HEAD:main; }

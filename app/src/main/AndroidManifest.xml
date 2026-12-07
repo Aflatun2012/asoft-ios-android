@@ -132,6 +132,13 @@
             android:exported="${testExported}"
             android:screenOrientation="portrait" />
 
+        <!-- a port request after the phone was read (PortRequestFlow): what goes to GitHub and the two steps of a pull
+             request; a page, so it is still there when the user comes back from GitHub's -->
+        <activity
+            android:name=".PortRequestActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <service
             android:name=".HostedService"
             android:exported="${testExported}"

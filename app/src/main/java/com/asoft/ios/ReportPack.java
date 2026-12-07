@@ -39,7 +39,8 @@ final class ReportPack {
     /** The link, encoded once more as GitHub's sign-in page carries it, is at most this many characters. */
     static final int MAX_SIGN_IN = 6000;
 
-    private static String enc(String s) {
+    /** @s for a link's query, spaces as %20. */
+    static String enc(String s) {
         try {
             return java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20");
         } catch (java.io.UnsupportedEncodingException e) {

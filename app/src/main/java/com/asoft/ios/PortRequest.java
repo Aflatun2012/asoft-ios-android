@@ -7,13 +7,14 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The issue a port request opens, and the words around it. From the facts that were read it makes the title, a short readable
- * summary (phone, SoC, Android, kernel, root, GPU, panel, and whether the floors no port can change are passed), and all the
- * facts as one {@link ReportPack} block in a code fence, wrapped. The link must stay short enough for GitHub's sign-in page,
- * which carries it once more, encoded (measured 2026-11-24, see ReportPack.MAX_SIGN_IN): {@link #MAX_SIGN_IN} characters of the
- * link encoded again. When the whole does not fit, the facts are cut down step by step (thermal zone names become counts
- * per prefix, the service list keeps the services with a role, then the small sections go) and the summary says what was
- * cut. Nothing is put on the clipboard. Pure. Covered by PortRequestTest.
+ * The issue or the pull request's file a port request opens, and the words around it. What goes to GitHub is small on
+ * purpose, because every character rides in a link: the title, one line that names the phone ({@link #brief}), and all the
+ * facts as one {@link ReportPack} block on one line in a code fence. The readable summary (phone, SoC, Android, kernel, root,
+ * GPU, panel, and whether the floors no port can change are passed) is what the user reads in the app before GitHub opens;
+ * on GitHub the repository's check writes it out again from the block. The link must stay short enough for GitHub's
+ * sign-in page, which carries it once more, encoded (measured 2026-11-24, see ReportPack.MAX_SIGN_IN): {@link #MAX_SIGN_IN}
+ * characters of the link encoded again. When the whole does not fit, the facts are cut down step by step (see
+ * {@link #shorten}) and the text says what was cut. Nothing is put on the clipboard. Pure. Covered by PortRequestTest.
  */
 final class PortRequest {
     private PortRequest() {
@@ -22,8 +23,13 @@ final class PortRequest {
     /** The name of the block the facts are in (ReportPack's prefix). */
     static final String BLOCK = "asoft-port-1:";
 
-    /** The link as GitHub's sign-in page carries it (the link encoded once more) is at most this long (ReportPack's limit). */
-    static final int MAX_SIGN_IN = ReportPack.MAX_SIGN_IN;
+    /**
+     * The link as GitHub's sign-in page carries it (the link encoded once more) is at most this long. Lower than ReportPack's
+     * 6000: the browser's GitHub cookies go in the same request, and GitHub answers 500 past about 8 KB in all (measured
+     * 2026-11-30: a 4834-character sign-in link failed with 3 KB of cookies, opened with 2 KB). Whatever is longer goes into a
+     * file the user adds on GitHub (Draft.fileNeeded), so nothing is lost by the lower limit.
+     */
+    static final int MAX_SIGN_IN = 4500;
 
     /** What the request is for. */
     enum Kind { NEW_PORT, UPDATE }
@@ -32,21 +38,47 @@ final class PortRequest {
     static final class Draft {
         final String title;
         final String body;
+        /** GitHub's new-issue page with the request filled in. */
         final String url;
+        /**
+         * The file a pull request adds (under ports/requests/), and GitHub's new-file page with it filled in (when fileNeeded,
+         * shortened under a note: the whole file is added to the pull request's description).
+         */
+        final String prPath;
+        final String prUrl;
+        /**
+         * The whole request does not fit in a link: it is saved as a file (fileName, fileText) for the user to add on GitHub,
+         * and the issue and the pull request carry it shortened under a note that says so.
+         */
+        final boolean fileNeeded;
+        final String fileName;
+        final String fileText;
         /** What the user reads before GitHub opens: the summary and every fact that goes in the block. */
         final List<String> readable;
         /** What was cut to make it fit, in words; empty when everything is in. */
         final List<String> shortened;
+        /** Both links are within the limit; signInLength is the longer one's. */
         final boolean fits;
         final int signInLength;
         /** The facts as they are in the block. */
         final PortFacts facts;
+        /** What it is for, and the one line that names the phone ({@link #brief}). */
+        final Kind kind;
+        final String brief;
 
-        Draft(String title, String body, String url, List<String> readable, List<String> shortened, boolean fits, int signInLength,
+        Draft(Kind kind, String brief, String title, String body, String url, String prPath, String prUrl, boolean fileNeeded,
+                String fileName, String fileText, List<String> readable, List<String> shortened, boolean fits, int signInLength,
                 PortFacts facts) {
+            this.kind = kind;
+            this.brief = brief;
             this.title = title;
             this.body = body;
             this.url = url;
+            this.prPath = prPath;
+            this.prUrl = prUrl;
+            this.fileNeeded = fileNeeded;
+            this.fileName = fileName;
+            this.fileText = fileText;
             this.readable = readable;
             this.shortened = shortened;
             this.fits = fits;
@@ -55,13 +87,70 @@ final class PortRequest {
         }
     }
 
-    static final int LAST_LEVEL = 5;
+    static final int LAST_LEVEL = 4;
 
     // ---- the link ----
 
     /** How long @url is when GitHub's sign-in page carries it in return_to: the link, encoded once more (ReportPack's). */
     static int signInLength(String url) {
         return ReportPack.signInLength(url);
+    }
+
+    /** The branch a pull request's file is proposed to (ports/ lives there). */
+    static final String PR_BRANCH = "main";
+
+    /**
+     * GitHub's new-file page in @repo with @path and @content filled in. Someone without write access gets a fork made for
+     * them when they propose the file, and then the pull request's page.
+     */
+    static String prUrl(String repo, String path, String content) {
+        return "https://github.com/" + repo + "/new/" + PR_BRANCH + "?filename=" + ReportPack.enc(path) + "&value="
+                + ReportPack.enc(content);
+    }
+
+    /** @s as a file or folder name: lower case letters, digits, '.', '_' and '-' only; @empty when nothing is left. */
+    static String slug(String s, String empty) {
+        String t = s == null ? "" : s.trim().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
+                .replaceAll("\\.{2,}", "-").replaceAll("-{2,}", "-").replaceAll("^[-.]+|[-.]+$", "");
+        return t.isEmpty() ? empty : t;
+    }
+
+    /**
+     * Where a pull request puts the request: ports/requests/&lt;maker&gt;/&lt;device&gt;/&lt;model&gt;[-update]-&lt;id&gt;.md, the maker
+     * and device named the way ports/device/ names them. @id tells two requests for the same phone apart (the block's hash).
+     */
+    static String requestPath(Kind kind, PortFacts f, String id) {
+        String maker = slug(f.get(PortFacts.PHONE, "ro.product.manufacturer"), "unknown");
+        String device = slug(f.get(PortFacts.PHONE, "ro.product.device"), "unknown");
+        String model = slug(f.get(PortFacts.PHONE, "ro.product.model"), "phone");
+        return "ports/requests/" + maker + "/" + device + "/" + model + (kind == Kind.UPDATE ? "-update" : "") + "-" + id + ".md";
+    }
+
+    /** The first 8 hex digits of the SHA-256 of @s. */
+    static String shortHash(String s) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 4; i++) {
+                b.append(String.format(Locale.ROOT, "%02x", h[i]));
+            }
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** What the issue says above a shortened request when the whole is in the file @fileName. */
+    static String attachNote(String fileName, boolean pr) {
+        return "> **The full facts did not fit in GitHub's link.** They are in the file `" + fileName + "`, which the app saved "
+                + "to Downloads: " + (pr ? "it is added to this pull request's description" : "add it to this issue")
+                + " (\"" + (pr ? "Add files" : "Paste, drop, or click to add files") + "\" under the text). What follows is "
+                + "shortened.\n\n";
+    }
+
+    /** The pull request's file: the issue's text under its title. */
+    static String fileText(String title, String body) {
+        return "# " + title + "\n\n" + body;
     }
 
     // ---- the titles ----
@@ -192,45 +281,48 @@ final class PortRequest {
      */
     static PortFacts shorten(PortFacts facts, int level, List<String> notes) {
         PortFacts f = facts;
-        if (level >= 1 && f.has(PortFacts.THERMAL)) {
-            f = f.with(PortFacts.THERMAL, thermalCounts(f.section(PortFacts.THERMAL)));
-            notes.add("the thermal zone names became counts per prefix");
-        }
-        if (level >= 2 && f.has(PortFacts.SERVICES)) {
-            List<String> roles = new ArrayList<>();
-            for (String s : f.section(PortFacts.SERVICES)) {
-                if (PortProbe.role(s) != null) {
-                    roles.add(s);
+        if (level >= 1) {
+            // the display's modes of the panel's own size, and of the files only the ones that are there
+            String size = f.get(PortFacts.DISPLAY, "panel_size");
+            List<String> display = new ArrayList<>();
+            for (String l : f.section(PortFacts.DISPLAY)) {
+                if (size != null && l.startsWith("panel_modes=")) {
+                    List<String> own = new ArrayList<>();
+                    for (String m : l.substring("panel_modes=".length()).split(",")) {
+                        if (m.startsWith(size + "@")) {
+                            own.add(m);
+                        }
+                    }
+                    display.add(own.isEmpty() ? l : "panel_modes=" + String.join(",", own));
+                } else {
+                    display.add(l);
                 }
             }
-            f = f.with(PortFacts.SERVICES, roles);
-            notes.add("the service list keeps only the services with a role (composer, audio, bluetooth, wifi, radio)");
+            f = f.with(PortFacts.DISPLAY, display);
+            List<String> there = new ArrayList<>();
+            int checked = 0;
+            for (String l : f.section(PortFacts.NODES)) {
+                checked++;
+                if (!l.endsWith("=no")) {
+                    there.add(l);
+                }
+            }
+            if (there.size() < checked) {
+                there.add("checked=" + checked);
+                f = f.with(PortFacts.NODES, there);
+            }
+            notes.add("the display's modes of other sizes than the panel's and the files that are not there were left out");
+        }
+        if (level >= 2 && f.has(PortFacts.THERMAL)) {
+            f = f.with(PortFacts.THERMAL, thermalCounts(f.section(PortFacts.THERMAL)));
+            notes.add("the thermal zones became counts per prefix, without their trip temperatures");
         }
         if (level >= 3) {
-            f = f.with(PortFacts.POWER, countLine("power_supply_nodes", f.section(PortFacts.POWER).size()));
-            List<String> gpu = new ArrayList<>();
-            for (String l : f.section(PortFacts.GPU)) {
-                if (!l.startsWith("kgsl_file=")) {
-                    gpu.add(l);
-                }
-            }
-            f = f.with(PortFacts.GPU, gpu);
-            List<String> inputs = new ArrayList<>();
-            for (String l : f.section(PortFacts.INPUT)) {
-                if (!l.startsWith("device=") || l.contains("=yes")) {
-                    inputs.add(l);
-                }
-            }
-            f = f.with(PortFacts.INPUT, inputs);
-            notes.add("the power supply names became a count, the GPU's file names and the input devices without any of the four "
-                    + "events were left out");
+            f = f.with(PortFacts.INIT, keepOrCount(f.section(PortFacts.INIT), "=running", "not_running"));
+            f = f.with(PortFacts.HAL, keepOrCount(f.section(PortFacts.HAL), "registered=", "declared_only"));
+            notes.add("the init services that are not running and the HAL interfaces that are only declared were left out");
         }
         if (level >= 4) {
-            f = f.with(PortFacts.THERMAL, countLine("thermal_zones", facts.section(PortFacts.THERMAL).size()));
-            f = f.with(PortFacts.SERVICES, countLine("hal_services", facts.section(PortFacts.SERVICES).size()));
-            notes.add("the thermal zones and the services became counts");
-        }
-        if (level >= 5) {
             f = f.only(PortFacts.REQUEST, PortFacts.PHONE, PortFacts.HOST, PortFacts.ROOT, PortFacts.CPU, PortFacts.DISPLAY,
                     PortFacts.GPU);
             notes.add("only the phone, the engine's check, root, the CPU clusters, the display and the GPU were kept");
@@ -238,24 +330,47 @@ final class PortRequest {
         return f;
     }
 
-    private static List<String> countLine(String key, int n) {
-        List<String> l = new ArrayList<>();
-        l.add(key + "=" + n);
-        return l;
+    /** The lines of @lines that have @mark in them, and "@countKey=N" for the N that do not (when there are any). */
+    private static List<String> keepOrCount(List<String> lines, String mark, String countKey) {
+        List<String> kept = new ArrayList<>();
+        int left = 0;
+        for (String l : lines) {
+            if (l.contains(mark)) {
+                kept.add(l);
+            } else {
+                left++;
+            }
+        }
+        if (left > 0) {
+            kept.add(countKey + "=" + left);
+        }
+        return kept;
     }
 
-    /** "cpu=24" lines: the zone names by what comes before the first - _ or . (digits at its end taken off), in first-seen order. */
-    static List<String> thermalCounts(List<String> names) {
+    private static final java.util.regex.Pattern ZONE_COUNT = java.util.regex.Pattern.compile(" n=([0-9]{1,6})\\b");
+
+    /**
+     * "cpu=24" lines from the thermal section's ("cpu-#-#-# n=20 trips=...", "ddr trips=125"): the zones by what comes before
+     * the first - _ or . of their kind (digits and # at its end taken off), in first-seen order. A "zones=" line stays.
+     */
+    static List<String> thermalCounts(List<String> lines) {
         Map<String, Integer> counts = new LinkedHashMap<>();
-        for (String n : names) {
-            String head = n.split("[-_.]", 2)[0];
-            String prefix = head.replaceAll("[0-9]+$", "");
+        List<String> out = new ArrayList<>();
+        for (String l : lines) {
+            if (l.startsWith("zones=") || l.startsWith("more_kinds=")) {
+                out.add(l);
+                continue;
+            }
+            String kind = l.split(" ", 2)[0];
+            java.util.regex.Matcher m = ZONE_COUNT.matcher(l);
+            int n = m.find() ? Integer.parseInt(m.group(1)) : 1;
+            String head = kind.split("[-_.]", 2)[0];
+            String prefix = head.replaceAll("[0-9#]+$", "");
             if (prefix.isEmpty()) {
                 prefix = head.isEmpty() ? "(none)" : head;
             }
-            counts.merge(prefix, 1, Integer::sum);
+            counts.merge(prefix, n, Integer::sum);
         }
-        List<String> out = new ArrayList<>();
         for (Map.Entry<String, Integer> e : counts.entrySet()) {
             out.add(e.getKey() + "=" + e.getValue());
         }
@@ -264,8 +379,8 @@ final class PortRequest {
 
     // ---- the issue ----
 
-    private static String cell(String s) {
-        return s == null ? "" : s.replace("\r", " ").replace("\n", " ").replace("|", "\\|");
+    private static String oneLine(String s) {
+        return s == null ? "" : s.replace("\r", " ").replace("\n", " ");
     }
 
     private static String or(String s, String other) {
@@ -287,7 +402,7 @@ final class PortRequest {
         return String.join("/", r);
     }
 
-    /** The summary rows: what the issue's reader looks at first. */
+    /** The summary rows: what the user looks at first, and what the repository's check writes out again (decode.py). */
     static List<String[]> summaryRows(PortFacts f, Kind kind, String reason) {
         List<String[]> rows = new ArrayList<>();
         rows.add(new String[] {"Phone", or(f.get(PortFacts.PHONE, "ro.product.model"), "?") + " ("
@@ -310,78 +425,123 @@ final class PortRequest {
         return rows;
     }
 
-    private static List<String> summaryLines(PortFacts f, Kind kind, String reason, List<String> notes, int dropped) {
+    /**
+     * What the user reads above the facts, as plain text (it is shown in the app, not sent): the one line that goes to
+     * GitHub, the rows, and the floors with what the phone had for each.
+     */
+    private static List<String> summaryLines(PortFacts f, Kind kind, String reason, int dropped) {
         List<String> out = new ArrayList<>();
-        out.add(kind == Kind.UPDATE ? "**Rooted mode port update**" : "**Rooted mode port request**");
+        out.add(brief(f, kind, reason));
         out.add("");
-        out.add("Read-only facts about this phone, made by the app; the person who sent this read them before GitHub opened.");
-        out.add("");
-        out.add("| | |");
-        out.add("|---|---|");
         for (String[] r : summaryRows(f, kind, reason)) {
-            out.add("| " + r[0] + " | " + cell(r[1]) + " |");
+            out.add(r[0] + ": " + oneLine(r[1]));
         }
         out.add("");
         List<Floor> floors = floors(f);
-        StringBuilder fl = new StringBuilder("**Floors no port can change:** " + floorsVerdict(floors) + ". ");
-        StringBuilder also = new StringBuilder("**Also read (these stop nothing):** ");
+        out.add("Floors no port can change: " + floorsVerdict(floors) + ".");
+        StringBuilder also = new StringBuilder("Also read (these stop nothing): ");
         for (Floor x : floors) {
             if (x.hard) {
-                fl.append(x.what).append(": ").append(x.result).append(x.detail.isEmpty() ? "" : " (" + x.detail + ")").append("; ");
+                out.add("  " + x.what + ": " + x.result + (x.detail.isEmpty() ? "" : " (" + x.detail + ")"));
             } else {
                 also.append(x.what).append(": ").append(x.detail.isEmpty() ? "not read" : x.detail).append("; ");
             }
         }
-        out.add(fl.toString().replaceAll("; $", "."));
-        out.add("");
         out.add(also.toString().replaceAll("; $", "."));
-        if (!notes.isEmpty()) {
-            out.add("");
-            out.add("_Shortened to fit GitHub's link: " + String.join("; ", notes) + "._");
-        }
         if (dropped > 0) {
             out.add("");
-            out.add("_The privacy filter dropped " + dropped + " line" + (dropped == 1 ? "" : "s") + " (serial, IMEI, MAC and the like)._");
+            out.add("The privacy filter dropped " + dropped + " line" + (dropped == 1 ? "" : "s") + " (serial, IMEI, MAC and the like).");
         }
         return out;
     }
 
-    private static String body(PortFacts f, Kind kind, String reason, List<String> notes) {
-        List<String> lines = summaryLines(f, kind, reason, notes, f.dropped());
-        StringBuilder b = new StringBuilder();
-        for (String l : lines) {
-            b.append(l).append('\n');
-        }
-        b.append("\n<details><summary>All facts (").append(BLOCK).append(")</summary>\n\n```\n");
-        for (String l : ReportPack.wrap(ReportPack.encode(BLOCK, f.lines()), ReportPack.WIDTH)) {
-            b.append(l).append('\n');
-        }
-        b.append("```\n\nThe block is the facts' text, deflated and in base64url; tools/port-request/decode.py in the repository "
-                + "reads it back and drafts the port file.\n\n</details>\n");
-        return b.toString();
+    /** The cut that leaves the issue's packed block out: the request's file has every fact. */
+    static final String BLOCK_ONLY_IN_FILE = "the packed block is only in the file";
+
+    /**
+     * The one line GitHub's reader gets above the block: the phone, its SoC, its Android, the floors' verdict, and for an
+     * update the reason. Short on purpose: in the link a space or a comma costs five characters, a letter one.
+     */
+    static String brief(PortFacts f, Kind kind, String reason) {
+        return or(f.get(PortFacts.PHONE, "ro.product.model"), "?") + " (" + or(f.get(PortFacts.PHONE, "ro.product.device"), "?") + "), "
+                + or(f.get(PortFacts.PHONE, "ro.soc.manufacturer"), "?") + " " + or(f.get(PortFacts.PHONE, "ro.soc.model"), "?")
+                + ", Android " + or(f.get(PortFacts.PHONE, "ro.build.version.release"), "?") + " (SDK "
+                + or(f.get(PortFacts.PHONE, "ro.build.version.sdk"), "?") + "). Floors: " + floorsVerdict(floors(f)) + "."
+                + (kind == Kind.UPDATE ? " Update: " + or(reason, "no reason was given").replace("\r", " ").replace("\n", " ") + "."
+                : "");
+    }
+
+    private static String shortenedLine(List<String> notes) {
+        return notes.isEmpty() ? "" : "\n_Shortened to fit GitHub's link: " + String.join("; ", notes) + "._\n";
+    }
+
+    /** The brief line without the block: the issue of a request whose file has the facts, when even the cut block is too long. */
+    private static String summaryBody(PortFacts f, Kind kind, String reason, List<String> notes) {
+        return brief(f, kind, reason) + "\n" + shortenedLine(notes);
     }
 
     /**
-     * The request for @kind made from @full (every fact that was read): the whole of it when its link fits, else the first cut
-     * level at which it does. @reason: for an update, the maintainer's reason or the Android version line.
+     * What goes to GitHub: the brief line, then the facts as one block on one line in a code fence (a line end costs five
+     * characters in the link, and the fence keeps GitHub from reading the block's _ and - as markup).
+     */
+    private static String body(PortFacts f, Kind kind, String reason, List<String> notes) {
+        return brief(f, kind, reason) + "\n\n```\n" + ReportPack.encode(BLOCK, f.lines()) + "\n```\n" + shortenedLine(notes);
+    }
+
+    /**
+     * The request for @kind made from @full (every fact that was read). When both links of the whole request are within
+     * {@link #MAX_SIGN_IN}, that is all. Else the whole goes into a file the user adds on GitHub ({@link Draft#fileNeeded}):
+     * both links carry the request under {@link #attachNote}, shortened to the first cut level at which both fit. @reason: for an update, the maintainer's reason or the Android version line.
      */
     static Draft build(PortFacts full, Kind kind, String reason) {
         final String title = title(kind, full);
-        ReportPack.Fitted<Object[]> kept = ReportPack.fit(LAST_LEVEL, MAX_SIGN_IN, (level, notes) -> {
-            PortFacts f = shorten(full, level, notes);
-            String body = body(f, kind, reason, notes);
-            return new ReportPack.Built<>(CrashText.issueUrl(CrashReport.REPO, title, body), new Object[] {f, body});
-        });
-        PortFacts counted = (PortFacts) kept.value[0];
+        final String path = requestPath(kind, full, shortHash(ReportPack.encode(BLOCK, full.lines())));
+        final String fileName = path.substring(path.lastIndexOf('/') + 1);
+        final String wholeBody = body(full, kind, reason, new ArrayList<String>());
+        final String wholeIssue = CrashText.issueUrl(CrashReport.REPO, title, wholeBody);
+        final String wholePr = prUrl(CrashReport.REPO, path, fileText(title, wholeBody));
+        final int wholeLength = Math.max(signInLength(wholeIssue), signInLength(wholePr));
         List<String> readable = new ArrayList<>();
         readable.add(title);
         readable.add("");
-        readable.addAll(summaryLines(counted, kind, reason, kept.notes, counted.dropped()));
+        readable.addAll(summaryLines(full, kind, reason, full.dropped()));
         readable.add("");
-        readable.add("The facts, all of which go into one packed block of the issue:");
+        if (wholeLength <= MAX_SIGN_IN) {
+            readable.add("The facts. On GitHub they are one packed block, under the title and the line about the phone:");
+            readable.add("");
+            readable.addAll(full.lines());
+            return new Draft(kind, brief(full, kind, reason), title, wholeBody, wholeIssue, path, wholePr, false, fileName, null,
+                    readable, new ArrayList<String>(), true, wholeLength, full);
+        }
+        // Both links carry the request shortened under a note naming the file, which the user adds on GitHub: to the issue,
+        // or to the pull request's description (GitHub's upload page needs push access, so a pull request cannot upload
+        // it). The longer link decides. One level past the cuts: the summary alone, the block only in the file.
+        ReportPack.Fitted<Object[]> kept = ReportPack.fit(LAST_LEVEL + 1, MAX_SIGN_IN, (level, notes) -> {
+            PortFacts f;
+            String rest;
+            if (level > LAST_LEVEL) {
+                PortFacts cut = shorten(full, LAST_LEVEL, notes);
+                notes.add(BLOCK_ONLY_IN_FILE);
+                rest = summaryBody(cut, kind, reason, notes);
+                f = new PortFacts();
+            } else {
+                f = shorten(full, level, notes);
+                rest = body(f, kind, reason, notes);
+            }
+            String body = attachNote(fileName, false) + rest;
+            String issue = CrashText.issueUrl(CrashReport.REPO, title, body);
+            String pr = prUrl(CrashReport.REPO, path, fileText(title, attachNote(fileName, true) + rest));
+            String longer = signInLength(pr) > signInLength(issue) ? pr : issue;
+            return new ReportPack.Built<>(longer, new Object[] {f, body, issue, pr});
+        });
+        readable.add("The facts are more than a GitHub link can carry. All of them go into the file " + fileName
+                + ", saved to Downloads when you go on; the issue or the pull request carries them shortened"
+                + (kept.notes.isEmpty() ? "" : " (" + String.join("; ", kept.notes) + ")") + ". The facts:");
         readable.add("");
-        readable.addAll(counted.lines());
-        return new Draft(title, (String) kept.value[1], kept.url, readable, kept.notes, kept.fits, kept.signInLength, counted);
+        readable.addAll(full.lines());
+        return new Draft(kind, brief(full, kind, reason), title, (String) kept.value[1], (String) kept.value[2], path,
+                (String) kept.value[3], true, fileName, fileText(title, wholeBody), readable, kept.notes, kept.fits,
+                kept.signInLength, (PortFacts) kept.value[0]);
     }
 
     // ---- the words the screens use ----
@@ -394,14 +554,207 @@ final class PortRequest {
     /** What the first question says is read, and what is not. */
     static String askText(Kind kind, String reason) {
         return (kind == Kind.UPDATE ? "Why: " + reason + "\n\n" : "")
-                + "To write a port the app reads facts about this phone that only root can read: the CPU clusters and thermal "
-                + "zones, the input devices and which keys they have, the backlight, the GPU's device files, the display's modes, "
-                + "the names of the system services for graphics, sound, Bluetooth, Wi-Fi and the radio, and whether the kernel "
-                + "has QRTR. It reads and does nothing else: it changes nothing and stops nothing.\n\n"
+                + "To write a port the app reads facts about this phone that only root can read: the CPU clusters, the kinds of "
+                + "thermal zones and their trip temperatures, the input devices and which keys they have, the backlight, the "
+                + "GPU's model, the display's modes, which of four system interfaces the phone has (Wi-Fi's supplicant, "
+                + "Bluetooth, the screen composer, the camera provider), the names and states of the init services for the "
+                + "composer, zygote and performance, the Wi-Fi interface's name, whether the kernel has QRTR, and whether "
+                + "about two dozen system files are there (only that they are there, never what is in them). It reads and "
+                + "does nothing else: it changes nothing and stops nothing.\n\n"
                 + "It never reads serial numbers, IMEI, phone numbers, SIM or account data, MAC addresses, Wi-Fi names, "
                 + "location, your apps or your files; any line that mentions them is dropped before you see it.\n\n"
-                + "You read everything first. Then GitHub opens with a short summary and the facts in one block; you press "
-                + "Submit there. Nothing is sent by the app, and nothing is copied to the clipboard.";
+                + "You read everything first: the next page shows it all, with the two steps of a pull request and, in its "
+                + "place, an issue in one tap. Either way GitHub opens with one line about the phone and the facts in one "
+                + "block, and you send it there yourself. Nothing is sent by the app, and nothing is copied to the clipboard.";
+    }
+
+    // ---- the request's page (PortRequestActivity) ----
+
+    /**
+     * GitHub's page that makes someone's own copy of @repo (a fork); someone who has one is told so there. A pull request
+     * from the new-file page needs that copy, and GitHub's own offer to make it from that page failed on phones when this was
+     * written. The link is short, so it is also where a browser that is not signed in signs in: the request's long link then
+     * never rides on the sign-in page, where it is carried twice (see {@link #MAX_SIGN_IN}).
+     */
+    static String forkUrl(String repo) {
+        return "https://github.com/" + repo + "/fork";
+    }
+
+    /**
+     * What the request's page shows and opens: a Draft as plain strings, so that the page can keep it across its own
+     * restarts (Android may end the app while GitHub's page is in front) without the phone being read again.
+     */
+    static final class Sheet {
+        final boolean update;
+        final String brief;
+        /** Every line the user may read: the summary and the facts. */
+        final String readable;
+        final String issueUrl;
+        final String prUrl;
+        final boolean fileNeeded;
+        final String fileName;
+        /** The whole request for Downloads when fileNeeded; else empty. */
+        final String fileText;
+        /** What to say when even the shortest link is past the limit; else empty. */
+        final String tooLong;
+
+        Sheet(boolean update, String brief, String readable, String issueUrl, String prUrl, boolean fileNeeded, String fileName,
+                String fileText, String tooLong) {
+            this.update = update;
+            this.brief = brief;
+            this.readable = readable;
+            this.issueUrl = issueUrl;
+            this.prUrl = prUrl;
+            this.fileNeeded = fileNeeded;
+            this.fileName = fileName;
+            this.fileText = fileText;
+            this.tooLong = tooLong;
+        }
+
+        static Sheet of(Draft d) {
+            return new Sheet(d.kind == Kind.UPDATE, d.brief, String.join("\n", d.readable), d.url, d.prUrl, d.fileNeeded, d.fileName,
+                    d.fileNeeded ? d.fileText : "", d.fits ? "" : sentenceForTooLong(d));
+        }
+
+        /** The strings of a saved state, and how many characters they are (a saved state has a limit: see the page). */
+        ArrayList<String> pack() {
+            ArrayList<String> out = new ArrayList<>();
+            out.add("1");
+            out.add(update ? "update" : "new");
+            out.add(brief);
+            out.add(readable);
+            out.add(issueUrl);
+            out.add(prUrl);
+            out.add(fileNeeded ? "file" : "");
+            out.add(fileName);
+            out.add(fileText);
+            out.add(tooLong);
+            return out;
+        }
+
+        int size() {
+            int n = 0;
+            for (String s : pack()) {
+                n += s.length();
+            }
+            return n;
+        }
+
+        /** What {@link #pack} gave, read back; null for anything else. */
+        static Sheet unpack(List<String> p) {
+            if (p == null || p.size() != 10 || !"1".equals(p.get(0)) || p.contains(null)) {
+                return null;
+            }
+            return new Sheet(p.get(1).equals("update"), p.get(2), p.get(3), p.get(4), p.get(5), p.get(6).equals("file"), p.get(7),
+                    p.get(8), p.get(9));
+        }
+    }
+
+    static String pageTitle(Sheet s) {
+        return s.update ? ASK_TITLE_UPDATE : ASK_TITLE_NEW;
+    }
+
+    static final String PAGE_NOTE = "Nothing has been sent, and nothing is on the clipboard. The app sends nothing itself: you send "
+            + "the request on GitHub, from your own account. Everything that goes there is at the end of this page.";
+
+    static final String PR_HEAD = "As a pull request (recommended)";
+    static final String PR_WHY = "The port file can be written straight onto your pull request, so your phone's port is made "
+            + "faster, and your name is among the project's contributors. Two steps; the first is needed only once.";
+
+    static final String FORK_HEAD = "Step 1: your copy of the project";
+    static final String FORK_TEXT = "A pull request comes from a copy of the project under your own GitHub name (a fork). GitHub "
+            + "opens its page for that: sign in if it asks, tap \"Create fork\", and come back here. If it says you have a "
+            + "fork already, just come back.";
+    static final String FORK_BUTTON = "Make your copy on GitHub";
+    static final String FORK_BUTTON_AGAIN = "Open that page again";
+
+    /**
+     * Under step 1, what the app knows of it: @now, its page was opened from this page; @before, on an earlier visit. Null
+     * when neither. The app cannot see GitHub, so it never says the copy is made: only that the page was opened.
+     */
+    static String forkState(boolean now, boolean before) {
+        if (now) {
+            return "Opened. Once GitHub shows your copy (your name in front of the project's), go on with step 2.";
+        }
+        if (before) {
+            return "You opened this on this phone before, so your copy should be there: go on with step 2. Open the page "
+                    + "again only if step 2 does not work.";
+        }
+        return null;
+    }
+
+    static String prHead(Sheet s) {
+        return "Step 2: the request, " + (s.fileNeeded ? "5" : "4") + " taps on GitHub";
+    }
+
+    /** What step 1 not being done looks like at step 2, and what to do about it. */
+    private static final String PR_TROUBLE = "If GitHub shows \"Whoops\" or an error in place of the file, or offers to fork the "
+            + "project there, step 1 is not done in this browser: do step 1, then tap this button again.";
+
+    /**
+     * What GitHub's pages do on a phone, as seen on one (Chrome, the mobile site): the box for the commit's message and the
+     * one for the pull request's title bring the keyboard up over the button that comes next.
+     */
+    private static final String PR_KEYBOARD = "When the keyboard covers a button, close the keyboard.";
+
+    /** The taps on GitHub's pages, with the names its buttons have on a phone. */
+    static String prText(Sheet s) {
+        String after = PR_KEYBOARD + " Leave \"Allow edits by maintainers\" ticked: the port file is written onto your pull "
+                + "request then.\n\n" + PR_TROUBLE;
+        if (!s.fileNeeded) {
+            return "GitHub opens a new file with the request filled in. Change nothing in it, and tap the green button on each "
+                    + "page:\n\n"
+                    + "1. \"Commit changes...\".\n"
+                    + "2. \"Propose changes\".\n"
+                    + "3. \"Create pull request\".\n"
+                    + "4. \"Create pull request\" once more, under the form.\n\n"
+                    + after;
+        }
+        return "This phone's facts are more than a GitHub link can carry. When you tap the button, the app saves all of them "
+                + "to Downloads as " + s.fileName + ", and GitHub opens a new file with them shortened. Change nothing in "
+                + "it, and tap:\n\n"
+                + "1. \"Commit changes...\".\n"
+                + "2. \"Propose changes\".\n"
+                + "3. \"Create pull request\".\n"
+                + "4. On the form, \"Add files\" under the description: choose the file in Downloads, and wait until its "
+                + "link is in the text.\n"
+                + "5. \"Create pull request\", under the form.\n\n"
+                + after;
+    }
+
+    static final String PR_BUTTON = "Open the request on GitHub";
+    static final String PR_OPENED = "Opened. Once GitHub shows your pull request you are done and can close this page; GitHub "
+            + "writes to you when someone answers.";
+
+    static final String ISSUE_HEAD = "Or as an issue";
+
+    static String issueText(Sheet s) {
+        if (!s.fileNeeded) {
+            return "One tap, and no copy of the project is needed: GitHub opens a new issue with the same text filled in, "
+                    + "and you tap \"Create\" under it. It needs a GitHub account too, and gets the same care.";
+        }
+        return "No copy of the project is needed. When you tap the button, the app saves the facts to Downloads as "
+                + s.fileName + ", and GitHub opens a new issue with them shortened under a note. There, tap \"Paste, drop, or "
+                + "click to add files\" under the text, choose the file in Downloads, wait until its link is in the text, "
+                + "and tap \"Create\". It needs a GitHub account too, and gets the same care.";
+    }
+
+    static final String ISSUE_BUTTON = "Open it as an issue";
+    static final String ISSUE_OPENED = "Opened. Once GitHub shows your issue you are done and can close this page.";
+
+    static final String FACTS_HEAD = "Everything that goes to GitHub";
+
+    /** After the file went to Downloads: the name it has there. */
+    static String savedText(String saved) {
+        return "The facts are in Downloads as " + saved + ".";
+    }
+
+    static final String NOT_SAVED_TITLE = "The file was not saved";
+
+    /** When the file could not be saved: what goes to GitHub without it. */
+    static String notSavedText(String why) {
+        return "The file was not saved (" + why + "). GitHub still opens with the facts shortened to fit its link, under a note that "
+                + "names a file you do not have: leave that line out.";
     }
 
     /** What is shown when root was not given: no issue is made. */
@@ -435,6 +788,6 @@ final class PortRequest {
 
     static String sentenceForTooLong(Draft d) {
         return "Even the shortest request is " + d.signInLength + " characters long as GitHub's sign-in page carries it, and the "
-                + "limit is " + MAX_SIGN_IN + ". If you are signed in to GitHub in your browser it may still open.";
+                + "limit is " + MAX_SIGN_IN + ". In a browser that is signed in to GitHub (step 1 sees to that) it may still open.";
     }
 }

@@ -12,6 +12,8 @@ ports/
   vendor/<name>/rom.toml               what the phones of one maker's ROM share (vendor/samsung-oneui)
   soc/<name>/_family.toml              what the phones of one SoC family share (soc/qcom)
   flags.json                           the maintainer's warnings and stops, read from GitHub at Start (below)
+  requests/<maker>/<device>/*.md       port requests sent as pull requests, and the summary and draft made from each
+                                       after its merge (requests/README.md); the app does not read them
 ```
 
 What reads these files:
@@ -27,10 +29,13 @@ What reads these files:
 - The Start question: the tier when it is not `works`, every `[status]` row that is not `ok`, an Android version outside
   `tested_sdk`, and a maintainer's `needs_update` (no Start until the port is updated).
 
-To add a phone, run "Request a port for this phone" on it (the phone's own facts go into a GitHub issue after you have read
-them), or copy a port file, change `[match]`, `[panel]`, `[status]` and `tested_sdk` to what you saw, change `uses` and the data
-tables to the names your phone has (below), and keep the folder's name equal to `device`. `tools/port-request/decode.py` turns such an issue back into the facts and a draft `port.toml`.
-Everything in `[status]` that nobody ran is `untested`.
+To add a phone, run "Request a port for this phone" on it: the phone's own facts go to GitHub after you have read them, as
+a pull request that adds one small file under `requests/` (two steps in the app: your fork once, then the file), or as an
+issue; the app offers both and sends nothing itself. A check on the pull request writes the request out readably, and
+after the merge a summary and a draft `port.toml` appear next to it (requests/README.md).
+`tools/port-request/decode.py` does the same by hand for a request's file or an issue's text. Or copy a port file, change
+`[match]`, `[panel]`, `[status]` and `tested_sdk` to what you saw, change `uses` and the data tables to the names your
+phone has (below), and keep the folder's name equal to `device`. Everything in `[status]` that nobody ran is `untested`.
 
 A file with a mistake takes only its own phone away; the tests name the line. A mistake in a layer file takes away the phones
 that use it, and only those.

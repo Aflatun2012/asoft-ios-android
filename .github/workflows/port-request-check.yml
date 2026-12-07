@@ -1,0 +1,48 @@
+# A pull request that adds a port request (ports/requests/<maker>/<device>/<name>.md, made by the app's "Request a port for
+# this phone") gets its file checked and written out readably on this run's page: the packed block unpacks, the path and
+# the id in the file's name are this phone's and this block's, and nothing else is changed (tools/port-request/ci.py).
+#
+# Safe for pull requests from forks: the token can only read, there are no secrets, nothing is commented or pushed, and
+# nothing of the pull request is run. The checker is taken from the base branch (the "base" folder); the pull request's
+# tree (the "pr" folder) is only data to it. A pull request that changes this very file runs its own copy of it, as any
+# workflow of a pull request does: its list of changed files shows that, and the check is advice for the reviewer, not a
+# gate. It runs once these files are on main.
+name: Port request check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'ports/requests/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: port-request-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # the pull request merged into its base (GitHub's merge commit): its first parent is the base, so the diff of the
+      # two is what the pull request changes, whatever fork it comes from
+      - name: The pull request, as data
+        uses: actions/checkout@v4
+        with:
+          path: pr
+          fetch-depth: 2
+          persist-credentials: false
+      - name: The checker, from the base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - name: Check the request
+        run: |
+          git -C pr diff --name-status --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changes.txt"
+          python3 -I base/tools/port-request/ci.py check-pr --repo pr --changes "$RUNNER_TEMP/changes.txt" \
+            --summary-out "$GITHUB_STEP_SUMMARY"
