@@ -35,6 +35,18 @@ step() {
 	. "$A/steps/$1.sh"
 }
 progress() { echo "ASOFT: progress $1 $2"; }
+# tc_ok FILE: FILE starts like a trust cache (raw version 1 or 2, or an IM4P). A file that does not (empty, zero-filled
+# by a phone that went down before it was on the storage: issues #555, #571, #576) stops the job here, with its name, and
+# not three tools later inside mktc.py; the app has the same check on what a job hands back (SetupRepair)
+tc_ok() {
+	local h
+	h=$(head -c 16 "$1" | od -An -tx1 | tr -d ' 
+')
+	case $h in
+		01000000*|02000000*|*494d3450*) ;;
+		*) echo "$1 is not a trust cache (its first bytes: ${h:-none})"; exit 1;;
+	esac
+}
 # copy_watch MOUNT WANT_KB TEXT &: progress lines while a step copies an OS onto the disk mounted at MOUNT, from
 # what is on it so far against WANT_KB (what the copy ends at, measured). The copy is one rsync of half an
 # hour that prints nothing: without these the setup screen stood at 2 % all that time and read as stuck

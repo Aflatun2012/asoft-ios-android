@@ -247,8 +247,8 @@ public class HostedKernelJobTest {
     public void theRealJobsSumsFileIsReadAndItsHashesAreThePlansPins() throws Exception {
         // sums.txt as the helper VM wrote it for the kernel with unmap in its disk driver (discard\kernel.kc, 2026-11-28, run in the
         // app's own helper VM on a PC)
-        String real = "899bd5df6771e56e56ae8a470f81446965790c34fc33fb7f1ce5d048c4554644  kernel.kc\n"
-                + "1b2d510df2b02985d2b8420e7122cd8178d80ccd60ec31cdcaa3f4f1e8a30bb9  kernel.kc.hashes\n"
+        String real = "6a618d22e60811248ccf3085720a73f1345a3ab67d49ae8ff47c913bfcf33c1c  kernel.kc\n"
+                + "b4dfed1f81c3315845022e44f49fe840e9adb3219c18839cec087deb1c58d261  kernel.kc.hashes\n"
                 + "029a631cc26728da09f43d745219970c40808acbd441d4eea846f8fb609f6a4f  kernel.kc.binds.summary\n";
         Map<String, String> sums = HostedKernelJob.parseSums(real);
         HostedSetupPlan.KernelKit pins = HostedSetupPlan.load(HostedK2Fixture.PINS).kernelKit;

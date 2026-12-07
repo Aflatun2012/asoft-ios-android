@@ -51,6 +51,30 @@ final class UpdateCheck {
 
     static final int NORMAL = 0, IMPORTANT = 1, CRITICAL = 2;
 
+    /** What an HTTP status means for the check: it went through, GitHub limited the requests, or a real failure. */
+    static final int OUTCOME_OK = 0, OUTCOME_LIMITED = 1, OUTCOME_FAILED = 2;
+
+    /**
+     * GitHub answers 403 (and 429) when too many requests come from one address, which is common on a shared network
+     * (issue #563): not a fault of the app or the phone, so it is an expected outcome, not an error.
+     */
+    static int outcome(int status) {
+        if (status == 200) {
+            return OUTCOME_OK;
+        }
+        return status == 403 || status == 429 ? OUTCOME_LIMITED : OUTCOME_FAILED;
+    }
+
+    /** The log line for GitHub limiting the requests. The check is not retried before EVERY_MS (6 h), as after any answer. */
+    static final String LIMITED_LINE = "update check: GitHub limited the requests from this network, the check will run again later";
+
+    /** Thrown by get() for a limited request (403/429), so that callers can tell it from a failure. */
+    static final class LimitedException extends java.io.IOException {
+        LimitedException(int status) {
+            super("HTTP " + status);
+        }
+    }
+
     /** What the home screen announces: the newest release's tag, its text (or null) and the level. */
     static final class Notice {
         final String tag;
@@ -181,6 +205,10 @@ final class UpdateCheck {
                 AppLog.note(c, n == null ? "update check: nothing newer than " + version
                         : "update check: " + n.tag + " (level " + n.level + (n.text != null ? ", with a text" : "")
                         + "), this app " + version);
+            } catch (LimitedException e) {
+                // expected on a shared address; lastAsked was set above, so this waits EVERY_MS before it asks again
+                AppLog.note(c, LIMITED_LINE);
+                ok = false;
             } catch (Exception e) {
                 AppLog.note(c, "update check failed: " + e);
                 ok = false;
@@ -252,8 +280,13 @@ final class UpdateCheck {
             h.setReadTimeout(15_000);
             h.setRequestProperty("Accept", accept);
             h.setRequestProperty("User-Agent", "ASoftware-Android/" + version);
-            if (h.getResponseCode() != 200) {
-                throw new java.io.IOException("HTTP " + h.getResponseCode());
+            int status = h.getResponseCode();
+            int outcome = outcome(status);
+            if (outcome == OUTCOME_LIMITED) {
+                throw new LimitedException(status);
+            }
+            if (outcome != OUTCOME_OK) {
+                throw new java.io.IOException("HTTP " + status);
             }
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             try (InputStream in = h.getInputStream()) {

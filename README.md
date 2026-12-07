@@ -356,8 +356,10 @@ The app's code: MIT (LICENSE). The APK also carries:
 - Termux packages QEMU links (GLib, GnuTLS, Nettle, libslirp, pixman, zstd and others, under
   their own licenses): sources at https://github.com/termux/termux-packages.
 - iOS 27's engine (xnuhost, built with our changes) and its sound, display, camera and network helpers,
-  from OneiOS (https://github.com/akshaynexus/OneiOS), whose files carry their own SPDX headers (MIT, some
-  BSD-2-Clause-Patent). Without root only the engine and the sound helper run. The two kits the iOS 27
+  from OneiOS (https://github.com/akshaynexus/OneiOS): MIT License, Copyright (c) 2026 akshaynexus and
+  OneiOS contributors (its `LICENSE`, here `licenses/OneiOS-MIT.txt`; the notice is also at the end of
+  CREDITS.md, which the app shows as its Credits page). A few of its files are BSD-2-Clause-Patent by
+  their own SPDX headers. Without root only the engine and the sound helper run. The two kits the iOS 27
   setup downloads are built from the same tree and the projects CREDITS.md names for iOS 27.
 - Conscrypt (Apache 2.0, https://github.com/google/conscrypt): TLS 1.3 for the pairing with Wireless
   debugging. The adb client itself (`Adb*.java`, `Spake2.java`) is the app's own, written after

@@ -276,7 +276,14 @@ Taken from OneiOS: **no source file** (its display helper was read for a techniq
   `runtime.sha256`, `image.sha256`, `image.ids`, the engine's command line and its boot stage lines, as
   `oneos/interface.md` gives them. Where the specification departs from that document it says so (its section 12.2).
 
-What OneiOS's repository says about its licence:
+OneiOS's licence since 2026-11-29: the MIT License. Its `LICENSE` file came with upstream commit
+`1de780cc93ecb82412112484217c65a4ceef4f89` (2026-11-29, "docs: rewrite README with Jesvi-iOS-style layout and add MIT
+LICENSE"), copyright line "Copyright (c) 2026 akshaynexus and OneiOS contributors" (read on 2026-12-06 from a clone of
+`main` at `6d824401`). A copy of the text is `licenses/OneiOS-MIT.txt` here, and the notice (copyright line and
+permission text) is at the end of CREDITS.md, which every APK carries as its Credits page.
+
+What OneiOS's repository said about its licence before that (read on 2026-11-16 at `c2d281a69b`; kept as the record of
+why the mode waited):
 
 - There is no `LICENSE`, `COPYING` or `NOTICE` file at its top level (top level: `CLAUDE.md README.md docs drivers
   external kernel oneos profiles runtime scripts tools userland`). The README and `CLAUDE.md` say nothing about a licence.
@@ -298,18 +305,22 @@ What OneiOS's repository says about its licence:
 - The runtime package has its own `NOTICE` (547 bytes): "OneiOS runtime 0.1.30-s25 (https://github.com/akshaynexus/OneiOS)" and
   a list of the local changes. The packages in use are local builds with changes that are not upstream.
 
-So the only licence statement for the repository itself is a sentence in a planning document. Before an APK that
-carries the runtime package is published, that has to be settled with its author (a licence file, or written permission),
-and the package's NOTICE and the components' notices have to travel with it.
+So until 2026-11-29 the only licence statement for the repository itself was a sentence in a planning document, and the
+question had to be settled with its author before an APK carrying its programs was published. The `LICENSE` file settles
+it: MIT. What the MIT License asks of us is that its copyright line and permission text travel with every copy, which the
+Credits page and `licenses/OneiOS-MIT.txt` do. Not covered by that file and still to be kept apart: the files with other
+SPDX headers (BSD-2-Clause-Patent), the kernel a kit is built into (`kernel/NOTICE.kernel`: APSL 2.0 and the others
+named above), and the third-party parts the kits carry.
 
 Since 0.1.8 (the project owner's decision, 2026-11-25): every APK carries the engine and its helpers (`libxnuhost.so`,
 `liboneiosaudio.so`, `liboneiosdisplay.so`, `liboneios-display.so`, `liboneioscamera.so`, `oneios-display.dex`,
-`oneios-net.sh`), built from our copy of OneiOS's tree: the engine with our changes (`26fc59e` on the `rooted-d2`
-branch), the helpers as OneiOS's tree has them (built at `bfdc036c` on `k2-overlay`; the display, camera and network
-helpers are unchanged up to `4ef4cd7`, the sound helper's bytes are the same as from `28fc46e2`);
+`oneios-net.sh`), built from our copy of OneiOS's tree: the engine with our changes (`5f28f495` on the `asoft-names` branch: `4a345e85` of `oneios-sync-all` with our own env names saying ASOFT_ instead of ONEIOS_; `4a345e85` is 25 commits, hand ports of OneiOS's later fixes on `9a75c98` of the `rooted-sms`
+branch, which is `rooted-d2` `26fc59e` + three commits), the helpers as OneiOS's tree has them (built at `bfdc036c` on `k2-overlay`; the display, camera and network
+helpers are unchanged up to `4ef4cd7`, the sound helper is built with the engine);
 `app/src/main/assets/hosted/runtime.json` pins them. Without root only the engine and the sound helper run; root copies
 all of them into its stage (RootedRuntime), so the paragraph above about a set already on the phone no longer holds. The two
-kits are not in the APK: the iOS 27 setup downloads them. OneiOS is named in CREDITS.md and the README's licences.
+kits are not in the APK: the iOS 27 setup downloads them. The rebuilt Metal plug-in (`kernel.kc.gpuaddon`, pinned in runtime.json, `gpu_addon`; the app lays it beside the kernel at a start) is not in a release APK either: a release downloads it from the release of this repository that `setup/hosted27.json` (`gpuAddon`) names, and only a debug build carries it as an asset. It is built from NativeMetal, metal2vulkan, Mesa/Turnip (from mesa-droidvm) and the brightness include of OneiOS; their licence notices are those the kits already list.
+OneiOS is named in CREDITS.md and the README's licences.
 
 ## 4. Not licensing, but not ours
 

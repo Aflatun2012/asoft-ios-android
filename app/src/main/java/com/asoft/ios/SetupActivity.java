@@ -43,6 +43,8 @@ public class SetupActivity extends Activity {
     private LinearLayout doneBanner;
     private TextView doneText;
     private String importDone;
+    /** Set when the device is no ARM phone (HostArch): the page shows only its message. */
+    private boolean notArm;
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable follow = new Runnable() {
         @Override
@@ -73,6 +75,18 @@ public class SetupActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         DevNight.apply(this);
+        if (HostArch.notArm(android.os.Build.SUPPORTED_ABIS)) {
+            // an Android emulator on a PC: stop before any helper job (issue #574); nothing else of the page is built
+            notArm = true;
+            LinearLayout msg = new LinearLayout(this);
+            msg.setOrientation(LinearLayout.VERTICAL);
+            msg.setBackgroundColor(Color.BLACK);
+            msg.setPadding(Ui.dp(this, 16), Ui.dp(this, 40), Ui.dp(this, 16), Ui.dp(this, 16));
+            Ui.text(this, msg, "Not an ARM phone", 20, Color.WHITE);
+            Ui.text(this, msg, HostArch.MESSAGE, 15, Color.WHITE).setPadding(0, Ui.dp(this, 12), 0, 0);
+            setContentView(msg);
+            return;
+        }
         scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.BLACK);
         scroll.setFitsSystemWindows(true);
@@ -131,6 +145,9 @@ public class SetupActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (notArm) {
+            return;
+        }
         setIntent(intent);
         askCancelFromNotification();
     }
@@ -168,6 +185,9 @@ public class SetupActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (notArm) {
+            return;
+        }
         if (!busy) {
             show();                     // a file may have arrived over adb meanwhile
         }
@@ -189,7 +209,7 @@ public class SetupActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        if (isInPictureInPictureMode()) {
+        if (!notArm && isInPictureInPictureMode()) {
             ui.removeCallbacks(follow);
             ui.post(follow);
         }

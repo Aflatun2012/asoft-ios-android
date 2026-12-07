@@ -16,7 +16,6 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.widget.Toast;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -287,7 +286,14 @@ public class HostedService extends Service {
         if (update != null) {
             return update;
         }
-        String engine = HostedRun.engineProblem(HostedRun.engineFile(this), runtimeJson());
+        // this version's GPU plug-in beside the kernel (HostedAddon): after the update check, so that a set which still waits for
+        // its kernel keeps what it has
+        try {
+            HostedAddon.ensure(this);
+        } catch (IOException e) {
+            return "The GPU plug-in of this version could not be put beside the kernel: " + e.getMessage();
+        }
+        String engine = HostedRun.engineProblem(HostedRun.engineFile(this), HostedRun.runtimeJson(this));
         if (engine != null) {
             return engine;
         }
@@ -304,20 +310,6 @@ public class HostedService extends Service {
         note("child process limit: " + limitState + " (" + HostedLimitText.readSummary(reading) + ")"
                 + (afterWarning ? ", started from the warning" : ""));
         return HostedLimitText.refusal(limitState, warned);
-    }
-
-    private String runtimeJson() {
-        try (InputStream in = getAssets().open("hosted/runtime.json")) {
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0 && b.size() < (1 << 20)) {
-                b.write(buf, 0, n);
-            }
-            return new String(b.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return "";
-        }
     }
 
     /** The run's thread: the checks, spawn xnuhost, follow it until it ends, then let the service go. */
@@ -368,7 +360,7 @@ public class HostedService extends Service {
             note(HostedNet.startNote(sets));
             List<String> cmd = HostedRun.command(HostedRun.engineFile(this).getPath(), HostedRun.image(root),
                     HostedRun.data(root), HostedRun.session(root), ramMiB, sets);
-            note(HostedRun.audioNote(HostedRun.engineFile(this), runtimeJson()));
+            note(HostedRun.audioNote(HostedRun.engineFile(this), HostedRun.runtimeJson(this)));
             if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
                 // a measuring run of a dev build: an input script, the frame counter (HostedPrefs.devArgs)
                 cmd.addAll(HostedPrefs.devArgs(new File(root, HostedPrefs.DEV_ARGS)));

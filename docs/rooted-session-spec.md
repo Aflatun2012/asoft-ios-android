@@ -499,7 +499,7 @@ R-7.15 Wi-Fi: when `session/wifi.state` is a regular file that is not a link (th
 
 R-7.16 Backlight: for each line `<path> <number>` of `control/base/backlight` with `<path>` matching `/sys/class/backlight/*/brightness` and a purely numeric value: write the number to the path; print `back to <n>` or that it could not be written (logged only). Never a failsafe. (The engine's brightness bridge cannot restore it when killed.)
 
-R-7.17 Clocks, only when `control/clocks.set` exists: take `control/base/clocks` in reverse order (the `cpufreq_limit` lines, first in the file, come last); for each line whose node matches the allow list of R-6.14, contains no `..`, and whose Android value is digits with an optional leading `-`: read the current value, write Android's value, print `<node> <was> -> <old> (Android's)` or that it could not be written (logged only). Then remove `clocks.set`. When `clocks.set` exists but `control/base/clocks` is missing or empty, one line says that the limits could not be put back (logged only; `clocks.set` is removed all the same); a missing `base/backlight` gets one line in the same way where the backlight is put back. This is before zygote and on every path that stopped Android, a killed engine's too: nothing of Android writes these nodes again.
+R-7.17 Clocks, only when `control/clocks.set` exists: take `control/base/clocks` in reverse order (the `cpufreq_limit` lines, first in the file, come last); for each line whose node matches the allow list of R-6.14, contains no `..`, and whose Android value is digits with an optional leading `-`: read the current value, write Android's value, print `<node> <was> -> <old> (Android's)` or that it could not be written (logged only). One node is not put back: the port's `cpufreq_max_limit` (under `clocks.cpu_limit_dir`), when the line's third field (the value the session wrote, R-6.14) is an integer, gets that value again and the line `<node> <was> -> <lifted> (left free: Android had <old> and sets its own limit again)`: the value Android had at the switch is a limit of its own limiter for that moment's heat, and written back it stays on a cool phone (Galaxy S25 Ultra, 2026-12-01 and 2026-12-06); Android's limiter writes the node again when it needs a limit. Without an integer third field the node is put back like the others. Then remove `clocks.set`. When `clocks.set` exists but `control/base/clocks` is missing or empty, one line says that the limits could not be put back (logged only; `clocks.set` is removed all the same); a missing `base/backlight` gets one line in the same way where the backlight is put back. This is before zygote and on every path that stopped Android, a killed engine's too: nothing of Android writes these nodes again.
 
 R-7.18 If `control/stopped` does not exist and the framework is not down (the session ended before it stopped zygote): create `stop-loop.off` and `feeder.off`; end the stop loop and the feeder (`kill -9` by pid file and words); `rmdir` the session cgroup when `CG` is set; write `inplace <epoch> Android was never stopped` to `return.outcome`; run `finished`; print that the session ended before the framework was stopped and nothing needs restoring; write `returned` to `control/state`; exit 0. No gate, display, audio, USB or boot counter work runs in this case.
 
@@ -1100,7 +1100,7 @@ baseline (R-6.3.6), the file that was checked is written whole to `control/port.
 text the reader holds, not read again from the stage. When either cannot be written the session ends (exit 4) with a line
 saying so and nothing of Android has changed. One line says that the file is copied, its `port.id` and its number of
 lines; one more names the keys the scripts do not know (they are ignored). The engine is told where the file is by one
-more name in the environment list of R-6.31.14 (and of T-51): `ONEIOS_PORT=/data/session/port.conf`. Before the engine is
+more name in the environment list of R-6.31.14 (and of T-51): `ASOFT_PORT=/data/session/port.conf`. Before the engine is
 started, inside the cover, the inner shell reads `session/port.conf` through the reader once more; a file that is
 missing, a link, or refused by the reader ends the inner shell with status 70 and the line `session/port.conf is not usable
 (<why>); the engine is not started`. (An engine that does not know the variable ignores it.)
@@ -1177,7 +1177,7 @@ the same text with its three id lines for the S24; a made-up make "acme" has nod
 - T-105 `--session` refuses the same, before anything of Android or the stage is touched.
 - T-106 `--session` copies the file to `control/` and `session/` (equal, 0600, an older copy replaced); the line says
   `port.id` and the number of lines; unknown keys are named.
-- T-107 `--inner`: the engine gets `ONEIOS_PORT`; a missing, bad, linked or empty `session/port.conf` ends it with status 70
+- T-107 `--inner`: the engine gets `ASOFT_PORT`; a missing, bad, linked or empty `session/port.conf` ends it with status 70
   and no engine.
 - T-108 A phone of another make: base/clocks, the writes, the logged `limit_stat`, `max_gpuclk` and `thermal_pwrlevel`, the
   recorded and fed watchdog nodes all carry its names, and nothing is read or written under the S25's names, which are

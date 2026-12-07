@@ -246,13 +246,25 @@ final class RootedJob {
                 did.add("root copied the runtime");
                 st = status(root);
             }
+            // this version's GPU plug-in goes beside the kernel here, before root lists the image set (the list below then names it)
+            boolean laid = false;
+            try {
+                laid = HostedAddon.ensure(app);
+                if (laid) {
+                    did.add("put this version's GPU plug-in beside the kernel");
+                }
+            } catch (IOException e) {
+                throw new Failed("The GPU plug-in of this version could not be put beside the kernel: " + e.getMessage());
+            }
             RootedPrefs prefs = new RootedPrefs(app);
             File manifest = new File(HostedRun.image(hosted), HostedImage.MANIFEST);
             if (!manifest.isFile()) {
                 did.add("skipped the image list (" + RootedCheck.IMAGE_NOT_READY + ")");
             } else {
-                String now = RootedRuntime.imageStamp(manifest.length(), manifest.lastModified());
-                if (RootedRuntime.listImage(st.imageListsSaid, st.imageListsPresent, prefs.imageStamp(), now)) {
+                String now = RootedRuntime.imageStamp(manifest.length(), manifest.lastModified(),
+                        HostedAddon.stampPart(HostedRun.image(hosted)));
+                // (laid now: list again even when no stamp was ever kept, which listImage alone would not force)
+                if ((laid && st.imageListsSaid) || RootedRuntime.listImage(st.imageListsSaid, st.imageListsPresent, prefs.imageStamp(), now)) {
                     step("Listing the image set for root (a few minutes)…");
                     RootedRoot.Result r = root.run(RootedLauncher.Verb.IMAGE_LIST, new ArrayList<String>(), null,
                             IMAGE_LIST_MS, name -> step("Listing the image set for root (a few minutes): " + name));
@@ -485,6 +497,11 @@ final class RootedJob {
             String update = PhoneSetupHosted.startRefusal(app);
             if (update != null) {
                 throw new Failed(update);
+            }
+            // Not laid here: laying would make root's lists stale in the same breath, and root's start preflight would refuse
+            // the unlisted file with its own words. Set up lays it and has root list the folder again.
+            if (HostedAddon.waiting(app)) {
+                throw new Failed("This version brings a new GPU plug-in for iOS 27 that is not beside the kernel yet: press Set up first.");
             }
             final String render = new RootedPrefs(app).render();
             Mine mine = mine(app);

@@ -353,6 +353,7 @@ final class PhoneSetup26 {
         sampler.setDaemon(true);
         sampler.start();
         try {
+            repairFinished(c, m, p);
             for (String g : groups(c)) {
                 boolean refetched = false;
                 String[][] all = steps(g);
@@ -397,6 +398,64 @@ final class PhoneSetup26 {
         }
         AppLog.note(c, String.format(Locale.ROOT, "setup26: peak use %.1f GB (%.1f GB free at the start, %.1f at the lowest)",
                 (startFree - lowestFree) / 1e9, startFree / 1e9, lowestFree / 1e9));
+    }
+
+    /**
+     * A finished step whose files are not what it makes (issues #555, #571, #576: root26-apps.tc empty of any trust cache
+     * while the apps step has its mark, so the GPU step failed at every Resume) goes back: its mark and the marks after it
+     * are taken away and the run does them again in order (SetupRepair). One line in the setup log says which.
+     */
+    private static void repairFinished(Context c, JSONObject m, PhoneSetup.Progress p) {
+        for (String g : groups(c)) {
+            if (SHARED.equals(g)) {
+                continue;
+            }
+            SetupRepair.Plan plan = SetupRepair.plan(g, SetupRepair.order(steps(g)), s -> done(c, g, s), new SetupRepair.Files() {
+                @Override
+                public boolean exists(String rel) {
+                    return in(c, rel).isFile();
+                }
+
+                @Override
+                public long length(String rel) {
+                    return in(c, rel).length();
+                }
+
+                @Override
+                public byte[] head(String rel) {
+                    return readHead(in(c, rel));
+                }
+            }, n -> {
+                try {
+                    return n.replace("{OS}", var(m, g, "OS")).replace("{SYSOS}", IOS26.equals(g) ? var(m, g, "SYSOS") : "")
+                            .replace("{APPOS}", IOS26.equals(g) ? var(m, g, "APPOS") : "");
+                } catch (IOException e) {
+                    return n;
+                }
+            });
+            if (plan.isEmpty()) {
+                continue;
+            }
+            for (String s : plan.redo) {
+                clearDone(c, g, s);
+            }
+            AppLog.note(c, "setup26: repair: " + plan.line);
+            p.log(plan.line);
+        }
+    }
+
+    /** The first SetupRepair.HEAD bytes of @f (fewer for a short file, none where it cannot be read). */
+    private static byte[] readHead(File f) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] b = new byte[SetupRepair.HEAD];
+            int n = 0, r;
+            while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) {
+                n += r;
+            }
+            return java.util.Arrays.copyOf(b, n);
+        } catch (IOException e) {
+            return new byte[0];
+        }
     }
 
     private static void step(Context c, JSONObject m, String g, String s, int cpus, PhoneSetup.Progress p, BooleanSupplier cancelled,
@@ -586,6 +645,10 @@ final class PhoneSetup26 {
             String leaf = n.substring(n.lastIndexOf('/') + 1);
             // an image decrypted already needs no download again (a resume after the decrypt step began)
             String plain = (IOS26.equals(g) ? "os/" : "watchos/os/") + leaf.replace(".aea", "");
+            // (the images only the rootfs step reads are gone after it: a redo of a later step needs no download of them)
+            if (IOS26.equals(g) && SetupRepair.rootfsOnly(done(c, g, "rootfs"), leaf, var(m, g, "SYSOS"), var(m, g, "APPOS"))) {
+                continue;
+            }
             if (leaf.endsWith(".aea") && in(c, plain).isFile() && !new File(in(c, plain).getPath() + ".progress").isFile()) {
                 continue;
             }
@@ -715,7 +778,9 @@ final class PhoneSetup26 {
 
     private static void iosDecrypt(Context c, JSONObject m, PhoneSetup.Progress p, BooleanSupplier cancelled) throws IOException {
         String sys = var(m, IOS26, "SYSOS"), os = var(m, IOS26, "OS");
-        decrypt(c, m, IOS26, "iphone/" + sys + ".aea", "os/" + sys, 1, 20, p, cancelled);
+        if (!done(c, IOS26, "rootfs")) {       // (after the rootfs step only the OS image is read again)
+            decrypt(c, m, IOS26, "iphone/" + sys + ".aea", "os/" + sys, 1, 20, p, cancelled);
+        }
         decrypt(c, m, IOS26, "iphone/" + os + ".aea", "os/" + os, 20, 99, p, cancelled);
     }
 
@@ -901,6 +966,26 @@ final class PhoneSetup26 {
                 throw new IOException("the helper VM's " + j.name + " job handed nothing back");
             }
             TarIo.read(outRaw, r.outBytes, work(c));
+            // what came back, judged before the step can be marked done: a file that is not what its job makes would sit
+            // there under a mark that makes Resume skip the step (#555, #571, #576)
+            for (String o : j.out) {
+                File f = in(c, o);
+                SetupRepair.Kind kind = SetupRepair.kindOf(j.group, o);
+                if (kind == null) {
+                    continue;
+                }
+                byte[] head = readHead(f);
+                StringBuilder hex = new StringBuilder();
+                for (int k = 0; k < Math.min(head.length, 8); k++) {
+                    hex.append(String.format(Locale.ROOT, "%02x", head[k] & 0xff));
+                }
+                AppLog.note(c, "setup26: job " + j.name + " handed back " + o + ": " + f.length() + " bytes, starts " + hex);
+                String bad = SetupRepair.problem(kind, f.isFile(), f.length(), head);
+                if (bad != null) {
+                    f.delete();
+                    throw new IOException("the helper VM's " + j.name + " job handed back " + o + ", which " + bad);
+                }
+            }
         }
         // the disks this job wrote (cache=unsafe: nothing of them is on the storage yet) and what it handed back, then the step's mark
         for (Helper.Disk d : disks) {

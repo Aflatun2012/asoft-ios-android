@@ -38,7 +38,7 @@ import java.util.function.IntUnaryOperator;
  * The kernel job's kit (HostedSetupPlan.KernelKit, setup/kernelkit/) is the same thing with other pins, words and folders:
  * the code here is written for a Spec, which says which kit, where it goes, what it is called to the user and what source it
  * has. run(Env) is the helper kit's; run(Env, Spec) takes any. The kernel kit holds the hosted kernel (xnu.macho), which is
- * never an asset of an APK (OneiOS's tree has no licence yet): its Spec has no stream, only a file in import/ and the download.
+ * never an asset of an APK (decided before OneiOS's tree had its MIT LICENSE of 2026-11-29; still so): its Spec has no stream, only a file in import/ and the download.
  *
  * Idempotent: a setup/kit/ that holds exactly the pinned files (every size and SHA-256) is the result and nothing is
  * fetched; a whole kit.tar that was not unpacked yet is unpacked without a new download. Any file the tar has and the
@@ -390,8 +390,16 @@ final class HostedKit {
         return to;
     }
 
-    /** The body of @url: an http(s) GET with the redirects followed by hand (a release asset goes through one), or a local file. */
     private static InputStream open(String url, Spec s) throws IOException {
+        return open(url, s.noun, s.notPublished, s.notPublishedTail);
+    }
+
+    /**
+     * The body of @url: an http(s) GET with the redirects followed by hand (a release asset goes through one), or a local file.
+     * @noun, @notPublished and @notPublishedTail are the words of the errors (a 404 is "not published yet"); HostedAddon's
+     * download of the GPU plug-in comes through here too.
+     */
+    static InputStream open(String url, String noun, String notPublished, String notPublishedTail) throws IOException {
         if (!url.startsWith("https://") && !url.startsWith("http://")) {
             return new FileInputStream(new File(url));
         }
@@ -406,19 +414,19 @@ final class HostedKit {
                 String loc = c.getHeaderField("Location");
                 c.disconnect();
                 if (loc == null) {
-                    throw new IOException("The server of the " + s.noun + " sent HTTP " + code + " without a place to go to");
+                    throw new IOException("The server of the " + noun + " sent HTTP " + code + " without a place to go to");
                 }
-                url = hop(url, loc, s.noun);
+                url = hop(url, loc, noun);
                 continue;
             }
             if (code == 404 || code == 410) {
                 c.disconnect();
-                throw new IOException(s.notPublished + " (the server answers " + code + " for " + url.substring(url.lastIndexOf('/') + 1)
-                        + ")." + s.notPublishedTail);
+                throw new IOException(notPublished + " (the server answers " + code + " for " + url.substring(url.lastIndexOf('/') + 1)
+                        + ")." + notPublishedTail);
             }
             if (code != 200) {
                 c.disconnect();
-                throw new IOException("The server of the " + s.noun + " (" + host(url) + ") refused the download (HTTP " + code
+                throw new IOException("The server of the " + noun + " (" + host(url) + ") refused the download (HTTP " + code
                         + "). Tap Resume to try again.");
             }
             InputStream in = c.getInputStream();
@@ -439,6 +447,6 @@ final class HostedKit {
                 }
             };
         }
-        throw new IOException("The server of the " + s.noun + " sent the phone round in circles (too many redirects)");
+        throw new IOException("The server of the " + noun + " sent the phone round in circles (too many redirects)");
     }
 }

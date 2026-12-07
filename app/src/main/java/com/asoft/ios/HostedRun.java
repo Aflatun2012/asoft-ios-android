@@ -66,6 +66,24 @@ final class HostedRun {
         return new File(c.getApplicationInfo().nativeLibraryDir, ENGINE);
     }
 
+    /**
+     * assets/hosted/runtime.json as text (at most 1 MiB); "" when it cannot be read. The start's checks (the engine, the sound
+     * helper) and HostedAddon read the same file through this.
+     */
+    static String runtimeJson(Context c) {
+        try (InputStream in = c.getAssets().open("hosted/runtime.json")) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0 && b.size() < (1 << 20)) {
+                b.write(buf, 0, n);
+            }
+            return new String(b.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     // -- the command line
 
     /**

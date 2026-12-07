@@ -2308,7 +2308,7 @@ mode_inner() {
   STEP=exec
   # shellcheck disable=SC2086
   a_exec ONEIOS_SESSION_ABI=1 ONEIOS_MODE=takeover ONEIOS_RUNTIME=/data/runtime ONEIOS_IMAGE=/data/image \
-    ONEIOS_DATA=/data/data ONEIOS_SESSION=/data/session ONEIOS_PORT=/data/session/port.conf TMPDIR=/data/session/tmp \
+    ONEIOS_DATA=/data/data ONEIOS_SESSION=/data/session ASOFT_PORT=/data/session/port.conf TMPDIR=/data/session/tmp \
     PATH=/system/bin:/system/xbin -- \
     "/data/runtime/$in_xnu" --session-abi 1 --mode takeover --runtime /data/runtime --image /data/image \
     --data /data/data --session /data/session $in_set
