@@ -27,5 +27,6 @@ sb=$(python3 -I $S/reattest.py install/work/sbm.orig install/work/sbm | tee /dev
 python3 -I $S/mktc.py -2 root26-apps.tc root26-activation.tc install/work/apps.hashes
 set -- $sb
 python3 -I $S/tc-like.py root26-apps.tc root26-apps.tc "$1" "$2"
+tc_ok root26-apps.tc
 progress 60 "the apps into /Applications"
 step apps-put
