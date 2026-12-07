@@ -26,6 +26,9 @@ version ([asoft-ios](https://github.com/alpersamur3/asoft-ios)). The licenses ar
 | [OneiOS](https://github.com/akshaynexus/OneiOS) | akshaynexus | iOS 27 on the phone. Its engine (xnuhost) and sound helper run iOS 27 in the app without root; the rooted mode adds its display and camera helpers. The setup downloads its helper and kernel kits, and a start its GPU plug-in. We build them from its source as of 2026-12-06, the engine with our changes. OneiOS is under the MIT License; its notice is at the end of this page. |
 | [UniXNU](https://github.com/UniXNU/UniXNU) and [Droid-VM's fork](https://github.com/Droid-VM/UniXNU) | UniXNU, Droid-VM | The patches, platform drivers, prelink method and OS profile behind iOS 27's kernel, and iOS 27's Adreno Metal driver: [NativeMetal](https://github.com/Droid-VM/NativeMetal), [NativeAdreno](https://github.com/Droid-VM/NativeAdreno), [AdrenoPM4](https://github.com/UniXNU/AdrenoPM4) and Droid-VM's [Mesa fork](https://github.com/Droid-VM/mesa), Turnip for iOS. |
 | [dash](https://git.kernel.org/pub/scm/utils/dash/dash.git) and [Dropbear](https://github.com/mkj/dropbear) | the dash project, mkj | The shell and the SSH server in iOS 27's helper kit. |
+| OneiOS's sapd and [ipatool](https://github.com/majd/ipatool) | akshaynexus, majd | The App Store's signing service in iOS 27's boot add-on: OneiOS's Rust port of ipatool v2.7.0's SAP code (both MIT). It signs the App Store's requests on the phone with Apple's own CoreFP, which it fetches from Apple; no Apple file is shipped. |
+| [Unicorn](https://github.com/unicorn-engine/unicorn) | the Unicorn project | The CPU emulator sapd runs Apple's CoreFP in (2.1.4, GPL v2, linked into sapd). |
+| [hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) | oosexgang | Its two hook libraries (inject_mescal, inject_store) send the App Store's signing to sapd; ours have a one-line change. APSL 2.0 by its NOTICE. |
 
 ## Learned from
 

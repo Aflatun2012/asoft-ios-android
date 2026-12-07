@@ -97,8 +97,8 @@ These are the things that stop most setups, from the reports we get:
 - **Free memory for iOS** (Settings on the home screen) ends other apps' background processes every
   90 s while iOS runs, so Android does not close iOS for memory. On Android 14 and later it goes through
   Wireless debugging, paired once in the same Settings; that needs Wi-Fi and is off after a restart.
-- Not working yet: the App Store and Apple ID, sound in iOS 16, iOS 26 and watchOS (iOS 27 has
-  sound), and GPU acceleration on iOS 16.
+- Not working yet: Apple ID sign-in, App Store downloads and purchases (iOS 27's App Store can be
+  browsed), sound in iOS 16, iOS 26 and watchOS (iOS 27 has sound), and GPU acceleration on iOS 16.
 
 ## If something goes wrong
 
@@ -154,17 +154,20 @@ image set and the same data, so what you did in one is there in the other.
 - **Without root**, from the *Native* card on the home screen: touch, iOS's keyboard, the side button
   and the volume keys, sound, and the network through the phone's own connection. A new iPhone gets
   32 GB of storage unless you choose another size (16 to 256 GB) before its first start, and the phone
-  holds only what iOS really uses. Not there: the camera, the mobile network, the App Store and Apple
-  ID. iOS 27 runs as about 250 small processes of the app, and Android 12 and later end an app's
-  child processes past a limit of 32, so the app starts it only once that limit is lifted (*Disable
-  child process restrictions* in Developer options on Android 14 and later; the Start question shows
-  the way for each Android version).
+  holds only what iOS really uses. Not there: the camera and the mobile network. iOS 27 runs as
+  about 250 small processes of the app, and Android 12 and later end an app's child processes past
+  a limit of 32, so the app starts it only once that limit is lifted (*Disable child process
+  restrictions* in Developer options on Android 14 and later; the Start question shows the way for
+  each Android version).
 - **With root**, iOS runs on the phone's own kernel and takes the phone over. Android's framework
   stops while it runs, so there are no calls, SMS, alarms or notifications from Android, emergency
   calls included. Holding both volume keys for 3 seconds brings Android back; if it cannot come back
   in place, the phone restarts. On the Galaxy S25 Ultra the display, touch, 3D graphics, calls, SMS
   (with its banner and sound) and mobile data work, sound partly, the camera does not, and Wi-Fi was
-  not tried.
+  not tried. Settings > Cellular shows every app's switch greyed and off there, although apps use the
+  mobile network.
+- In both modes the App Store can be browsed without an Apple ID: its Games, Apps and Search pages
+  load, their requests signed on the phone. Apple ID sign-in, downloads and purchases do not work.
 - The rooted mode needs a port, a data file that names one phone model's panel, touch, clocks and
   heat limits ([ports/](ports/README.md)). The Galaxy S25 Ultra's is the one that was run; the Galaxy
   S24 Ultra, S25 and S26 Ultra have ports made from other people's records that nobody has run here.
@@ -193,9 +196,10 @@ helper VM) runs in the app's QEMU and builds the disk with the installers' own s
   content of iOS's data volume and the kernel, from Apple's kernelcache and a kernel kit. That kit and
   a second one (OneiOS's hook scripts and the iOS programs built from its tree) come from this
   repository's releases, about 40 and 37 MB, each file checked against the SHA-256 the app pins. The
-  GPU plug-in (12 MB, from the same releases, checked the same way) comes later: a start without root
-  fetches it, and so does the rooted page's Set up; when it cannot be had, iOS 27 starts with the
-  plug-in its data came with. After an app update that brings a newer kernel, the card says **Update
+  boot add-on (the GPU plug-in and the App Store's signing service, 14 MB, from the same releases,
+  checked the same way) comes later: a start without root fetches it, and so does the rooted page's
+  Set up; when it cannot be had, iOS 27 starts with the plug-in its data came with and without the
+  App Store. After an app update that brings a newer kernel, the card says **Update
   needed** and remakes only the kernel (about a minute, with a 40 MB download); iOS's data is not
   touched.
 
@@ -285,7 +289,14 @@ The app's code: MIT (LICENSE). The APK also carries:
   OneiOS contributors (its `LICENSE`, here `licenses/OneiOS-MIT.txt`; the notice is also at the end of
   CREDITS.md, which the app shows as its Credits page). A few of its files are BSD-2-Clause-Patent by
   their own SPDX headers. Without root only the engine and the sound helper run. The two kits and the
-  GPU plug-in iOS 27 downloads are built from the same tree and the projects CREDITS.md names for iOS 27.
+  boot add-on iOS 27 downloads are built from the same tree and the projects CREDITS.md names for iOS 27.
+- In that boot add-on, the App Store's signing service: sapd (OneiOS's port of
+  [ipatool](https://github.com/majd/ipatool)'s SAP code, both MIT; its Rust crates under their own
+  licenses) with [Unicorn](https://github.com/unicorn-engine/unicorn) 2.1.4 linked in (GPL v2: the
+  complete source of that program is offered with the add-on's release), and two hook libraries from
+  [hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) with our one-line change
+  (APSL 2.0 by hakios's NOTICE). The four Apple files sapd needs are never shipped: sapd fetches them
+  from Apple on the phone.
 - Conscrypt (Apache 2.0, https://github.com/google/conscrypt): TLS 1.3 for the pairing with Wireless
   debugging. The adb client itself (`Adb*.java`, `Spake2.java`) is the app's own, written after
   AOSP's adb (Apache 2.0); SPAKE2's two points are BoringSSL's.
