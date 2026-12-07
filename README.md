@@ -75,14 +75,17 @@ These are the things that stop most setups, from the reports we get:
 - **Heat.** When Android reports the phone's heat as *severe* or worse, the setup pauses until Android
   says it has cooled down. Some phones report *severe* while only warm on the charger: *Pause setup
   when hot* in the app's settings turns this wait off, and then the setup does not pause for heat at all.
-- **iOS 26's second boot.** The last big step, *Second boot: DataMigration*, is iOS setting itself
-  up. It takes about an hour on a fast phone and longer on others. The bar stops at 85 % after an hour;
-  the minutes in the text are the real progress. On some phones it never finishes: that is
-  [#16](https://github.com/alpersamur3/asoft-ios-android/issues/16), still open. Since 0.1.8 iOS no
-  longer renders every app's launch image in this step, which was its memory peak, and the app ends
-  the wait two hours into a stall instead of at five hours; whether that ends the stalls on the
-  phones that had them is not known yet. A setup that was already past its apps step keeps the old behaviour: remove
-  iOS 26 and set it up again to get the change.
+- **iOS 26's second boot.** Since 0.1.8 a new setup leaves out DataMigration, the step of the second
+  boot in which iOS brings its data up to date and in which setups stalled for hours on some phones
+  ([#16](https://github.com/alpersamur3/asoft-ios-android/issues/16)). The box is *Leave out
+  DataMigration* in Set up > iOS 26, on by default. On our Galaxy S25 Ultra that boot took 17 minutes
+  in one setup, against 29 to 55 minutes with DataMigration in earlier setups on the same phone; that
+  is one setup on one phone, and why DataMigration stalls is still not known. A setup that is already
+  past its apps step gets the change too: after the update, Resume starts the second boot without
+  DataMigration (this path was not run on a phone). With the box off, DataMigration runs as before,
+  without its memory peak (iOS no longer renders every app's launch image in it): about an hour on a
+  fast phone, the minutes in the text are the real progress, and the app ends the wait two hours into
+  a stall.
 
 ## Using it
 
@@ -110,7 +113,7 @@ These are the things that stop most setups, from the reports we get:
    after a stop, **Report on GitHub** opens an issue with everything filled in. The app sends nothing
    by itself.
 3. The open problems most reports are about:
-   - [#16](https://github.com/alpersamur3/asoft-ios-android/issues/16): iOS 26's DataMigration never finishes on some phones.
+   - [#16](https://github.com/alpersamur3/asoft-ios-android/issues/16): iOS 26's DataMigration never finishes on some phones (a new setup leaves it out since 0.1.8).
    - [#92](https://github.com/alpersamur3/asoft-ios-android/issues/92): some phones restart during iOS 26's second boot.
    - [#51](https://github.com/alpersamur3/asoft-ios-android/issues/51): Mali GPUs.
    - [#22](https://github.com/alpersamur3/asoft-ios-android/issues/22): Exynos phones with Xclipse GPUs.
@@ -157,7 +160,11 @@ from users' reports.
   panel, touch, clocks and heat limits are named ([ports/](ports/README.md)). The Galaxy S25 Ultra's
   is the one that was run. The Galaxy S24 Ultra, S25 and S26 Ultra have ports made from other
   people's records of those phones that nobody has run here; the app says so before Start. On any
-  other rooted phone, **Request a port for this phone** puts the phone's own facts into an issue.
+  other rooted phone, **Request a port for this phone** reads the phone's own facts with root, shows
+  them, and sends them the way you choose: as a pull request that adds a file under
+  [ports/requests/](ports/requests/README.md) (about 4 taps) or as an issue. When the facts are more
+  than a GitHub link can carry, the app saves them to Downloads and says where to add the file. The
+  app sends nothing by itself.
 
 ## What works, in detail
 
@@ -211,9 +218,10 @@ own Linux kernel and iOS's processes run directly on the phone's CPU and GPU
   Android's framework stops while it runs, so there are no calls, SMS, alarms or notifications from
   Android, emergency calls included. Holding both volume keys for 3 seconds brings Android back; if
   it cannot come back in place, the phone restarts. On the Galaxy S25 Ultra the display, touch, 3D
-  graphics, calls, SMS and mobile data work, sound partly, the camera does not, and Wi-Fi was not
-  tried. Its start settings are the screen (2x or Full), a 60 Hz frame rate, a frame counter and the
-  mobile network. Root is asked for only after the page that says all of this.
+  graphics, calls, SMS (with its banner and sound) and mobile data work, sound partly, the camera
+  does not, and Wi-Fi was not tried. Its start settings are the screen (2x or Full), a 60 Hz frame
+  rate, a frame counter and the mobile network. Root is asked for only after the page that says all
+  of this.
 - Both modes use the same iOS 27 image set and the same data, so what you did in one is there in the
   other.
 
@@ -246,11 +254,13 @@ installers do: no PC, no adb.
 - Their shared part comes once, whichever is installed first: cloudOS 26.4's kernel, firmware and GPU
   driver from Apple, about 1 GB.
 - Then each OS's own IPSW parts from Apple, and the helper VM builds its disk with the Windows
-  installers' own steps. iOS 26 is then started once through its first-boot work (iOS's data
-  migration, about an hour on a fast phone), watchOS until its watch face.
+  installers' own steps. iOS 26 is then started once until it has made its wallpaper (without
+  DataMigration by default: 17 minutes on the S25 Ultra in one setup; with it about an hour on a fast
+  phone), watchOS until its watch face.
 - watchOS: about 5 GB from Apple, about an hour, about 20 GB free at its height, keeps about 4 GB.
   iOS 26: about 10.2 GB from Apple, a few hours, about 48 GB free at its height, keeps about 12 GB
-  (on the S25 Ultra 99 minutes with the files already on the phone: the disk 31, the data migration 45).
+  (on the S25 Ultra 99 minutes with the files already on the phone and DataMigration kept: the disk 31,
+  DataMigration 45).
 - Besides Apple's servers they fetch, from GitHub: a small iOS sysroot (bash and file tools the disk
   steps run, [jprx/darwin-vm](https://github.com/jprx/darwin-vm)), our device-tree fix-up (qemu-sptm),
   the GPU compiler plugin (vphone-cli's open-source GraphicLoader with our patch, an asoft-ios release),
@@ -265,13 +275,18 @@ installers do: no PC, no adb.
   the kernel from Apple's kernelcache and a kernel kit. That kit and a second one (OneiOS's hook
   scripts and the iOS programs built from its tree) come from this repository's releases, about 40
   and 37 MB; each file is checked against the SHA-256 the app pins.
+- This version's GPU plug-in (about 12 MB, from the same releases, checked the same way) is not part
+  of the setup: without root a start fetches it, with root the rooted page's Set up does, and it is
+  laid beside the kernel. When it cannot be had, iOS 27 starts with the plug-in its data came with,
+  without this version's GPU fixes, and the log says so.
 - The setup has no first boot. On the S25 Ultra it took 39 minutes: the download 33, the data volume
   4, the kernel 1.
 - It needs about 25 GB free at its height and keeps about 18 GB, plus iOS's own data: about 2 GB
   after the first start. That follows what iOS holds: what iOS deletes is given back to the phone.
 - After an app update that brings a newer kernel, the card says **Update needed** and remakes only
   the kernel on the phone (about a minute, with a 40 MB download); iOS's data is not touched, and a
-  start that would have to erase it asks first.
+  start that would have to erase it asks first. A newer GPU plug-in needs no Update: the next start
+  fetches it (12 MB; a release's download of it has not been run on a phone yet).
 - The rooted mode uses the same set. Its page (the card's menu) has root copy the runtime the app
   carries into a folder of its own and runs a preflight that only reads; Android keeps running until
   you start iOS there.
