@@ -293,10 +293,10 @@ The app's code: MIT (LICENSE). The APK also carries:
 - In that boot add-on, the App Store's signing service: sapd (OneiOS's port of
   [ipatool](https://github.com/majd/ipatool)'s SAP code, both MIT; its Rust crates under their own
   licenses) with [Unicorn](https://github.com/unicorn-engine/unicorn) 2.1.4 linked in (GPL v2: the
-  complete source of that program is at https://github.com/alpersamur3/asoft-sapd-addon), and two hook libraries from
-  [hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) with our one-line change
-  (MIT). The four Apple files sapd needs are never shipped: sapd fetches them
-  from Apple on the phone.
+  complete source of that program is at https://github.com/alpersamur3/asoft-sapd-addon), and two
+  hook libraries from [hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) with our
+  changes (MIT). The four Apple files sapd needs are never shipped: sapd fetches them from Apple on
+  the phone.
 - Conscrypt (Apache 2.0, https://github.com/google/conscrypt): TLS 1.3 for the pairing with Wireless
   debugging. The adb client itself (`Adb*.java`, `Spake2.java`) is the app's own, written after
   AOSP's adb (Apache 2.0); SPAKE2's two points are BoringSSL's.
