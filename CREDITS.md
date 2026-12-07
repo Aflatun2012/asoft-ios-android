@@ -23,7 +23,7 @@ version ([asoft-ios](https://github.com/alpersamur3/asoft-ios)). The licenses ar
 | Linux 6.12 and Ubuntu 24.04 packages | kernel.org, Ubuntu | That helper VM. |
 | [Termux packages](https://github.com/termux/termux-packages) | Termux | The libraries QEMU links on Android. On Windows the same job is done by MSYS2's packages. |
 | [lzfse](https://github.com/lzfse/lzfse), [Conscrypt](https://github.com/google/conscrypt), the [Vulkan loader](https://github.com/KhronosGroup/Vulkan-Loader) | Apple, Google, Khronos | Decoding Apple's archives during setup, TLS 1.3 for Wireless debugging pairing, and loading Turnip. |
-| [OneiOS](https://github.com/akshaynexus/OneiOS) | akshaynexus | iOS 27 on the phone. Its engine (xnuhost) and sound helper run iOS 27 in the app without root; the rooted mode adds its display and camera helpers. The setup downloads its helper and kernel kits. We build them from its source, the engine with our changes. OneiOS is under the MIT License; its notice is at the end of this page. |
+| [OneiOS](https://github.com/akshaynexus/OneiOS) | akshaynexus | iOS 27 on the phone. Its engine (xnuhost) and sound helper run iOS 27 in the app without root; the rooted mode adds its display and camera helpers. The setup downloads its helper and kernel kits, and a start its GPU plug-in. We build them from its source as of 2026-12-06, the engine with our changes. OneiOS is under the MIT License; its notice is at the end of this page. |
 | [UniXNU](https://github.com/UniXNU/UniXNU) and [Droid-VM's fork](https://github.com/Droid-VM/UniXNU) | UniXNU, Droid-VM | The patches, platform drivers, prelink method and OS profile behind iOS 27's kernel, and iOS 27's Adreno Metal driver: [NativeMetal](https://github.com/Droid-VM/NativeMetal), [NativeAdreno](https://github.com/Droid-VM/NativeAdreno), [AdrenoPM4](https://github.com/UniXNU/AdrenoPM4) and Droid-VM's [Mesa fork](https://github.com/Droid-VM/mesa), Turnip for iOS. |
 | [dash](https://git.kernel.org/pub/scm/utils/dash/dash.git) and [Dropbear](https://github.com/mkj/dropbear) | the dash project, mkj | The shell and the SSH server in iOS 27's helper kit. |
 
@@ -72,6 +72,9 @@ fix's commit names. Names are GitHub logins. Everyone who sent a "works" report 
   later, guards for zero-size screens and for a setup screen that is closing, scrolling Logs buttons
   (#391, #392, #393, #395, in 0.1.8). Pause after this step, typing the pairing code in the app, the
   saves screen and the app category are ideas from #371 and #372, written anew for 0.1.8.
+- [YMGPwcca](https://github.com/YMGPwcca): two display fixes made in OneiOS that iOS 27's engine carries
+  as they are since 0.1.8 (the test square's damage in one flush a frame, no takeover in the
+  non-disruptive display test; OneiOS b01f14ac, 7f66b7a6).
 - [Cod3Uchiha](https://github.com/Cod3Uchiha) and [Palexi-Debug](https://github.com/Palexi-Debug): ideas from
   their forks, written anew for 0.1.8: the download syncs its progress every four chunks, and no wait
   for an mDNS announcement while Wireless debugging is off.
@@ -126,7 +129,7 @@ Ran a test build on their own phone and sent the result back:
 | Logs reports that took a routine line as their cause or title | 0.1.8 | Danilka0550 (#300), jeromeheinen070-hue (#338), be3uchii (#350) |
 | The setup says when only slow cores are running it | 0.1.8 | be3uchii (#350) |
 | A kill with memory free no longer called a memory kill below Android 12 | 0.1.8 | nateamog-oss (#346) |
-| A GPU name with "Turnip" in front matches the tested list | 0.1.8 | Gabrielwui33 (#363) |
+| A GPU name with or without "Turnip" in front matches the tested list | 0.1.8 | Gabrielwui33 (#363), MuhammedAliMizrakTR (#454), trickspert (#467), Omar2014isa (#468) |
 | A zip or gzip picked as the setup file is named as such | 0.1.8 | rskhsk455-create (#413, #414) |
 | The known DataMigration stall ends two hours after it begins, with launchd's log in its record | 0.1.8 | gaijin213 (#16), Hubitski (#65) |
 | iOS 27 inside the app without root, asked for as "XNU like UML" | 0.1.8 | realahmed7777 (#248) |
@@ -135,6 +138,10 @@ Ran a test build on their own phone and sent the result back:
 | A setup can go on when Android calls the phone hot (a switch in Settings) | 0.1.8 | MythicalSHUB (#419), enzomanoelsantosaraujo15-star (#446, #449), Lucidik (#479) |
 | A close by the phone's own battery manager or cleaner is named as that | 0.1.8 | LP772286 (#240), only-about-tech16 (#441), mrafihariyanto8-lang (#451), wrusbi (#456) |
 | An iOS left running by an earlier run of the app no longer blocks the next start | 0.1.8 | 43l0v3k (#480) |
+| Resume repairs an iOS 26 or watchOS setup whose finished steps left bad files | 0.1.8 | rjvrydv112-design (#555), mukeshrajrathod8511-bit (#571), farzinmirzaie (#576) |
+| HyperOS's memory cleaner is named when it closes the app | 0.1.8 | player2456 (#582, #583) |
+| An Android emulator on a PC is told plainly instead of a helper's exit 127 | 0.1.8 | khrab4650-cell (#574) |
+| The update check stays quiet when GitHub rate-limits a shared address | 0.1.8 | vaiayan585-lab (#563) |
 | Windows: a stop when the GPU is lost | 0.3.1 | senna1992 (asoft-ios #12) |
 | Windows: WSL without a distro counts as installed | 0.3.1 | stormerxd (asoft-ios #6), cchunk357 (asoft-ios #11) |
 | Windows: the disk check repeats until it is clean | 0.3.1 | Superedsyt (asoft-ios #13) |
@@ -145,7 +152,8 @@ Missing, or want your name changed or taken off? Open an issue, it is a one-line
 ## License notices
 
 The app carries programs built from OneiOS's source (iOS 27's engine and its sound, display, camera
-and network helpers). OneiOS's license asks that this notice travels with them:
+and network helpers), and the iOS 27 setup downloads kits and a GPU plug-in built from it. OneiOS's
+license asks that this notice travels with them:
 
 MIT License
 
