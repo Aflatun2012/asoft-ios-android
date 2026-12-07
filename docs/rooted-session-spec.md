@@ -1100,7 +1100,7 @@ baseline (R-6.3.6), the file that was checked is written whole to `control/port.
 text the reader holds, not read again from the stage. When either cannot be written the session ends (exit 4) with a line
 saying so and nothing of Android has changed. One line says that the file is copied, its `port.id` and its number of
 lines; one more names the keys the scripts do not know (they are ignored). The engine is told where the file is by one
-more name in the environment list of R-6.31.14 (and of T-51): `ONEIOS_PORT=/data/session/port.conf`. Before the engine is
+more name in the environment list of R-6.31.14 (and of T-51): `ASOFT_PORT=/data/session/port.conf`. Before the engine is
 started, inside the cover, the inner shell reads `session/port.conf` through the reader once more; a file that is
 missing, a link, or refused by the reader ends the inner shell with status 70 and the line `session/port.conf is not usable
 (<why>); the engine is not started`. (An engine that does not know the variable ignores it.)
@@ -1177,7 +1177,7 @@ the same text with its three id lines for the S24; a made-up make "acme" has nod
 - T-105 `--session` refuses the same, before anything of Android or the stage is touched.
 - T-106 `--session` copies the file to `control/` and `session/` (equal, 0600, an older copy replaced); the line says
   `port.id` and the number of lines; unknown keys are named.
-- T-107 `--inner`: the engine gets `ONEIOS_PORT`; a missing, bad, linked or empty `session/port.conf` ends it with status 70
+- T-107 `--inner`: the engine gets `ASOFT_PORT`; a missing, bad, linked or empty `session/port.conf` ends it with status 70
   and no engine.
 - T-108 A phone of another make: base/clocks, the writes, the logged `limit_stat`, `max_gpuclk` and `thermal_pwrlevel`, the
   recorded and fed watchdog nodes all carry its names, and nothing is read or written under the S25's names, which are

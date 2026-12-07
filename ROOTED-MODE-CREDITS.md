@@ -314,9 +314,9 @@ named above), and the third-party parts the kits carry.
 
 Since 0.1.8 (the project owner's decision, 2026-11-25): every APK carries the engine and its helpers (`libxnuhost.so`,
 `liboneiosaudio.so`, `liboneiosdisplay.so`, `liboneios-display.so`, `liboneioscamera.so`, `oneios-display.dex`,
-`oneios-net.sh`), built from our copy of OneiOS's tree: the engine with our changes (`4a345e85` on the `oneios-sync-all` branch: 25 commits, hand ports of OneiOS's later fixes on `9a75c98` of the `rooted-sms`
+`oneios-net.sh`), built from our copy of OneiOS's tree: the engine with our changes (`5f28f495` on the `asoft-names` branch: `4a345e85` of `oneios-sync-all` with our own env names saying ASOFT_ instead of ONEIOS_; `4a345e85` is 25 commits, hand ports of OneiOS's later fixes on `9a75c98` of the `rooted-sms`
 branch, which is `rooted-d2` `26fc59e` + three commits), the helpers as OneiOS's tree has them (built at `bfdc036c` on `k2-overlay`; the display, camera and network
-helpers are unchanged up to `4ef4cd7`, the sound helper's bytes are the same as from `28fc46e2`);
+helpers are unchanged up to `4ef4cd7`, the sound helper is built with the engine);
 `app/src/main/assets/hosted/runtime.json` pins them. Without root only the engine and the sound helper run; root copies
 all of them into its stage (RootedRuntime), so the paragraph above about a set already on the phone no longer holds. The two
 kits are not in the APK: the iOS 27 setup downloads them. The rebuilt Metal plug-in (`kernel.kc.gpuaddon`, pinned in runtime.json, `gpu_addon`; the app lays it beside the kernel at a start) is not in a release APK either: a release downloads it from the release of this repository that `setup/hosted27.json` (`gpuAddon`) names, and only a debug build carries it as an asset. It is built from NativeMetal, metal2vulkan, Mesa/Turnip (from mesa-droidvm) and the brightness include of OneiOS; their licence notices are those the kits already list.

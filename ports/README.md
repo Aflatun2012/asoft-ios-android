@@ -22,7 +22,7 @@ What reads these files:
   a copy that must say the same; `RootedScriptTest` fails when it does not, and names the lines it should have.
 - The rooted mode itself. The app resolves the phone's port (the phone's own file, then the vendor layer, the SoC layer, the
   format's default) into one flat file, `port.conf`, and puts it into the stage (`put port.conf`). The session script reads it
-  with a strict reader (never sourced), the way back reads its copy, and the engine gets it as `ONEIOS_PORT`. Section "What a
+  with a strict reader (never sourced), the way back reads its copy, and the engine gets it as `ASOFT_PORT`. Section "What a
   port says about the phone's nodes" below.
 - The Start question: the tier when it is not `works`, every `[status]` row that is not `ok`, an Android version outside
   `tested_sdk`, and a maintainer's `needs_update` (no Start until the port is updated).

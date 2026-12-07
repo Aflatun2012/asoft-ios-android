@@ -180,7 +180,7 @@ test_T107() {
   inner_phone
   run_inner
   assert_rc 0
-  assert_contains "$(trace_body | grep '^EXEC ')" "ONEIOS_PORT=/data/session/port.conf"
+  assert_contains "$(trace_body | grep '^EXEC ')" "ASOFT_PORT=/data/session/port.conf"
   # a file that is not there, a bad one, a link: the engine is not started
   for _how in missing bad link empty; do
     inner_phone
