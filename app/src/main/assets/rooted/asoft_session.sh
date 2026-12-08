@@ -900,7 +900,7 @@ SESS=$STAGE/session
 SCRIPT=$STAGE/bin/asoft_session.sh
 # the memory the engine's ram=auto leaves Android (R-6.31 step 15); a size the engine reads (M = MiB; a bare number
 # would be bytes)
-RAM_HOST_FLOOR=3584M
+RAM_HOST_FLOOR=4960M
 NL='
 '
 HAVE_LOCK=0
@@ -2323,8 +2323,12 @@ mode_inner() {
   STEP=render
   # what the engine's ram=auto leaves Android (R-6.31 step 15). Its own floor, 1.5 GiB, gave the guest 9.25 GiB of
   # the S25 Ultra's 10.9: iOS fills what it is given, the guest's GPU memory outside it grew to 1.7 GB, Android was
-  # left 0.4-0.65 GB, and the engine was gone 17 s after a call started (2026-12-08). 3.5 GiB leaves Android 2 GiB
-  # more there; the guest gets about 7.25 GiB.
+  # left 0.4-0.65 GB, and the engine was gone 17 s after a call started (2026-12-08). 3.5 GiB was still tight: the
+  # guest held 7393 of its 7424 MiB, about 1.7 GB of it in zram, and Android had 626-690 MiB available. 4960 MiB gives
+  # the guest 6 GiB there (11112 - 4960 = 6152, down to 256 MiB steps): with App Store use Android had 970-1090 MiB
+  # available, swap was about 0.6 GB instead of 2.6, and nothing was killed (2026-12-08). An "8 GB" phone (MemTotal
+  # about 7300-7700 MiB) would give the guest 2.25-2.5 GiB; under 5984 MiB (a "6 GB" phone) the guest would be less
+  # than 1 GiB and the engine does not start.
   in_set="--set ram-host-floor=$IN_FLOOR"
   say "memory: the engine takes --set ram-host-floor=$IN_FLOOR (Android keeps at least that much; iOS gets the rest, at most 90%)"
   # the start's word (R-6.31 step 15): the render size, then the frame rate, the frame counter and the modem, in
