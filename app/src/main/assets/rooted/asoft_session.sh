@@ -2199,6 +2199,40 @@ recheck_set() {
   say "view re-check: runtime, image and Data store as the preflight found them (image hashes not recomputed)"
 }
 
+# ram_floor: R-6.31 step 15. IN_FLOOR is the engine's ram-host-floor: RAM_HOST_FLOOR, or, in a development build only
+# (the staged app is com.asoft.ios.dev), the first line of the stage's ram-floor.dev when that is a regular file of
+# root's that says <digits>M from 1536M to 8192M (a way to try other floors without a new build). Anything else keeps
+# the default, and a file that is there gets a line that says why it is not used.
+ram_floor() {
+  IN_FLOOR=$RAM_HOST_FLOOR
+  rf_f=$STAGE/ram-floor.dev
+  [ -e "$rf_f" ] || [ -L "$rf_f" ] || return 0
+  if [ "$PKG" != com.asoft.ios.dev ]; then
+    say "memory: $STAGE_L/ram-floor.dev is for development builds only; it is not used"
+    return 0
+  fi
+  if [ -L "$rf_f" ] || [ ! -f "$rf_f" ] || ! is_roots "$rf_f"; then
+    say "memory: $STAGE_L/ram-floor.dev is not a regular file of root's that only root can write; it is not used"
+    return 0
+  fi
+  rd1 "$rf_f"
+  rf_v=$RD
+  rf_n=
+  case $rf_v in
+    [1-9]*M) rf_n=${rf_v%M} ;;
+  esac
+  case $rf_n in
+    ''|*[!0-9]*) rf_n= ;;
+  esac
+  if [ -z "$rf_n" ] || [ ${#rf_n} -gt 4 ] || [ "$rf_n" -lt 1536 ] || [ "$rf_n" -gt 8192 ]; then
+    say "memory: $STAGE_L/ram-floor.dev says '$(printf '%s' "$rf_v" | tr -c ' -~' '?' | cut -c 1-40)', not <digits>M from 1536M to 8192M; it is not used"
+    return 0
+  fi
+  IN_FLOOR=${rf_n}M
+  say "memory: a development floor of $IN_FLOOR from $STAGE_L/ram-floor.dev (the default is $RAM_HOST_FLOOR)"
+  return 0
+}
+
 mode_inner() {
   if [ $# -ne 2 ] || ! valid_xnuhost "$1" || ! valid_render "$2"; then usage_exit "--inner <xnuhost> <render>"; fi
   in_xnu=$1
@@ -2212,6 +2246,8 @@ mode_inner() {
   [ -x "$STAGE/bin/busybox" ] && [ -f "$STAGE/bin/busybox" ] || die "bin/busybox is not an executable file"
   BB=$STAGE/bin/busybox
   app_load || die "bin/app.path is missing or not root's"
+  # the stage is out of reach once the cover is on: a development build's memory floor is read now
+  ram_floor
   # every mount below goes through this copy (the layer uses BB); say so before the first one (R-1.6.4)
   say "busybox $STAGE_L/bin/busybox"
   in_ns=$(readlink "$TR/proc/self/ns/mnt" 2> /dev/null)
@@ -2289,8 +2325,8 @@ mode_inner() {
   # the S25 Ultra's 10.9: iOS fills what it is given, the guest's GPU memory outside it grew to 1.7 GB, Android was
   # left 0.4-0.65 GB, and the engine was gone 17 s after a call started (2026-12-08). 3.5 GiB leaves Android 2 GiB
   # more there; the guest gets about 7.25 GiB.
-  in_set="--set ram-host-floor=$RAM_HOST_FLOOR"
-  say "memory: the engine takes --set ram-host-floor=$RAM_HOST_FLOOR (Android keeps at least that much; iOS gets the rest, at most 90%)"
+  in_set="--set ram-host-floor=$IN_FLOOR"
+  say "memory: the engine takes --set ram-host-floor=$IN_FLOOR (Android keeps at least that much; iOS gets the rest, at most 90%)"
   # the start's word (R-6.31 step 15): the render size, then the frame rate, the frame counter and the modem, in
   # that order
   case $in_render in

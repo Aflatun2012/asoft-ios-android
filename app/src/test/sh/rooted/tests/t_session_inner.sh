@@ -383,3 +383,62 @@ test_T55a() {
   assert_trace_count '^EXEC ' 1
 }
 reg T-55a inner_recheck_through_view
+
+# T-125: a development build's memory floor (R-6.31 step 15): the stage's ram-floor.dev, read before the cover
+_rf_exec() { trace_body | grep '^EXEC ' | grep -o -- '--set ram-host-floor=[^ ]*'; }
+test_T125() {
+  # no file: the default, and no line about the file
+  inner_phone
+  run_inner
+  assert_rc 0
+  assert_eq '--set ram-host-floor=3584M' "$(_rf_exec)"
+  assert_not_contains "$OUT" "ram-floor.dev"
+  # a good file in a development build: its value, said once
+  inner_phone
+  printf '%s\n' 4960M > "$STAGE/ram-floor.dev"
+  chmod 600 "$STAGE/ram-floor.dev"
+  run_inner
+  assert_rc 0
+  assert_eq '--set ram-host-floor=4960M' "$(_rf_exec)"
+  assert_contains "$OUT" "a development floor of 4960M from /data/adb/asoft-ios/ram-floor.dev (the default is 3584M)"
+  assert_contains "$OUT" "memory: the engine takes --set ram-host-floor=4960M"
+  # the ends of the range
+  for _v in 1536M 8192M; do
+    inner_phone
+    printf '%s\n' "$_v" > "$STAGE/ram-floor.dev"
+    run_inner
+    assert_eq "--set ram-host-floor=$_v" "$(_rf_exec)" "$_v"
+  done
+  # values that are not used: the default, and the line says so
+  for _v in 4960 1535M 8193M 04960M 10000M 4960m 'x4960M' '4960M ' abc ''; do
+    inner_phone
+    printf '%s\n' "$_v" > "$STAGE/ram-floor.dev"
+    run_inner
+    assert_rc 0 "'$_v'"
+    assert_eq '--set ram-host-floor=3584M' "$(_rf_exec)" "'$_v'"
+    assert_contains "$OUT" "from 1536M to 8192M; it is not used" "'$_v'"
+  done
+  # a link, or a file others can write: not used
+  inner_phone
+  printf '%s\n' 4960M > "$TW/floor"
+  ln -s "$TW/floor" "$STAGE/ram-floor.dev"
+  run_inner
+  assert_eq '--set ram-host-floor=3584M' "$(_rf_exec)" link
+  assert_contains "$OUT" "is not a regular file of root's"
+  inner_phone
+  printf '%s\n' 4960M > "$STAGE/ram-floor.dev"
+  chmod 666 "$STAGE/ram-floor.dev"
+  run_inner
+  assert_eq '--set ram-host-floor=3584M' "$(_rf_exec)" writable
+  assert_contains "$OUT" "is not a regular file of root's"
+  # the release app (com.asoft.ios): never used
+  inner_phone
+  mv "$T/data/data/com.asoft.ios.dev" "$T/data/data/com.asoft.ios"
+  printf '%s\n' /data/data/com.asoft.ios > "$STAGE/bin/app.path"
+  printf '%s\n' 4960M > "$STAGE/ram-floor.dev"
+  run_inner
+  assert_rc 0 release
+  assert_eq '--set ram-host-floor=3584M' "$(_rf_exec)" release
+  assert_contains "$OUT" "ram-floor.dev is for development builds only; it is not used"
+}
+reg T-125 inner_dev_ram_floor

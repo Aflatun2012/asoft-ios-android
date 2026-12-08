@@ -1151,7 +1151,7 @@ run_guard() {
 # ---- the CPU limit after the return (R-7.43) ----------------------------------------------------
 # One UI's limiter writes the port's cpufreq_max_limit again within a minute of a return and keeps that value on a
 # cool phone: the Galaxy S25 Ultra held 2.84 GHz at thermal status 0 after the returns of 2026-12-01, 12-06 and
-# 12-07, until -1 was written by hand (nothing capped it again then). A short-lived helper looks three times and
+# 12-07, until -1 was written by hand (nothing capped it again then). A short-lived helper looks five times and
 # frees the limit while Android's thermal status is 0; on a warm phone it leaves the limiter alone.
 
 # arm_cpu_free: start the helper after a return in place (never a reason to stop). A helper of an earlier return
@@ -1167,7 +1167,7 @@ arm_cpu_free() {
   else
     a_spawn cpu-free -- "$SH" "$STAGE/bin/asoft_return.sh" --cpu-free "$af_tok" "$CK_CPU"
   fi
-  say "cpu limit watch started: $CK_CPU/cpufreq_max_limit is freed again 1, 3 and 10 min from now if it is capped while the thermal status is 0"
+  say "cpu limit watch started: $CK_CPU/cpufreq_max_limit is freed again 1, 3, 5, 7 and 10 min from now if it is capped while the thermal status is 0"
   return 0
 }
 
@@ -1197,7 +1197,9 @@ run_cpu_free() {
   cf_n=$CF_DIR/cpufreq_max_limit
   cf_w=0
   cf_at=0
-  for cf_s in 60 120 420; do
+  # looks at 1, 3, 5, 7 and 10 min: on the S25 Ultra (2026-12-08) the status was 2 at 1 min, 1 at 3 min and 0 from
+  # about 6.5 min on
+  for cf_s in 60 120 120 120 180; do
     nap "$cf_s"
     cf_at=$((cf_at + cf_s))
     rd1 "$CTL/cpufree.token"

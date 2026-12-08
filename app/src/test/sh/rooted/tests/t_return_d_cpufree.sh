@@ -51,7 +51,7 @@ test_T120() {
   _tok=$(cat "$STAGE/control/cpufree.token")
   assert_match '^[0-9]+\.[0-9]+$' "$_tok" "cpufree.token"
   assert_match "^SPAWN cpu-free [0-9]+ .*setsid .*/asoft_return.sh --cpu-free $_tok $_CF_DIR\$" "$(trace_body | tail -n 1)" "the last act"
-  assert_out_contains "cpu limit watch started: $_CF_N is freed again 1, 3 and 10 min from now"
+  assert_out_contains "cpu limit watch started: $_CF_N is freed again 1, 3, 5, 7 and 10 min from now"
   # a watch of an earlier return is ended by its pid file first
   ret_reset
   ret_session
@@ -77,24 +77,26 @@ test_T121() {
   _cf_sticks
   _cf_run
   assert_rc 0
-  assert_trace_order '^WRITE /sys/fs/cgroup/cgroup.procs ' '^SLEEP 60$' "^WRITE $_CF_N -1\$" '^SLEEP 120$' '^SLEEP 420$'
+  assert_trace_order '^WRITE /sys/fs/cgroup/cgroup.procs ' '^SLEEP 60$' "^WRITE $_CF_N -1\$" '^SLEEP 120$' '^SLEEP 120$' '^SLEEP 120$' '^SLEEP 180$'
   assert_trace_count "^WRITE $_CF_N " 1
   assert_out_contains "cpu limit watch: $_CF_N 2841600 -> -1 1 min after the return (thermal status 0)"
   assert_out_contains "cpu limit watch: done 10 min after the return (1 writes)"
   assert_grep "$STAGE/return.log" "cpu limit watch: $_CF_N 2841600 -> -1 1 min after the return"
   assert_nofile "$STAGE/control/cpufree.pid"
   assert_nofile "$STAGE/control/cpufree.token"
-  # the limiter writes it again after every wait: freed at 1, 3 and 10 min
+  # the limiter writes it again after every wait: freed at 1, 3, 5, 7 and 10 min
   ret_reset
   _cf_phone 2841600 0
   _cf_sticks
   _cf_recap 2841600
   _cf_run
   assert_rc 0
-  assert_trace_count "^WRITE $_CF_N -1\$" 3
+  assert_trace_count "^WRITE $_CF_N -1\$" 5
   assert_out_contains "-> -1 3 min after the return"
   assert_out_contains "-> -1 10 min after the return"
-  assert_out_contains "(3 writes)"
+  assert_out_contains "-> -1 5 min after the return"
+  assert_out_contains "-> -1 7 min after the return"
+  assert_out_contains "(5 writes)"
   # already free: nothing is written
   ret_reset
   _cf_phone -1 0
