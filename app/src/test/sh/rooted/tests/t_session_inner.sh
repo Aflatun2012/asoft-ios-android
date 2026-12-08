@@ -50,7 +50,7 @@ test_T51() {
   RUN_ENV="ONEIOS_RETURN_MAX=5 ASOFT_APP=1 ASOFT_ACK=1 HOME=/x LD_PRELOAD=/x"
   run_inner
   assert_rc 0
-  _want='/data/runtime/bin/xnuhost --session-abi 1 --mode takeover --runtime /data/runtime --image /data/image --data /data/data --session /data/session ENV ASOFT_PORT=/data/session/port.conf ONEIOS_DATA=/data/data ONEIOS_IMAGE=/data/image ONEIOS_MODE=takeover ONEIOS_RUNTIME=/data/runtime ONEIOS_SESSION=/data/session ONEIOS_SESSION_ABI=1 PATH=/system/bin:/system/xbin TMPDIR=/data/session/tmp'
+  _want='/data/runtime/bin/xnuhost --session-abi 1 --mode takeover --runtime /data/runtime --image /data/image --data /data/data --session /data/session --set ram-host-floor=3584M ENV ASOFT_PORT=/data/session/port.conf ONEIOS_DATA=/data/data ONEIOS_IMAGE=/data/image ONEIOS_MODE=takeover ONEIOS_RUNTIME=/data/runtime ONEIOS_SESSION=/data/session ONEIOS_SESSION_ABI=1 PATH=/system/bin:/system/xbin TMPDIR=/data/session/tmp'
   assert_eq "EXEC $_want" "$(trace_body | grep '^EXEC ')"
   assert_trace_count '^EXEC ' 1
   # the engine is the last thing: nothing is traced after it
@@ -67,7 +67,8 @@ _inner_engine() {
 }
 
 test_T52() {
-  _tail='--session /data/session'
+  # the memory floor comes first, always (R-6.31 step 15)
+  _tail='--session /data/session --set ram-host-floor=3584M'
   inner_phone
   _inner_engine 'usage: xnuhost [--render full|fast] [--mode m]'
   run_inner bin/xnuhost fast

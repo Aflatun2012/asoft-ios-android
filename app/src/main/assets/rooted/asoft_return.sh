@@ -10,6 +10,8 @@
 #   asoft_return.sh [who]          the return itself; who only goes into the log
 #   asoft_return.sh reboot         a straight restart of the phone
 #   asoft_return.sh --guard <tok>  the return's own guard: restarts the phone when the return hangs
+#   asoft_return.sh --cpu-free <tok> <dir>
+#                                  after a return: frees the port's CPU limit again while the phone is cool
 #
 # Every exit is one of: finished in place, the reboot procedure (exit 1), or a named early exit.
 umask 077
@@ -910,8 +912,10 @@ CG=$TR$CGL
 MODE=return
 WHO=manual
 GTOKEN=
+CF_DIR=
 case ${1:-} in
   --guard) MODE=guard; GTOKEN=${2:-} ;;
+  --cpu-free) MODE=cpufree; GTOKEN=${2:-}; CF_DIR=${3:-} ;;
   'reboot') MODE=reboot; WHO=reboot ;;
   '') ;;
   *) WHO=$1 ;;
@@ -933,6 +937,10 @@ fi
 trap '' HUP PIPE
 if [ "$MODE" = guard ] && [ -z "$GTOKEN" ]; then
   printf '%s\n' "asoft_return.sh: --guard needs a token"
+  exit 3
+fi
+if [ "$MODE" = cpufree ] && [ -z "$GTOKEN" ]; then
+  printf '%s\n' "asoft_return.sh: --cpu-free needs a token"
   exit 3
 fi
 
@@ -1138,6 +1146,82 @@ run_guard() {
     nap 2
     g_total=$((g_total + 2))
   done
+}
+
+# ---- the CPU limit after the return (R-7.43) ----------------------------------------------------
+# One UI's limiter writes the port's cpufreq_max_limit again within a minute of a return and keeps that value on a
+# cool phone: the Galaxy S25 Ultra held 2.84 GHz at thermal status 0 after the returns of 2026-12-01, 12-06 and
+# 12-07, until -1 was written by hand (nothing capped it again then). A short-lived helper looks three times and
+# frees the limit while Android's thermal status is 0; on a warm phone it leaves the limiter alone.
+
+# arm_cpu_free: start the helper after a return in place (never a reason to stop). A helper of an earlier return
+# is ended first by its pid file; the token in control/cpufree.token is the new helper's leave to run.
+arm_cpu_free() {
+  [ -n "$CK_CPU" ] || return 0
+  [ -f "$TR$CK_CPU/cpufreq_max_limit" ] || return 0
+  kill_by_file "$CTL/cpufree.pid" --cpu-free
+  af_tok="$$.$(now)"
+  put1 "$CTL/cpufree.token" "$af_tok" || return 0
+  if [ -n "$BB" ]; then
+    a_spawn cpu-free -- "$BB" setsid "$SH" "$STAGE/bin/asoft_return.sh" --cpu-free "$af_tok" "$CK_CPU"
+  else
+    a_spawn cpu-free -- "$SH" "$STAGE/bin/asoft_return.sh" --cpu-free "$af_tok" "$CK_CPU"
+  fi
+  say "cpu limit watch started: $CK_CPU/cpufreq_max_limit is freed again 1, 3 and 10 min from now if it is capped while the thermal status is 0"
+  return 0
+}
+
+# cf_thermal: CF_TS is Android's thermal status (0 none ... 6 shutdown) from dumpsys, empty when it cannot be read
+cf_thermal() {
+  CF_TS=$(timeout 10 dumpsys thermalservice 2>/dev/null | awk '$1 == "Thermal" && $2 == "Status:" { print $3; exit }')
+  is_uint "$CF_TS" || CF_TS=
+  return 0
+}
+
+# cf_end: the helper's one way out; its pid file and token go only while they are still its own
+cf_end() {
+  rd1 "$CTL/cpufree.pid"
+  if [ "$RD" = "$$" ]; then rm -f "$CTL/cpufree.pid"; fi
+  rd1 "$CTL/cpufree.token"
+  if [ "$RD" = "$GTOKEN" ]; then rm -f "$CTL/cpufree.token"; fi
+  exit 0
+}
+
+# run_cpu_free: the helper (--cpu-free <token> <dir>). It stops at once when the token is no longer in
+# cpufree.token or the state is no longer "returned" (a new session took over).
+run_cpu_free() {
+  if ! port_node_ok "$CF_DIR" /sys/devices/system/cpu 1; then
+    say "cpu limit watch: '$CF_DIR' is not a CPU limit folder; nothing is done"
+    cf_end
+  fi
+  cf_n=$CF_DIR/cpufreq_max_limit
+  cf_w=0
+  cf_at=0
+  for cf_s in 60 120 420; do
+    nap "$cf_s"
+    cf_at=$((cf_at + cf_s))
+    rd1 "$CTL/cpufree.token"
+    [ "$RD" = "$GTOKEN" ] || cf_end
+    read_state "$CTL/state"
+    [ "$STATE" = returned ] || cf_end
+    rd1 "$TR$cf_n" || continue
+    cf_v=$RD
+    is_int "$cf_v" || continue
+    [ "$cf_v" != -1 ] || continue
+    cf_thermal
+    if [ "$CF_TS" != 0 ]; then
+      say "cpu limit watch: $cf_n is $cf_v $((cf_at / 60)) min after the return; left to Android (thermal status ${CF_TS:-unknown})"
+      continue
+    fi
+    if a_write "$cf_n" -1; then
+      cf_w=$((cf_w + 1))
+      say "cpu limit watch: $cf_n $cf_v -> -1 $((cf_at / 60)) min after the return (thermal status 0)"
+    else
+      say "cpu limit watch: $cf_n is $cf_v and could not be written"
+    fi
+  done
+  say "cpu limit watch: done 10 min after the return ($cf_w writes)"
+  cf_end
 }
 
 # ---- reads -------------------------------------------------------------------------------------
@@ -2150,6 +2234,7 @@ arm_guard() {
 
 # the guard's first act is its own pid file (R-7.35)
 if [ "$MODE" = guard ]; then put1 "$CTL/guard.pid" "$$"; fi
+if [ "$MODE" = cpufree ]; then put1 "$CTL/cpufree.pid" "$$"; fi
 find_tools
 app_load || true
 a_write /sys/fs/cgroup/cgroup.procs "$$"
@@ -2157,6 +2242,10 @@ a_write "/proc/$$/oom_score_adj" -1000
 
 if [ "$MODE" = guard ]; then
   run_guard
+  exit 0
+fi
+if [ "$MODE" = cpufree ]; then
+  run_cpu_free
   exit 0
 fi
 
@@ -2228,4 +2317,5 @@ finished
 say "Android was restored in place (SELinux $(getenforce))"
 put1 "$CTL/state" returned
 tell_app
+arm_cpu_free
 exit 0

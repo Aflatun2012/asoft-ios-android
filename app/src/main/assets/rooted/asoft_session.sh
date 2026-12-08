@@ -898,6 +898,9 @@ OWNFN=is_roots
 CONTROL=$STAGE/control
 SESS=$STAGE/session
 SCRIPT=$STAGE/bin/asoft_session.sh
+# the memory the engine's ram=auto leaves Android (R-6.31 step 15); a size the engine reads (M = MiB; a bare number
+# would be bytes)
+RAM_HOST_FLOOR=3584M
 NL='
 '
 HAVE_LOCK=0
@@ -1719,6 +1722,9 @@ step_one() {
   done
   # why the last session came back is that session's (R-7.40a): a new session starts without it
   rm -f "$STAGE/return.cause"
+  # the last return's CPU limit watch (R-7.43) ends before the baseline reads the clocks; its pid file goes with
+  # the folder
+  kill_by_file "$CONTROL/cpufree.pid" --cpu-free
   rm -rf "$SESS" "$CONTROL"
   # the Data store is the app's own folder (R-14.1): never made or changed here
   s1_list="$CONTROL/base $CONTROL/keys $SESS/tmp"
@@ -2279,13 +2285,18 @@ mode_inner() {
   # the engine gets the phone's names from this file (R-15.5); it is looked at once more here, inside the cover
   port_load "$(cover_path /data/session/port.conf)" || die "session/port.conf is not usable ($PORT_ERR); the engine is not started"
   STEP=render
+  # what the engine's ram=auto leaves Android (R-6.31 step 15). Its own floor, 1.5 GiB, gave the guest 9.25 GiB of
+  # the S25 Ultra's 10.9: iOS fills what it is given, the guest's GPU memory outside it grew to 1.7 GB, Android was
+  # left 0.4-0.65 GB, and the engine was gone 17 s after a call started (2026-12-08). 3.5 GiB leaves Android 2 GiB
+  # more there; the guest gets about 7.25 GiB.
+  in_set="--set ram-host-floor=$RAM_HOST_FLOOR"
+  say "memory: the engine takes --set ram-host-floor=$RAM_HOST_FLOOR (Android keeps at least that much; iOS gets the rest, at most 90%)"
   # the start's word (R-6.31 step 15): the render size, then the frame rate, the frame counter and the modem, in
   # that order
-  in_set=
   case $in_render in
     fast|fast,*)
       case $(timeout 10 "$(cover_path "/data/runtime/$in_xnu")" --help 2>&1 < /dev/null) in
-        *'--render full|fast'*) in_set="--set render=fast"; say "render fast: the engine takes --set render=fast" ;;
+        *'--render full|fast'*) in_set="$in_set --set render=fast"; say "render fast: the engine takes --set render=fast" ;;
         *) say "the runtime has no render setting; full size is used" ;;
       esac
       ;;
