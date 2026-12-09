@@ -450,6 +450,38 @@
       "note": "one report: iOS 16 ran 10 min with 2 GB on a 4 GB phone, but only up to 1 fps, barely usable; the phone's own cleaner closed the app twice before"
     },
     {
+      "soc": "Exynos 9810",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "Samsung SM-N770F",
+      "note": "one report: iOS 16 ran 2 h 25 min with 2 GB, up to 26 fps in its busiest second, fully emulated (the fast mode does not run on this chip), the reporter calls it very laggy; the setup took 10 h 8 min (disk build 8 h 5 min, first start 1 h 30 min); the phone reached thermal status critical; free memory went down to 664 MB"
+    },
+    {
+      "soc": "UMS9230H",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "Realme RMX3834",
+      "note": "one report: iOS 16 ran 15 min with 2 GB on a 3.9 GB phone, but only up to 1 fps, barely usable"
+    },
+    {
+      "soc": "MT6833",
+      "gpu": "",
+      "os": ["ios16"],
+      "state": "works",
+      "phone": "TECNO LI9",
+      "note": "one report: iOS 16 ran 1 h 39 min with 4 GB, but only up to 1 fps; a save took 5 min to load"
+    },
+    {
+      "soc": "GS201",
+      "gpu": "Mali-G710",
+      "os": ["ios26"],
+      "state": "works",
+      "phone": "Google Pixel Fold",
+      "note": "one report, on the phone's own driver (r54p3, Android 17): iOS 26 ran 15 min at the 2x screen with 4 GB, up to 20 fps, slow; the setup took 6 h 59 min; free memory went down to 130 MB"
+    },
+    {
       "soc": "",
       "gpu": "Mali",
       "os": ["ios26", "watch"],
