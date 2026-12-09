@@ -26,6 +26,10 @@ final class PortFile {
     final int sdkHigh;
     /** The maintainer's "broken with this version" reason; null when there is none. */
     final String needsUpdate;
+    /** [port] revision: the version of this file (1 when the file has none). A port read from GitHub replaces the app's own only with a higher one. */
+    final int revision;
+    /** When the app read this file from GitHub (epoch milliseconds); 0 when it came with the app. */
+    final long fetchedAt;
     final List<String> modelPrefixes;
     final String device;
     final String soc;
@@ -55,8 +59,10 @@ final class PortFile {
         }
     }
 
-    private PortFile(String path, Map<String, Map<String, Object>> t, List<String> uses, List<String> reviewed, PortConf conf) {
+    private PortFile(String path, Map<String, Map<String, Object>> t, List<String> uses, List<String> reviewed, PortConf conf,
+            long fetchedAt) {
         this.path = path;
+        this.fetchedAt = fetchedAt;
         this.uses = Collections.unmodifiableList(uses);
         this.reviewed = Collections.unmodifiableList(reviewed);
         this.conf = conf;
@@ -69,6 +75,7 @@ final class PortFile {
         sdkLow = sdk.isEmpty() ? 0 : ((Long) sdk.get(0)).intValue();
         sdkHigh = sdk.isEmpty() ? 0 : ((Long) sdk.get(1)).intValue();
         needsUpdate = (String) p.get("needs_update");
+        revision = p.get("revision") == null ? 1 : ((Long) p.get("revision")).intValue();
         Map<String, Object> m = t.get("match");
         List<String> prefixes = new ArrayList<>();
         for (Object o : (List<?>) m.get("model_prefix")) {
@@ -99,6 +106,11 @@ final class PortFile {
         notes = Collections.unmodifiableMap(n);
     }
 
+    /** True when the app read this port from GitHub; false when it came with the app. */
+    boolean fromGithub() {
+        return fetchedAt > 0;
+    }
+
     /** True when the port says the phone was run on at least one Android version. */
     boolean hasTestedSdk() {
         return sdkHigh > 0;
@@ -124,6 +136,11 @@ final class PortFile {
      * that read without a problem, by id (their path without .toml).
      */
     static Result parse(String path, String text, PortSchema schema, Map<String, PortLayer> layers) {
+        return parse(path, text, schema, layers, 0);
+    }
+
+    /** As above for a file the app read from GitHub at @fetchedAt (epoch milliseconds, above 0); 0 is a file that came with the app. */
+    static Result parse(String path, String text, PortSchema schema, Map<String, PortLayer> layers, long fetchedAt) {
         List<String> bad = new ArrayList<>();
         PortToml.Doc doc;
         try {
@@ -182,7 +199,7 @@ final class PortFile {
         if (conf == null) {
             return new Result(null, bad);
         }
-        return new Result(new PortFile(path, doc.tables, uses, reviewed, conf), bad);
+        return new Result(new PortFile(path, doc.tables, uses, reviewed, conf, fetchedAt), bad);
     }
 
     private static List<String> strings(Object o) {

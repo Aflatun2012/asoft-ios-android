@@ -688,10 +688,15 @@ public class MainActivity extends Activity {
         if (os == Guest.IOS26) {
             m.getMenu().add(0, 7, 0, "Install an .ipa…");
         }
+        // the works report, whenever a good run of this app version is kept: the quiet line under the card has stricter rules
+        if (WorksOffer.menuEntry(WorksReport.run(this, WorksReport.guestKey(os)), WorksReport.version(this))) {
+            m.getMenu().add(0, 10, 0, WorksOffer.MENU_ITEM);
+        }
         m.getMenu().add(0, 4, 0, os == Guest.WATCH ? "Erase the watch…" : "Erase the iPhone…");
         m.getMenu().add(0, 5, 0, "Remove from this phone…");
         m.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
+                case 10: WorksReport.show(this, os, this::showWorks); break;
                 case 1: bootCold(os); break;
                 case 2: chooseScale26(); break;
                 case 3: chooseRam(os); break;

@@ -11,6 +11,8 @@ ports/
                                        samsung/pa1q (Galaxy S25), samsung/m3q (Galaxy S26 Ultra)
   vendor/<name>/rom.toml               what the phones of one maker's ROM share (vendor/samsung-oneui)
   soc/<name>/_family.toml              what the phones of one SoC family share (soc/qcom)
+  bundle.json                          the device, vendor and soc files in one file, read from GitHub (below); made by
+                                       tools/ports-bundle.py
   flags.json                           the maintainer's warnings and stops, read from GitHub at Start (below)
   requests/<maker>/<device>/*.md       port requests sent as pull requests, and the summary and draft made from each
                                        after its merge (requests/README.md); the app does not read them
@@ -19,9 +21,10 @@ ports/
 What reads these files:
 
 - The app. The build copies the folder into the app (`PortData`, made by `app/build.gradle`); `RootedDevice` takes a phone
-  when a port's `[match]` agrees with it (model starts with a `model_prefix`, `device` and `soc` the same).
-- The session script's phone list (`DEVICES-BEGIN` / `DEVICES-END` in `app/src/main/assets/rooted/asoft_session.sh`). It is
-  a copy that must say the same; `RootedScriptTest` fails when it does not, and names the lines it should have.
+  when a port's `[match]` agrees with it (model starts with a `model_prefix`, `device` and `soc` the same). The ports the app
+  read from GitHub count too ("A new port without a new app", below).
+- The session script holds no list of phones. It accepts a phone by the stage's `port.conf` alone: `pf_port` checks that the
+  file's device and SoC are this phone's (a file for another phone is refused), next to every other check of the preflight.
 - The rooted mode itself. The app resolves the phone's port (the phone's own file, then the vendor layer, the SoC layer, the
   format's default) into one flat file, `port.conf`, and puts it into the stage (`put port.conf`). The session script reads it
   with a strict reader (never sourced), the way back reads its copy, and the engine gets it as `ASOFT_PORT`. Section "What a
@@ -70,6 +73,53 @@ launcher = "com.sec.android.app.launcher"
 
 `PortConf` (app) writes the resolved file, one `table.key=value` line per key in the schema's order, and the scripts and the engine
 read exactly that; a copy of the S25's is the test resource `app/src/test/resources/com/asoft/ios/s25-port.conf`.
+
+## A new port without a new app
+
+The app reads `ports/bundle.json` from the `main` branch on GitHub: one plain GET of that one file (no data about the phone or
+the person goes with it, at most 512 KB, no sign-in), together with its daily update check (the same switch) and when the
+person taps **Check for a port** on the rooted screen of a phone that has no port. The last good file is kept on the phone with
+the time it was read. So a port merged here reaches phones that already have the app.
+
+```json
+{"format": 1, "files": {"device/samsung/pa3q/port.toml": "<text>", "vendor/samsung-oneui/rom.toml": "<text>", "soc/qcom/_family.toml": "<text>"}}
+```
+
+- **Regenerate it when a port changes.** `python tools/ports-bundle.py` writes the file from the folder (device files, vendor,
+  soc, gpu and modem layers only: never the schema, `requests/`, `flags.json` or this README), the same bytes for the same
+  folder. Commit it with the change. `PortBundleFileTest` fails, and names the command, when the file differs from the folder.
+  A pull request that changes a port file may change `bundle.json` with it (the port request check allows that).
+- **The schema never comes from the network.** Every file of the bundle is read with the schema the app was built with. A port
+  or layer that does not read is ignored (the app's log names it), never used. A port of another `[port] format` than the app
+  reads gives the person the message to update the app.
+- **`[port] revision`** (optional whole number, 1 to 100000, 1 when the file has none). A port read from GitHub is used when the
+  app has no port for that phone's folder, or when its revision is higher than the port of the same folder that came with the
+  app; with the same or a lower revision the app's own port stays. Raise the revision when you change a port that phones may
+  already have. A port from the bundle is resolved against the bundle's layer files (the app's layer where the bundle has none
+  of that name); a port that came with the app is resolved against the app's layers.
+- **What a port from GitHub may not do.** It may not carry `reviewed = ["thermal"]` (a maintainer's review of temperature steps
+  looser than the default belongs to a build): the person is told it needs a version of the app that carries it. A temperature
+  step looser than the default without that word is refused as for any port. It cannot change the schema, the scripts or the
+  engine; it is data of the same format, with the same ranges and write patterns.
+- **The person is told.** The Start question and the rooted screen say that the port did not come with the app, when it was read
+  from GitHub, and its revision.
+
+## How did it go: reports with answers
+
+After a rooted session was started on a phone (a start that failed counts), the rooted screen's corner menu has **Report how it
+went**, and a quiet line says the same once a session has ended. The app asks, in the app, how each part went (boot, touch,
+3D graphics, sound, Wi-Fi, calls, SMS, mobile data, camera, back to Android: Works, Partly, Does not work, Did not test) and one
+free line; only then it writes a GitHub issue ("Rooted mode report: <model>") that the person reads and submits. The app sends
+nothing. The issue holds a table, the phone, Android, app and port (id, tier, revision, from the app or from GitHub) and one
+machine line:
+
+```
+asoft-port-status-1: boot=ok touch=ok gpu3d=partial audio=untested wifi=untested calls=ok sms=ok data=ok camera=no return=ok
+```
+
+`python tools/port-request/status.py issue.txt` finds the line, checks it and prints the `[status]` block for `port.toml`. It is
+one person's answer for one phone: read the issue's other lines and decide before changing a file. No serial, IMEI, MAC, phone
+number or account goes into the issue (a free line that looks like one is left out).
 
 ## flags.json: warn or stop a port without a new app
 

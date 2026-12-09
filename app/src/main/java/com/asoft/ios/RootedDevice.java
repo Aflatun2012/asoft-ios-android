@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Which phones the rooted mode is offered on: the ones that have a port (ports/device/&lt;maker&gt;/&lt;device&gt;/port.toml,
- * read by {@link PortCatalog}): model prefix, device and SoC. The decisions are pure; {@link #here()} reads this phone
+ * read by {@link PortCatalog}: the build's, and the ones read from GitHub): model prefix, device and SoC. The decisions are pure; {@link #here()} reads this phone
  * once. Covered by RootedDeviceTest.
  */
 final class RootedDevice {
@@ -42,9 +42,9 @@ final class RootedDevice {
     private RootedDevice() {
     }
 
-    /** The port that takes the phone (the ports/ files of this build); null when there is none. */
+    /** The port that takes the phone (the ports/ files of this build, or one read from GitHub); null when there is none. */
     static PortFile portOf(Phone phone) {
-        return PortCatalog.builtin().find(phone);
+        return PortCatalog.current().find(phone);
     }
 
     /** Null when the mode is offered on the phone (it has a port), else the reason for the screen. */
@@ -52,9 +52,13 @@ final class RootedDevice {
         if (phone == null) {
             return whyNot(new Phone(null, null, null));
         }
-        PortCatalog catalog = PortCatalog.builtin();
+        PortCatalog catalog = PortCatalog.current();
         if (catalog.find(phone) != null) {
             return null;
+        }
+        String refused = catalog.refusalFor(phone);
+        if (refused != null) {
+            return refused;
         }
         PortFile sameModel = null;
         String samePrefix = null;

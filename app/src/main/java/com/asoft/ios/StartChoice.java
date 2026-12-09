@@ -191,10 +191,13 @@ final class StartChoice {
     /**
      * What a person starting the rooted mode on this phone is told about its port, one paragraph: the tier when it is not
      * "works", every row of [status] that is not ok (not working, partly working, not tried yet), and an Android version
-     * the port was not run on. Empty when there is nothing to tell.
+     * the port was not run on; and, first, that the port did not come with the app. Empty when there is nothing to tell.
      */
     static String portNote(PortFlags f) {
         List<String> parts = new ArrayList<>();
+        if (f.port.fromGithub()) {
+            parts.add(fetchedText(f.port));
+        }
         if (!f.port.tier.equals("works")) {
             parts.add("This phone's port (" + f.port.name + ") is marked " + f.port.tier + ".");
         }
@@ -208,6 +211,19 @@ final class StartChoice {
             parts.add(sdkText(f));
         }
         return String.join(" ", parts);
+    }
+
+    /** The day a port was read from GitHub, as the screens write it (UTC, so that it reads the same everywhere). */
+    static String fetchedDate(long epochMs) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return f.format(new java.util.Date(epochMs));
+    }
+
+    /** Said with the Start question and on the rooted page when the phone's port is one the app read from GitHub. */
+    static String fetchedText(PortFile port) {
+        return "This phone's port did not come with the app: it was read from GitHub on " + fetchedDate(port.fetchedAt)
+                + " (revision " + port.revision + ").";
     }
 
     static final String WARN_TITLE = "A warning for this phone's port";

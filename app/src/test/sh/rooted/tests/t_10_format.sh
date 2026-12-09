@@ -140,16 +140,11 @@ reg T-04b lint_finds_the_bypasses portable
 
 test_T05() {
   [ -f "$SCRIPTS/asoft_session.sh" ] || skip "no asoft_session.sh yet"
-  _f=$SCRIPTS/asoft_session.sh
-  grep -q '^# DEVICES-BEGIN$' "$_f" || fail "no DEVICES-BEGIN line"
-  grep -q '^# DEVICES-END$' "$_f" || fail "no DEVICES-END line"
-  _b=$(awk '/^# DEVICES-BEGIN$/ { f = 1; next } /^# DEVICES-END$/ { f = 0 } f' "$_f")
-  assert_eq "SM-S928 e3q SM8650${EOL}SM-S948 m3q SM8850${EOL}SM-S931 pa1q SM8750${EOL}SM-S938 pa3q SM8750" "$_b" "devices block"
-  # nowhere else in any script
+  # no list of phones in any script: a phone is accepted by the stage's port.conf alone (R-1.7, removed)
   for _g in $(script_files); do
-    _hits=$(awk '/^# DEVICES-BEGIN$/ { f = 1; next } /^# DEVICES-END$/ { f = 0; next } !f' "$_g" \
-      | grep -E '^[^#]*(SM-S9[0-9]{2}|e3q|pa3q|SM8[0-9]{3})')
-    [ -z "$_hits" ] || fail "$_g names a phone outside the devices block:${EOL}$_hits"
+    grep -q 'DEVICES-BEGIN\|DEVICES-END\|devices_list' "$_g" && fail "$_g still has a list of phones"
+    _hits=$(grep -E '^[^#]*(SM-S9[0-9]{2}|e3q|pa3q|SM8[0-9]{3})' "$_g")
+    [ -z "$_hits" ] || fail "$_g names a phone:${EOL}$_hits"
   done
 }
-reg T-05 devices_block portable
+reg T-05 no_list_of_phones portable

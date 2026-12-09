@@ -74,6 +74,6 @@ final class PortFlags {
 
     /** Anything at all to say besides "this port works". */
     boolean any() {
-        return blocked() || warns() || !rows.isEmpty() || !port.tier.equals("works");
+        return blocked() || warns() || !rows.isEmpty() || !port.tier.equals("works") || port.fromGithub();
     }
 }

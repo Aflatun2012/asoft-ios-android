@@ -1,6 +1,7 @@
 package com.asoft.ios;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -35,6 +36,25 @@ public class StartChoiceTest {
         assertEquals(StartChoice.Mode.ROOTLESS, StartChoice.afterFallback(StartChoice.Origin.QUESTION));
         // a kept rooted start that falls back once: the next Start tries root again (a temporary root comes back)
         assertEquals(StartChoice.Mode.ROOTED, StartChoice.afterFallback(StartChoice.Origin.KEPT));
+    }
+
+    @Test
+    public void aPortReadFromGithubIsSaidInTheQuestionAndAPortOfTheAppIsNot() throws Exception {
+        String text = PortFiles.text("device/samsung/e3q/port.toml").replace("format     = 1\n", "format     = 1\nrevision   = 3\n");
+        PortSchema schema = PortSchema.parse(PortFiles.schema());
+        PortFile own = PortFiles.parse("device/samsung/e3q/port.toml", text).port;
+        PortFile fetched = PortFile.parse("device/samsung/e3q/port.toml", text, schema, PortFiles.readLayers(schema), 1_800_000_000_000L).port;
+        assertTrue(!own.fromGithub() && fetched.fromGithub());
+        String said = "This phone's port did not come with the app: it was read from GitHub on 2027-01-15 (revision 3).";
+        assertEquals(said, StartChoice.fetchedText(fetched));
+        assertTrue(StartChoice.question(PortFlags.of(fetched, 37)), StartChoice.question(PortFlags.of(fetched, 37)).contains(said));
+        assertTrue(StartChoice.portNote(PortFlags.of(fetched, 37)).startsWith(said));
+        assertTrue(!StartChoice.portNote(PortFlags.of(own, 37)).contains("GitHub"));
+        assertTrue(PortFlags.of(fetched, 37).any());
+        // a port of the app never says it came from GitHub
+        PortFile s25 = PortFiles.parse("device/samsung/pa3q/port.toml", PortFiles.text("device/samsung/pa3q/port.toml")).port;
+        assertFalse(StartChoice.portNote(PortFlags.of(s25, 37)).contains("GitHub"));
+        assertEquals("2027-01-15", StartChoice.fetchedDate(1_800_000_000_000L));
     }
 
     @Test

@@ -215,6 +215,8 @@ final class UpdateCheck {
             }
             // the project's list of tested phones rides on this check: its schedule, its switch (WorksReport.fetchList: once a day)
             WorksReport.fetchList(c, version);
+            // and the ports on GitHub (ports/bundle.json), so that a new port needs no new app: the same schedule, the same switch
+            PortBundleStore.fetchDaily(c, version);
             if (!ok) {
                 return;
             }

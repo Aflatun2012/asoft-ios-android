@@ -1,5 +1,6 @@
 package com.asoft.ios;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -29,6 +30,26 @@ public class WorksOfferTest {
 
     private static boolean base(WorksRun run) {
         return offer(NOW - DAY, LIST, "SM8650", "Adreno (TM) 750", "ios26", run, "", "");
+    }
+
+    @Test
+    public void theMenuEntryNeedsAGoodRunOfThisAppVersionAndNothingElse() {
+        assertTrue(WorksOffer.menuEntry(good(), APP));
+        assertFalse("no run", WorksOffer.menuEntry(null, APP));
+        assertFalse("another app version", WorksOffer.menuEntry(good(), "0.1.9"));
+        WorksRun crashed = good();
+        crashed.crashed = true;
+        assertFalse(WorksOffer.menuEntry(crashed, APP));
+        WorksRun short_ = good();
+        short_.aliveS = WorksRun.GOOD_ALIVE_S - 1;
+        assertFalse(WorksOffer.menuEntry(short_, APP));
+        // what keeps the quiet line away does not touch the menu: a phone on the list, a stale list, "Not now", an opened report
+        assertFalse(offer(NOW - DAY, LIST, "SM8750", "adreno 830", "ios26", good(), "", ""));
+        assertFalse(offer(0, null, "SM8650", "Adreno (TM) 750", "ios26", good(), "", ""));
+        assertFalse(offer(NOW - DAY, LIST, "SM8650", "Adreno (TM) 750", "ios26", good(), APP, ""));
+        assertFalse(offer(NOW - DAY, LIST, "SM8650", "Adreno (TM) 750", "ios26", good(), "", APP));
+        assertTrue(WorksOffer.menuEntry(good(), APP));
+        assertEquals("Send a works report", WorksOffer.MENU_ITEM);
     }
 
     @Test

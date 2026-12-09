@@ -49,7 +49,7 @@ test_T25() {
   assert_contains "$OUT" "device e3q soc SM8650"
   # a refusal prints one line and no rows
   pf_fresh
-  pf_fault model
+  pf_fault device
   run_pf
   assert_rc 2
   assert_eq 1 "$(wc -l < "$OUTF" | tr -d ' ')"
@@ -68,10 +68,8 @@ reg T-25 preflight_good_phone_and_no_writes
 test_T26() {
   # <fault id>@<words the refusal must contain>
   cat > "$TW/faults" <<'EOF'
-model@unsupported phone model
-nomodel@model unknown
-device@device e3q
-soc@SoC SM8650
+device@port.conf is for another phone
+soc@port.conf is for another phone
 abi@session ABI 2
 notlisted@not named in runtime.sha256
 notexec@not executable
@@ -171,8 +169,8 @@ reg T-26 preflight_each_fault
 test_T27() {
   # <fault that must be reported>@<fault that comes later>@<words of the first refusal>
   cat > "$TW/pairs" <<'EOF'
-abi@model@session ABI 2
-model@noruntime@unsupported phone model
+abi@device@session ABI 2
+device@noruntime@port.conf is for another phone
 notexec@rtchanged@not executable
 rtunlisted@imgid@does not list
 imgid@noresetprop@changed since

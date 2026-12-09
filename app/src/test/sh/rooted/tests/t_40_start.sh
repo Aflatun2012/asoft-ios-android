@@ -2,12 +2,12 @@
 # Written so that they run both against the stubs (tests/stubs/) and against the real session and return
 # scripts: a helper breaks the phone through the stub's fixture or through a real fault, whichever applies.
 
-# fault_preflight: make the session script's preflight refuse (stub: its fixture; real script: an unsupported model)
+# fault_preflight: make the session script's preflight refuse (stub: its fixture; real script: a phone the stage's port.conf is not for)
 _fault_preflight() {
   if session_is_stub; then
     printf 'refuse the stub says no\n' > "$TD/stub_preflight"
   else
-    set_prop ro.product.model SM-G991B
+    set_prop ro.product.device e3q
   fi
 }
 

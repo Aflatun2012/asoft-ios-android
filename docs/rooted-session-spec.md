@@ -59,10 +59,7 @@ R-1.6 Shell and phone pitfalls found on the phone. Each is a rule; the reason is
 21. R-1.6.21 A command that asks a service or runs another program can hang, above all while the framework is down: `settings`, `am`, `service`, `lshal`, `vdc`, `wifictl`, a one-shot `getevent -pl`, the engine's `--help`. Each is run under `timeout` (10 s unless a requirement names another bound; `getevent -pl`: 5 s), and a timeout counts as that command's failure or empty answer. The streaming `getevent -lq` of a key reader is the one exception (it runs for the whole session).
 22. R-1.6.22 Android's `tr` (toybox 0.8.13 on the S25 Ultra) takes a single octal escape in a set (`\0`, `\11`) but makes no range of two: given `-c '\11\12\40-\176\200-\377'` it kept only the space, `1`, `2` and `-`, so the `outcome` row of `status` and every row of `logs` and `logfile` read as question marks on the phone (seen 2026-11-27; GNU and busybox `tr` take that set). A set for `tr` therefore has ranges of literal bytes only; bytes above 127 are handed over as bytes (`$(printf '\200-\377')`), never as escapes.
 
-R-1.7 The supported phones: one block in `asoft_session.sh`, between the two comment lines `# DEVICES-BEGIN` and `# DEVICES-END`, and nowhere else in the scripts. One line per phone: `<model prefix> <device> <SoC>`. Exactly these two:
-- `SM-S928 e3q SM8650` (S24 Ultra)
-- `SM-S938 pa3q SM8750` (S25 Ultra)
-The app's `RootedDevice` mirrors the block; a test compares the two. A phone is supported when `ro.product.model` starts with a prefix and `ro.product.device` and `ro.soc.model` equal that line's device and SoC.
+R-1.7 Removed 2026-12-09. The scripts keep no list of phones (it was a block between `# DEVICES-BEGIN` and `# DEVICES-END`). A phone is accepted by the stage's `port.conf` alone: `pf_port` (R-15.3) compares the file's `port.device` and `port.soc` with `ro.product.device` and `ro.soc.model`. The app decides which phones it offers from the ports it has (the build's, and the one read from GitHub), and writes the file for the phone it runs on.
 
 R-1.8 Constants used everywhere.
 
@@ -232,7 +229,7 @@ R-5.1 The preflight is `asoft_session.sh --preflight <xnuhost> <abi> <render>`. 
 
 R-5.2 Arguments and user. (1) arguments as in R-4.7; the ABI must equal `1`, else refuse (the runtime's session ABI is another than this app's; update the older of the two). (2) Uid 0 (not in test mode) and `sha256sum` exists.
 
-R-5.3 Phone. `ro.product.model`, `ro.product.device`, `ro.soc.model` against the block R-1.7. A phone with a supported prefix but another device or SoC: refuse, naming the phone's device and SoC. Any other model: refuse, naming the model (or unknown) and saying which are supported.
+R-5.3 Phone. `ro.product.model`, `ro.product.device` and `ro.soc.model` go into the answer's row (R-5.18). Whether this is the phone the stage's `port.conf` is for is `pf_port`'s check (R-15.3); there is no list of phones (R-1.7).
 
 R-5.4 Our stage. `bin/asoft_session.sh` and `bin/asoft_return.sh` are regular files, root's, executable. The stage and `bin` are real directories and root's. `bin/boot.path` is not a requirement here (R-6.24).
 
@@ -683,7 +680,7 @@ T-02 Given each script / when `sh -n` under dash and bash / then syntax is clean
 T-03 Given the three scripts / when the text between `# LAYER-BEGIN` and `# LAYER-END` is compared / then it is identical; and outside the block no line calls `setprop`, `resetprop`, `kill`, `mount`, `sleep`, `reboot`, `nsenter`, `unshare`, `setsid`, `renice` (a lint over code lines, comments excepted).
 T-03t Given the scripts and the launcher / then no code line gives `tr` a range that starts at an octal escape (R-1.6.22); and given a `return.outcome` line with a tab, a two-byte character, a control byte, a CR and a DEL / then the `outcome` row keeps the tab and the two bytes and has `?` for each of the other three.
 T-04 Given each script / when grepped / then no special builtin (`:` `.` `eval` `exec` `set` `shift` `unset` `trap`) has a redirection except `trap '' HUP PIPE`-style lines and `exec` forms listed in R-6.31 / R-6.17; no `echo -n`, `echo -e`, `[[`, `local`, arrays; no `tr ... < /proc/`.
-T-05 Given `asoft_session.sh` / when the block between `# DEVICES-BEGIN` and `# DEVICES-END` is read / then it holds exactly the two lines of R-1.7 and nothing else.
+T-05 Given the scripts / when they are read / then none has a `DEVICES-BEGIN` block or a `devices_list`, and none names a phone.
 T-06 Given a sparse image file of 3 GiB and a `statfs` of 3000000 blocks of 4096 / when the preflight runs / then size and free-space comparisons are right (no 32-bit wrap).
 
 ### Launcher (against a fake layout)
@@ -1039,7 +1036,7 @@ R-14.11 Tests (added to section 10).
 
 Decided with work package D2 of the device-ports plan, 2026-11-25. The scripts no longer name a node, a service or a
 package that belongs to one make of phone: they read it from one flat file, `port.conf`, which the app writes for the
-phone it runs on. The only list of phones that stays in a script is the one of R-1.7 (D1). Where this section and an
+phone it runs on. No script keeps a list of phones (R-1.7 was removed 2026-12-09). Where this section and an
 earlier rule differ, this section holds; the rules it does not name stay as they are. The file's other keys (the
 panel, thermal, battery, brightness, sensor, touch, haptics, GPU device, Bluetooth, Wi-Fi and modem tables) belong to
 the engine; the scripts check that those lines are well formed, copy them on, and never act on them.
@@ -1147,8 +1144,7 @@ one line. One line says which file was read and what was taken from it.
   only for this package. Not there or empty: that check is not made.
 - `clocks.cpu_limit_dir`, `clocks.gpu_cap`, `gpu.sysfs`: R-15.6.
 
-R-15.9 Names. No script names a node, service, package or interface that belongs to one make of phone, except: the list
-of R-1.7; the names of files inside the folders the port file gives (`cpufreq_max_limit`, `cpufreq_min_limit`,
+R-15.9 Names. No script names a node, service, package or interface that belongs to one make of phone, except: the names of files inside the folders the port file gives (`cpufreq_max_limit`, `cpufreq_min_limit`,
 `limit_stat`, `max_gpuclk`, `gpu_available_frequencies`, `thermal_pwrlevel`); the generic kernel and Android names the
 searches rest on (`/sys/devices/system/cpu/cpufreq/policy*`, `media.tuner`, the words `hwcomposer`, `display.composer`
 and `graphics.composer`, the control file `softdog_nodes`); and the log filter of R-7.13, which only decides what the

@@ -302,8 +302,8 @@ Tests: with a fake `Looker`: the order, each folder once, a PATH with empty part
 PATH, only an app, only a file, nothing; `oneLine()` for each shape; the two constant lists as given above.
 
 ## 4. `RootedDevice`: which phones the mode is offered on
-The specification's R-1.7 has the table (the session script checks the same again as root): model prefix, device,
-SoC. Here it also carries the phone's name for the screen.
+The table is the ports' `[match]` (model prefix, device, SoC); the session script no longer keeps a copy (R-1.7), root checks
+the stage's `port.conf` against the phone (R-15.3). Here it also carries the phone's name for the screen.
 
 The app calls:
 ```java

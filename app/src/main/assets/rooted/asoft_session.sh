@@ -914,19 +914,6 @@ WD_ITEMS=
 PF_ROWS=
 PF_MODE=pre
 
-# The supported phones (R-1.7): "<model prefix> <device> <SoC>", one per line. The lines between the two
-# marker comments are the whole list; nothing else in the scripts names a phone.
-devices_list() {
-  cat <<'EOF'
-# DEVICES-BEGIN
-SM-S928 e3q SM8650
-SM-S948 m3q SM8850
-SM-S931 pa1q SM8750
-SM-S938 pa3q SM8750
-# DEVICES-END
-EOF
-}
-
 # write_mark <file>: write the epoch into a mark of control/ and read it back; fails when it cannot be written
 write_mark() {
   wm_v=$(now)
@@ -1329,22 +1316,12 @@ port_prepare_wd() {
   return 0
 }
 
+# pf_phone: the phone's own facts for the answer's row. Whether the phone is the one the stage's port.conf is for is
+# pf_port's check (device and SoC); no list of phones is kept here (R-1.7).
 pf_phone() {
   pf_model=$(getprop ro.product.model)
   pf_dev=$(getprop ro.product.device)
   pf_soc=$(getprop ro.soc.model)
-  pf_verdict=$(devices_list | awk -v m="$pf_model" -v d="$pf_dev" -v s="$pf_soc" '
-    /^#/ { next }
-    {
-      sup = sup (sup == "" ? "" : ", ") $1 " " $2 " " $3
-      if (m != "" && index(m, $1) == 1) { pre = 1; if (d == $2 && s == $3) ok = 1 }
-    }
-    END { if (ok) print "ok"; else if (pre) print "dev"; else print "model " sup }')
-  case $pf_verdict in
-    ok) ;;
-    dev) pf_refuse "this phone is not supported: model ${pf_model:-unknown} has device ${pf_dev:-unknown} and SoC ${pf_soc:-unknown}, a combination this build has no profile for" ;;
-    *) pf_refuse "unsupported phone model ${pf_model:-unknown}; supported (model prefix, device, SoC): ${pf_verdict#model }" ;;
-  esac
   pf_row "model $pf_model device $pf_dev soc $pf_soc"
 }
 

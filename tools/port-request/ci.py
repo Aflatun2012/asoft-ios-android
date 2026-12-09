@@ -118,9 +118,10 @@ def shown(paths):
 
 # ---- check-pr ----
 
+BUNDLE = "ports/bundle.json"
 MAY_HOLD = ("A port request's pull request adds one file, %s, and may also carry the port written from it, "
-            "ports/device/<maker>/<device>/port.toml of the same maker and device. Anything else belongs in a pull "
-            "request of its own." % decode.PATH_SHAPE)
+            "ports/device/<maker>/<device>/port.toml of the same maker and device, with ports/bundle.json made again by "
+            "tools/ports-bundle.py. Anything else belongs in a pull request of its own." % decode.PATH_SHAPE)
 
 
 def check_pr(repo, changes):
@@ -153,7 +154,12 @@ def check_pr(repo, changes):
     port = "ports/device/%s/%s/port.toml" % (m.group(1), m.group(2)) if m else None
     others = [(letter, p) for letter, p in changes if p != request]
     ports = [p for letter, p in others if p == port and letter in "AM"]
-    rest = [p for letter, p in others if not (p == port and letter in "AM")]
+    # the bundle of the repository's ports (tools/ports-bundle.py) changes with the port file it carries
+    bundle = [p for letter, p in others if p == BUNDLE and letter == "M"] if ports else []
+    rest = [p for letter, p in others if not (p == port and letter in "AM") and not (p == BUNDLE and bundle)]
+    if bundle:
+        lines.append("note: the pull request also changes %s, as the port file's change needs; it is made by "
+                     "tools/ports-bundle.py" % BUNDLE)
     if ports:
         lines.append("note: the pull request also %s the port file %s; it is reviewed and tested as any port, not by this "
                      "check" % ("adds" if ("A", port) in others else "changes", port))

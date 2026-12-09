@@ -146,34 +146,22 @@ public class RootedScriptTest {
     }
 
     @Test
-    public void thePhonesTheSessionScriptListsAreTheOnesTheAppOffers() throws IOException {
-        String t = text("asoft_session.sh");
-        int from = t.indexOf("# DEVICES-BEGIN");
-        int to = t.indexOf("# DEVICES-END");
-        assertTrue("asoft_session.sh has no DEVICES-BEGIN / DEVICES-END block", from >= 0 && to > from);
-        List<String> block = new ArrayList<>();
-        for (String line : t.substring(t.indexOf('\n', from) + 1, to).split("\n")) {
-            String l = line.trim();
-            if (!l.isEmpty() && !l.startsWith("#")) {
-                block.add(l);
-            }
+    public void noScriptKeepsAListOfPhones() throws IOException {
+        // a phone is accepted by the stage's port.conf alone (pf_port): the scripts name no phone
+        for (String n : new String[] {"asoft_session.sh", "asoft_root.sh", "asoft_return.sh", "asoft_dev.sh"}) {
+            String t = text(n);
+            assertFalse(n + " still has a phone list block", t.contains("DEVICES-BEGIN") || t.contains("DEVICES-END"));
+            assertFalse(n + " still has devices_list", t.contains("devices_list"));
         }
-        // the list comes from the port files (ports/device/*/*/port.toml, read the way the app reads them); a port that
-        // is added or changed there needs this block changed to the same lines
+        // the app's gate says yes to exactly the phones of the ports it has
         PortCatalog ports = PortCatalog.builtin();
         assertEquals(ports.problems.toString(), 0, ports.problems.size());
-        assertEquals("the block between DEVICES-BEGIN and DEVICES-END must be the port files' phones", ports.devicesBlock(), block);
-        // and the app's gate says yes to exactly those
         for (PortFile port : ports.ports) {
             for (String prefix : port.modelPrefixes) {
                 assertNull(RootedDevice.whyNot(new RootedDevice.Phone(prefix + "B", port.device, port.soc)));
                 assertNotNull(RootedDevice.whyNot(new RootedDevice.Phone(prefix + "B", port.device, "SM0000")));
                 assertNotNull(RootedDevice.whyNot(new RootedDevice.Phone(prefix + "B", "other", port.soc)));
             }
-        }
-        // the block is nowhere else in the scripts
-        for (String n : new String[] {"asoft_root.sh", "asoft_return.sh", "asoft_dev.sh"}) {
-            assertFalse(n, text(n).contains("DEVICES-BEGIN"));
         }
     }
 

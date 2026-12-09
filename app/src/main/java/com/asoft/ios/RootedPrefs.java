@@ -6,8 +6,8 @@ import android.content.SharedPreferences;
 /**
  * What the rooted mode keeps on the phone, in its own preferences file: that root was allowed once, iOS 27's start
  * mode, the app version whose warnings the user has read, what the next start takes (the render size, the frame rate,
- * the frame counter, the mobile network), the marker of the image set root last listed, and a started session that nothing has accounted for
- * yet (RootedReturnNote).
+ * the frame counter, the mobile network), the marker of the image set root last listed, a started session that nothing has accounted for
+ * yet (RootedReturnNote), and when a session was last started and the how-did-it-go report last opened (PortStatusReport).
  */
 final class RootedPrefs {
     private final SharedPreferences p;
@@ -41,7 +41,25 @@ final class RootedPrefs {
 
     /** Written at once: the app is ended seconds after a start. */
     void sessionStarted(int bootCount, long epochSeconds) {
-        p.edit().putInt("session_boot", bootCount).putLong("session_at", epochSeconds).remove("session_inplace").commit();
+        p.edit().putInt("session_boot", bootCount).putLong("session_at", epochSeconds).putLong("last_start_at", epochSeconds)
+                .remove("session_inplace").commit();
+    }
+
+    /**
+     * When a rooted session was last started on this phone, in epoch seconds; 0 = never. Kept after the session is accounted
+     * for (sessionSaid), and also when the start failed: the how-did-it-go report is for both.
+     */
+    long lastStartAt() {
+        return p.getLong("last_start_at", 0);
+    }
+
+    /** When the how-did-it-go report was last opened on GitHub, in epoch seconds; 0 = never. */
+    long reportedAt() {
+        return p.getLong("reported_at", 0);
+    }
+
+    void setReported(long epochSeconds) {
+        p.edit().putLong("reported_at", epochSeconds).apply();
     }
 
     /** Android's framework came up again in the same boot: that session came back in place. */

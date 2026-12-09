@@ -900,6 +900,10 @@ final class HostedPanel extends LinearLayout {
             m.getMenu().add(0, 3, 0, SmallWindow.menuItem(HostedPrefs.smallWindow(activity)));
         }
         m.getMenu().add(0, 6, 0, HostedData.sizeMenu(HostedPrefs.dataGib(activity)));
+        // the works report, whenever a good run of this app version is kept: the quiet line has stricter rules
+        if (WorksOffer.menuEntry(WorksReport.run(activity, WorksReport.guestKey(HostedService.OS)), WorksReport.version(activity))) {
+            m.getMenu().add(0, 10, 0, WorksOffer.MENU_ITEM);
+        }
         // (nothing to erase, or a setup making the files: no erase)
         if (dataThere && !setupRuns()) {
             m.getMenu().add(0, 1, 0, "Erase the iPhone…");
@@ -911,6 +915,7 @@ final class HostedPanel extends LinearLayout {
                 case 4: switchMode(kept); break;
                 case 5: activity.startActivity(new Intent(activity, RootedActivity.class)); break;
                 case 6: chooseDataSize(); break;
+                case 10: WorksReport.show(activity, HostedService.OS, this::showWorks); break;
                 default: askErase();
             }
             return true;

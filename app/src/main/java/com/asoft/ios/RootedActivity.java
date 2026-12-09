@@ -3,13 +3,16 @@ package com.asoft.ios;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -53,6 +56,9 @@ public class RootedActivity extends Activity {
     private String shownKey = "";
     private ProgressBar bar;
     private TextView barText;
+    /** What "Check for a port" is doing or found, shown on the page of a phone with no port; null before it was asked. */
+    private String portCheckNote;
+    private boolean portChecking;
     private final RootedJob.Listener listener = this::render;
 
     @Override
@@ -211,6 +217,27 @@ public class RootedActivity extends Activity {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(Ui.link(this, "‹ Home", Ui.LINK, v -> finish()));
+        if (PortStatusReport.menuEntry(prefs.lastStartAt())) {
+            // the corner menu, as the cards' on home: a session was started here at least once, so how it went can be reported
+            top.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1f));
+            TextView more = new TextView(this);
+            more.setText("⋯");
+            more.setTextSize(22);
+            more.setTextColor(Ui.DIM);
+            more.setGravity(Gravity.CENTER);
+            more.setContentDescription("More");
+            more.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff), null, Ui.round(this, Color.WHITE, 20)));
+            more.setOnClickListener(v -> {
+                PopupMenu m = new PopupMenu(this, more, Gravity.END);
+                m.getMenu().add(0, 1, 0, PortStatusReport.MENU_ITEM);
+                m.setOnMenuItemClickListener(i -> {
+                    report();
+                    return true;
+                });
+                m.show();
+            });
+            top.addView(more, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        }
         box.addView(top, new LinearLayout.LayoutParams(-1, -2));
         TextView t = text("iOS 27", 25, Ui.TEXT);
         t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
@@ -373,7 +400,46 @@ public class RootedActivity extends Activity {
         note(why, Ui.DIM);
         note("The rooted mode needs the runtime's profile of the phone: the clocks, the panel, the touch and the heat limits are "
                 + "different on every model. Nothing was changed on this phone.", Ui.DIM);
-        actions(Ui.capsule(this, StartChoice.REQUEST_PORT, false, v -> PortRequestFlow.forNewPort(this)));
+        if (portCheckNote != null) {
+            note(portCheckNote, Ui.TEXT);
+        }
+        // a port may have come to GitHub since this app was built: one plain read of ports/bundle.json, no data about the phone
+        actions(Ui.capsule(this, StartChoice.REQUEST_PORT, false, v -> PortRequestFlow.forNewPort(this)),
+                Ui.capsule(this, portChecking ? "Reading GitHub…" : PortBundle.CHECK_BUTTON, true, v -> checkForPort()));
+    }
+
+    /** "Check for a port": reads ports/bundle.json from GitHub (off the UI thread), then draws the page again with what it found. */
+    private void checkForPort() {
+        if (portChecking) {
+            return;
+        }
+        portChecking = true;
+        portCheckNote = null;
+        shownKey = "";
+        render(RootedJob.state());
+        final android.content.Context app = getApplicationContext();
+        final String version = UpdateCheck.version(this);
+        new Thread(() -> {
+            PortBundleStore.Answer r = PortBundleStore.fetch(app, version);
+            String words = PortBundle.checkWords(r.reached, r.parsed, PortCatalog.current(), RootedDevice.here());
+            runOnUiThread(() -> {
+                portChecking = false;
+                portCheckNote = words;
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                shownKey = "";
+                render(RootedJob.state());
+            });
+        }, "port-bundle").start();
+    }
+
+    /** The questions of the "how did it go" report; the page is drawn again after it was opened on GitHub (its quiet line goes). */
+    private void report() {
+        RootedReportDialog.show(this, () -> {
+            shownKey = "";
+            render(RootedJob.state());
+        });
     }
 
     /** A port its maintainer marked as needing an update: the reason, and the request for the update; nothing starts. */
@@ -498,6 +564,11 @@ public class RootedActivity extends Activity {
             }
         }
 
+        // one quiet line, no pop-up: a session was started since the last report and none is open now
+        if (PortStatusReport.quietLine(prefs.lastStartAt(), prefs.reportedAt(), st.sessionOpen)) {
+            box.addView(Ui.link(this, PortStatusReport.QUIET_LINE, Ui.LINK, v -> report()), Ui.top(dp(8)));
+        }
+
         startSettings(st.sessionOpen);
 
         TextView h = text("On this phone", 13, Ui.DIM);
@@ -510,6 +581,8 @@ public class RootedActivity extends Activity {
         PortFlags portFlags = RootedDevice.flagsHere();
         if (portFlags != null) {
             row(g, "Port", StartChoice.portNote(portFlags), portFlags.port.name + ", " + portFlags.port.tier, null);
+            row(g, "Port from", "", portFlags.port.fromGithub() ? "GitHub, " + StartChoice.fetchedDate(portFlags.port.fetchedAt)
+                    + ", revision " + portFlags.port.revision : "This app", null);
         }
         row(g, "iOS image set", ck.image == null ? "The image set is the one the iOS 27 panel's setup made. "
                 + "Not ready: run that setup first." : "", ck.image == null ? "Not ready"

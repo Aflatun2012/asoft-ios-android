@@ -13,6 +13,17 @@ import java.util.List;
 final class WorksOffer {
     private WorksOffer() {}
 
+    /** The card menus' entry (every system's, iOS 27's panel too). */
+    static final String MENU_ITEM = "Send a works report";
+
+    /**
+     * Whether a system's menu has "Send a works report": a good run of this app version is kept, and nothing else: not the
+     * tested-phones list, its age, or an earlier "Not now" or opened report (those only decide the quiet line, {@link #offer}).
+     */
+    static boolean menuEntry(WorksRun run, String app) {
+        return run != null && run.good(app);
+    }
+
     /** How old the fetched list may be. */
     static final long LIST_MAX_AGE_MS = 7 * 24 * 3600_000L;
 

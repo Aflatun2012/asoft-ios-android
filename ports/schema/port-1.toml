@@ -137,6 +137,15 @@ type     = "string"
 min      = 5
 max      = 200
 
+# the number of this version of the file; a maintainer raises it when the file changes for phones that already have it. A port
+# that the app read from GitHub (ports/bundle.json) replaces the same folder's port that came with the app only when its
+# revision is higher. Default 1 (the app reads a file without the key as revision 1).
+[port.revision]
+type     = "int"
+min      = 1
+max      = 100000
+default  = 1
+
 # the layer files this phone takes values from, each as the file's path under ports/ without .toml, at most one of each
 # kind; the vendor layer wins over the SoC layer, the SoC layer over the GPU layer, and so on (the phone's own file wins over all)
 [port.uses]
