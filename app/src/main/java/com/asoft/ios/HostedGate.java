@@ -31,7 +31,9 @@ import java.util.regex.Pattern;
  *   app's A#148/A#160 finding), and xnuhost keeps its RAM memfd open (its task processes map it); 5.10 and newer take it.
  * - Adreno: drm2kgsl, the guest's GPU layer, speaks KGSL only. Mali and Xclipse have no path.
  * - Memory: the S25 Ultra (12 GB, MemTotal 10,513 MiB) ran a 4096 MiB guest with MemAvailable 1.0-1.8 GB; One UI and the system
- *   took MemTotal - MemAvailable = 4,969 MiB before the guest started. An 8 GB phone is not tried.
+ *   took MemTotal - MemAvailable = 4,969 MiB before the guest started. An 8 GB phone is not tried, so less memory than that
+ *   estimate is a caution on the card and a smaller iOS memory ({@link #ramFor}), not a refusal: nothing was measured that says
+ *   such a phone cannot run it.
  */
 final class HostedGate {
     private HostedGate() {}
@@ -48,6 +50,14 @@ final class HostedGate {
     /** The phone's total memory (ActivityManager's totalMem) iOS 27 at its default guest RAM needs, in bytes. */
     static long ramFloorBytes() {
         return (ANDROID_BASELINE_MIB << 20) + HostedPrefs.needBytes(HostedPrefs.DEFAULT_RAM_MIB);
+    }
+
+    /**
+     * The guest RAM (MiB) a phone with @totalBytes of memory starts with while no other is chosen: the default where the estimate
+     * fits, the smallest choice below it. 0 (unknown) counts as fitting. 3072 has not been run on any phone.
+     */
+    static int ramFor(long totalBytes) {
+        return totalBytes <= 0 || totalBytes >= ramFloorBytes() ? HostedPrefs.DEFAULT_RAM_MIB : HostedPrefs.RAM_CHOICES_MIB[0];
     }
 
     /** Dev builds: checks named in files/hosted27/dev-gate.txt are skipped (see {@link #skips}). */
@@ -119,14 +129,15 @@ final class HostedGate {
                         + MIN_KERNEL_MAJOR + "." + MIN_KERNEL_MINOR + " or newer).");
             }
         }
-        if (!f.skip.contains("ram") && f.totalRamBytes < ramFloorBytes()) {
-            v.reasons.add(String.format(Locale.ROOT, "iOS 27 needs a phone with at least %.1f GB of memory (%d GB for iOS 27 and about %d GB for"
-                            + " Android beside it); this one has %.1f GB.", ramFloorBytes() / 1e9, HostedPrefs.DEFAULT_RAM_MIB / 1024,
-                    ANDROID_BASELINE_MIB / 1000, f.totalRamBytes / 1e9));
-        }
         if (v.ok() && !modelOk(f.model)) {
             v.note = "Not tested on this phone model yet: iOS 27 has only been run on the Galaxy S25 Ultra"
                     + (f.model.isEmpty() ? "." : " (this is a " + f.model + ").");
+        }
+        if (v.ok() && !f.skip.contains("ram") && f.totalRamBytes < ramFloorBytes()) {
+            String low = String.format(Locale.ROOT, "This phone has %.1f GB of memory; iOS 27 has only been run with %.1f GB or more."
+                            + " iOS gets %d GB here instead of %d, and Android may still close it.", f.totalRamBytes / 1e9,
+                    ramFloorBytes() / 1e9, HostedPrefs.RAM_CHOICES_MIB[0] / 1024, HostedPrefs.DEFAULT_RAM_MIB / 1024);
+            v.note = v.note == null ? low : v.note + "\n" + low;
         }
         return v;
     }

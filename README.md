@@ -29,7 +29,7 @@ repository contain no Apple files.
 | **iOS 16** | 64-bit Android 10 or newer. No GPU needed. 6 GB of RAM or more is comfortable; 4 GB phones run it, slowly. | about 26.5 GB | about 6.5 GB, and about 4 GB for its save |
 | **iOS 26** | the same, plus a GPU that passes the app's GPU check, and 7 GB of RAM or more (12 GB is comfortable) | about 48 GB | about 12 GB |
 | **watchOS** | the same GPU check as iOS 26, and 5 GB of RAM or more | about 20 GB | about 4 GB |
-| **iOS 27** (native, experimental) | a Snapdragon phone: an Adreno GPU on Linux kernel 5.10 or newer, and 12 GB of RAM (the app asks for 10.1 GB). Android's limit on child processes has to be lifted; the app shows how. With root: a phone that has a port. | about 25 GB | about 18 GB, and iOS's own data (about 2 GB at first) |
+| **iOS 27** (native, experimental) | a Snapdragon phone: an Adreno GPU on Linux kernel 5.10 or newer, and 12 GB of RAM is what it was run with. A phone with less starts with a note and 3 GB for iOS instead of 4; that was not tried. Android's limit on child processes has to be lifted; the app shows how. With root: a phone that has a port. | about 25 GB | about 18 GB, and iOS's own data (about 2 GB at first) |
 
 - The GPU check runs before anything is downloaded and takes about 10 seconds. It says plainly whether
   iOS 26 and watchOS will run on your phone, will never run on it, or are not supported on it yet.

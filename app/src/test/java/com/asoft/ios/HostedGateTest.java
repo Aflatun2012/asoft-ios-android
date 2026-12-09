@@ -83,18 +83,19 @@ public class HostedGateTest {
     }
 
     @Test
-    public void theGalaxyS9PlusIsRefusedForItsCpuItsGpuAndItsMemory() {
+    public void theGalaxyS9PlusIsRefusedForItsCpuAndItsGpu() {
         HostedGate.Verdict v = HostedGate.decide(s9plus());
         assertFalse(v.ok());
         assertEquals(Arrays.asList(
                 "This phone's CPU has no pointer authentication (Armv8.3 and newer cores have it); iOS 27 needs it.",
-                "iOS 27 only runs on phones with a Qualcomm Adreno GPU for now; this phone has a Mali GPU.",
-                "iOS 27 needs a phone with at least 10.1 GB of memory (4 GB for iOS 27 and about 5 GB for Android beside it); this one has 6.0 GB."),
+                "iOS 27 only runs on phones with a Qualcomm Adreno GPU for now; this phone has a Mali GPU."),
                 v.reasons);
         // a Mali phone's kernel is not judged: the GPU reason says it all
         assertFalse(v.problem().contains("kernel"));
         // one line a reason on the panel
-        assertEquals(3, v.problem().split("\n").length);
+        assertEquals(2, v.problem().split("\n").length);
+        // its 6 GB is no reason of its own, and a phone that is out gets no caution
+        assertNull(v.note);
     }
 
     @Test
@@ -214,13 +215,30 @@ public class HostedGateTest {
         // the S25 Ultra's 10,513 MiB is above it by about 900 MiB; an 8 GB phone (7.4 GB) and a 10 GB one (9.4 GB) are not
         HostedGate.Facts f = s25();
         assertTrue(HostedGate.decide(f).ok());
+        // below the estimate a phone is let in with a caution and the smallest iOS memory: nothing measured says it cannot run
         f.totalRamBytes = 7_400 * MIB;
-        assertEquals("iOS 27 needs a phone with at least 10.1 GB of memory (4 GB for iOS 27 and about 5 GB for Android beside it);"
-                + " this one has 7.8 GB.", HostedGate.decide(f).problem());
+        HostedGate.Verdict low = HostedGate.decide(f);
+        assertTrue(low.ok());
+        assertEquals("This phone has 7.8 GB of memory; iOS 27 has only been run with 10.1 GB or more. iOS gets 3 GB here instead of 4,"
+                + " and Android may still close it.", low.note);
+        assertEquals(3072, HostedGate.ramFor(f.totalRamBytes));
         f.totalRamBytes = HostedGate.ramFloorBytes() - 1;
-        assertFalse(HostedGate.decide(f).ok());
+        assertTrue(HostedGate.decide(f).ok());
+        assertNotNull(HostedGate.decide(f).note);
+        assertEquals(3072, HostedGate.ramFor(f.totalRamBytes));
         f.totalRamBytes = HostedGate.ramFloorBytes();
         assertTrue(HostedGate.decide(f).ok());
+        assertNull(HostedGate.decide(f).note);
+        assertEquals(4096, HostedGate.ramFor(f.totalRamBytes));
+        assertEquals(4096, HostedGate.ramFor(0));
+        // another model below the estimate carries both cautions, the model's first
+        f.totalRamBytes = 7_400 * MIB;
+        f.model = "SM-S928B";
+        String both = HostedGate.decide(f).note;
+        assertTrue(both, both.startsWith("Not tested on this phone model yet") && both.contains("\nThis phone has 7.8 GB"));
+        // a phone that is out for another reason gets no caution
+        f.gpu = HostedGate.GPU_MALI;
+        assertNull(HostedGate.decide(f).note);
     }
 
     @Test

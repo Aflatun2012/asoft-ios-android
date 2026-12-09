@@ -29,8 +29,20 @@ final class HostedPrefs {
         return DEFAULT_RAM_MIB;
     }
 
+    /** The chosen guest RAM; while none is chosen, what the phone's memory gets ({@link HostedGate#ramFor}). */
     static int ramMiB(Context c) {
-        return clampRam(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_RAM, DEFAULT_RAM_MIB));
+        int chosen = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_RAM, 0);
+        if (chosen != 0) {
+            return clampRam(chosen);
+        }
+        long total = 0;
+        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        if (am != null) {
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            total = mi.totalMem;
+        }
+        return HostedGate.ramFor(total);
     }
 
     static void setRamMiB(Context c, int mib) {
