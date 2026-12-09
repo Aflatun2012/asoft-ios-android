@@ -1722,9 +1722,6 @@ step_one() {
   done
   # why the last session came back is that session's (R-7.40a): a new session starts without it
   rm -f "$STAGE/return.cause"
-  # the last return's CPU limit watch (R-7.43) ends before the baseline reads the clocks; its pid file goes with
-  # the folder
-  kill_by_file "$CONTROL/cpufree.pid" --cpu-free
   rm -rf "$SESS" "$CONTROL"
   # the Data store is the app's own folder (R-14.1): never made or changed here
   s1_list="$CONTROL/base $CONTROL/keys $SESS/tmp"

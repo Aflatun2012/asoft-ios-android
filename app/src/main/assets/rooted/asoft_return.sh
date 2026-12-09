@@ -10,8 +10,6 @@
 #   asoft_return.sh [who]          the return itself; who only goes into the log
 #   asoft_return.sh reboot         a straight restart of the phone
 #   asoft_return.sh --guard <tok>  the return's own guard: restarts the phone when the return hangs
-#   asoft_return.sh --cpu-free <tok> <dir>
-#                                  after a return: frees the port's CPU limit again while the phone is cool
 #
 # Every exit is one of: finished in place, the reboot procedure (exit 1), or a named early exit.
 umask 077
@@ -912,10 +910,8 @@ CG=$TR$CGL
 MODE=return
 WHO=manual
 GTOKEN=
-CF_DIR=
 case ${1:-} in
   --guard) MODE=guard; GTOKEN=${2:-} ;;
-  --cpu-free) MODE=cpufree; GTOKEN=${2:-}; CF_DIR=${3:-} ;;
   'reboot') MODE=reboot; WHO=reboot ;;
   '') ;;
   *) WHO=$1 ;;
@@ -937,10 +933,6 @@ fi
 trap '' HUP PIPE
 if [ "$MODE" = guard ] && [ -z "$GTOKEN" ]; then
   printf '%s\n' "asoft_return.sh: --guard needs a token"
-  exit 3
-fi
-if [ "$MODE" = cpufree ] && [ -z "$GTOKEN" ]; then
-  printf '%s\n' "asoft_return.sh: --cpu-free needs a token"
   exit 3
 fi
 
@@ -1146,84 +1138,6 @@ run_guard() {
     nap 2
     g_total=$((g_total + 2))
   done
-}
-
-# ---- the CPU limit after the return (R-7.43) ----------------------------------------------------
-# One UI's limiter writes the port's cpufreq_max_limit again within a minute of a return and keeps that value on a
-# cool phone: the Galaxy S25 Ultra held 2.84 GHz at thermal status 0 after the returns of 2026-12-01, 12-06 and
-# 12-07, until -1 was written by hand (nothing capped it again then). A short-lived helper looks five times and
-# frees the limit while Android's thermal status is 0; on a warm phone it leaves the limiter alone.
-
-# arm_cpu_free: start the helper after a return in place (never a reason to stop). A helper of an earlier return
-# is ended first by its pid file; the token in control/cpufree.token is the new helper's leave to run.
-arm_cpu_free() {
-  [ -n "$CK_CPU" ] || return 0
-  [ -f "$TR$CK_CPU/cpufreq_max_limit" ] || return 0
-  kill_by_file "$CTL/cpufree.pid" --cpu-free
-  af_tok="$$.$(now)"
-  put1 "$CTL/cpufree.token" "$af_tok" || return 0
-  if [ -n "$BB" ]; then
-    a_spawn cpu-free -- "$BB" setsid "$SH" "$STAGE/bin/asoft_return.sh" --cpu-free "$af_tok" "$CK_CPU"
-  else
-    a_spawn cpu-free -- "$SH" "$STAGE/bin/asoft_return.sh" --cpu-free "$af_tok" "$CK_CPU"
-  fi
-  say "cpu limit watch started: $CK_CPU/cpufreq_max_limit is freed again 1, 3, 5, 7 and 10 min from now if it is capped while the thermal status is 0"
-  return 0
-}
-
-# cf_thermal: CF_TS is Android's thermal status (0 none ... 6 shutdown) from dumpsys, empty when it cannot be read
-cf_thermal() {
-  CF_TS=$(timeout 10 dumpsys thermalservice 2>/dev/null | awk '$1 == "Thermal" && $2 == "Status:" { print $3; exit }')
-  is_uint "$CF_TS" || CF_TS=
-  return 0
-}
-
-# cf_end: the helper's one way out; its pid file and token go only while they are still its own
-cf_end() {
-  rd1 "$CTL/cpufree.pid"
-  if [ "$RD" = "$$" ]; then rm -f "$CTL/cpufree.pid"; fi
-  rd1 "$CTL/cpufree.token"
-  if [ "$RD" = "$GTOKEN" ]; then rm -f "$CTL/cpufree.token"; fi
-  exit 0
-}
-
-# run_cpu_free: the helper (--cpu-free <token> <dir>). It stops at once when the token is no longer in
-# cpufree.token or the state is no longer "returned" (a new session took over).
-run_cpu_free() {
-  if ! port_node_ok "$CF_DIR" /sys/devices/system/cpu 1; then
-    say "cpu limit watch: '$CF_DIR' is not a CPU limit folder; nothing is done"
-    cf_end
-  fi
-  cf_n=$CF_DIR/cpufreq_max_limit
-  cf_w=0
-  cf_at=0
-  # looks at 1, 3, 5, 7 and 10 min: on the S25 Ultra (2026-12-08) the status was 2 at 1 min, 1 at 3 min and 0 from
-  # about 6.5 min on
-  for cf_s in 60 120 120 120 180; do
-    nap "$cf_s"
-    cf_at=$((cf_at + cf_s))
-    rd1 "$CTL/cpufree.token"
-    [ "$RD" = "$GTOKEN" ] || cf_end
-    read_state "$CTL/state"
-    [ "$STATE" = returned ] || cf_end
-    rd1 "$TR$cf_n" || continue
-    cf_v=$RD
-    is_int "$cf_v" || continue
-    [ "$cf_v" != -1 ] || continue
-    cf_thermal
-    if [ "$CF_TS" != 0 ]; then
-      say "cpu limit watch: $cf_n is $cf_v $((cf_at / 60)) min after the return; left to Android (thermal status ${CF_TS:-unknown})"
-      continue
-    fi
-    if a_write "$cf_n" -1; then
-      cf_w=$((cf_w + 1))
-      say "cpu limit watch: $cf_n $cf_v -> -1 $((cf_at / 60)) min after the return (thermal status 0)"
-    else
-      say "cpu limit watch: $cf_n is $cf_v and could not be written"
-    fi
-  done
-  say "cpu limit watch: done 10 min after the return ($cf_w writes)"
-  cf_end
 }
 
 # ---- reads -------------------------------------------------------------------------------------
@@ -1991,6 +1905,171 @@ restart_audio() {
   say "audioserver, cameraserver, media, wificond and the other services were restarted"
 }
 
+# ---- the phone's zygote restart triggers (R-7.25a) --------------------------------------------------------------
+# When zygote restarts, init runs the actions of every `on property:init.svc.zygote=restarting` of the phone's init
+# files. The session stops zygote and the return starts it: init.svc.zygote is never "restarting", so none of them
+# ran. On the S25 Ultra one restarts Samsung's HyPer HAL (vendor.samsung.hardware.hyper-default), which keeps the
+# clock requests of every sdhms with no timeout: requests of the sdhms processes the sessions had ended
+# (CPUMaxFreq 2841600 among them) held cpufreq_max_limit after returns, and a restart of the HAL freed it
+# (2026-12-09). The return does those actions as init would, before zygote starts.
+
+# the folders whose *.rc files init reads at boot (first stage and the partitions' own)
+ZT_DIRS='/system/etc/init /system/etc/init/hw /system_ext/etc/init /product/etc/init /odm/etc/init /vendor/etc/init /vendor/etc/init/hw'
+# services the return starts or restarts itself, or that must not be touched while Android comes back
+ZT_OWN='surfaceflinger bootanim audioserver cameraserver media mediaextractor mediametrics wificond media.tuner netd vold servicemanager hwservicemanager vndservicemanager ueventd logd lmkd adbd'
+# the most actions done
+ZT_MAX=16
+ZT_DONE=
+ZT_WHY=
+
+# zt_act <command>: one action of a trigger. restart or start of a service whose init.svc.<name> in base/props was
+# running, stop of a service, write of one plain word to an existing file under /dev or /sys. Returns 0 when it was
+# done; 1 with ZT_WHY when it is left out.
+zt_act() {
+  ZT_WHY=
+  set -f
+  # shellcheck disable=SC2086
+  set -- $1
+  set +f
+  case $1 in
+    restart|start|stop)
+      if [ $# -ne 2 ] || ! port_service_ok "$2"; then
+        ZT_WHY="not one service name"
+        return 1
+      fi
+      case $2 in
+        zygote*)
+          ZT_WHY="the return starts zygote itself"
+          return 1
+          ;;
+      esac
+      case " $ZT_OWN $RP_RESTART $RP_ZEXTRA $RP_COMPOSER $COMPOSER " in
+        *" $2 "*)
+          ZT_WHY="the return restarts it itself or leaves it alone"
+          return 1
+          ;;
+      esac
+      case " $ZT_DONE " in
+        *" $1:$2 "*)
+          ZT_WHY="done already"
+          return 1
+          ;;
+      esac
+      if [ "$1" != stop ] && [ "$(baseline_prop "init.svc.$2")" != running ]; then
+        ZT_WHY="it was not running at the switch"
+        return 1
+      fi
+      a_setprop "ctl.$1" "$2"
+      ZT_DONE="$ZT_DONE $1:$2"
+      return 0
+      ;;
+    write)
+      if [ $# -ne 3 ]; then
+        ZT_WHY="not a file and one word"
+        return 1
+      fi
+      case $2 in
+        /dev/*|/sys/*) ;;
+        *)
+          ZT_WHY="only files under /dev and /sys are written"
+          return 1
+          ;;
+      esac
+      case $2 in
+        *..*|*[!A-Za-z0-9._/-]*)
+          ZT_WHY="not a plain path"
+          return 1
+          ;;
+      esac
+      case $3 in
+        ''|*[!A-Za-z0-9._-]*)
+          ZT_WHY="not one plain word"
+          return 1
+          ;;
+      esac
+      if [ ${#3} -gt 32 ]; then
+        ZT_WHY="not one plain word"
+        return 1
+      fi
+      if [ -L "$TR$2" ] || [ ! -f "$TR$2" ]; then
+        ZT_WHY="the file is not there"
+        return 1
+      fi
+      if ! a_write "$2" "$3"; then
+        ZT_WHY="the write failed"
+        return 1
+      fi
+      return 0
+      ;;
+  esac
+  ZT_WHY="only restart, start, stop and write are done"
+  return 1
+}
+
+# zygote_triggers: R-7.25a. Reads the triggers of the phone's init files and does their actions (zt_act), at most
+# ZT_MAX; a line names each action done or left out, and a trigger with more conditions is left out whole.
+zygote_triggers() {
+  ZT_DONE=
+  zt_files=
+  for zt_d in $ZT_DIRS; do
+    for zt_f in "$TR$zt_d"/*.rc; do
+      if [ -f "$zt_f" ]; then zt_files="$zt_files $zt_f"; fi
+    done
+  done
+  zt_hit=
+  if [ -n "$zt_files" ]; then
+    # shellcheck disable=SC2086
+    zt_hit=$(grep -l -F 'init.svc.zygote=restarting' $zt_files 2>/dev/null)
+  fi
+  if [ -z "$zt_hit" ]; then
+    say "zygote restart triggers: none in the phone's init files"
+    return 0
+  fi
+  # one line an action: "do" or "cond" (a trigger with more conditions), the file, the command; blanks made single
+  # (init file names have no blanks)
+  # shellcheck disable=SC2086
+  zt_list=$(awk '
+    FNR == 1 { on = 0 }
+    { sub(/\r$/, ""); gsub(/[ \t]+/, " "); sub(/^ /, ""); sub(/ $/, "") }
+    $0 == "" || /^#/ { next }
+    $1 == "on" || $1 == "service" || $1 == "import" {
+      on = 0
+      if ($1 == "on" && index($0, "property:init.svc.zygote=restarting") > 0) {
+        t = substr($0, 4)
+        if (t == "property:init.svc.zygote=restarting") on = 1; else print "cond " FILENAME " " t
+      }
+      next
+    }
+    on { print "do " FILENAME " " $0 }' $zt_hit 2>/dev/null)
+  zt_n=0
+  zt_left=0
+  while read -r zt_kind zt_file zt_cmd; do
+    [ -n "$zt_kind" ] || continue
+    zt_file=${zt_file#"$TR"}
+    if [ "$zt_kind" = cond ]; then
+      say "zygote restart trigger left out ($zt_file): 'on $zt_cmd' has more conditions"
+      zt_left=$((zt_left + 1))
+      continue
+    fi
+    if [ $zt_n -ge $ZT_MAX ]; then
+      say "zygote restart trigger left out ($zt_file): '$zt_cmd': $ZT_MAX actions were done already"
+      zt_left=$((zt_left + 1))
+      continue
+    fi
+    if zt_act "$zt_cmd"; then
+      say "zygote restart trigger ($zt_file): $zt_cmd"
+      zt_n=$((zt_n + 1))
+    else
+      say "zygote restart trigger left out ($zt_file): '$zt_cmd': $ZT_WHY"
+      zt_left=$((zt_left + 1))
+    fi
+  done <<ZT_EOF
+$zt_list
+ZT_EOF
+  say "zygote restart triggers: $zt_n done, $zt_left left out, from $(printf '%s\n' "$zt_hit" | grep -c .) init files"
+  return 0
+}
+
 # proof_2: display and services (R-7.21 to R-7.26)
 proof_2() {
   step 3 "Proof 2: display and services" 120
@@ -2012,6 +2091,7 @@ proof_2() {
   restart_composer
   restart_surfaceflinger
   restart_audio
+  zygote_triggers
   LEFT=$(leftovers)
   if [ -n "$LEFT" ]; then
     failsafe "F-18: session processes are back: $(printf '%s' "$LEFT" | tr '\n' ' ')"
@@ -2236,7 +2316,6 @@ arm_guard() {
 
 # the guard's first act is its own pid file (R-7.35)
 if [ "$MODE" = guard ]; then put1 "$CTL/guard.pid" "$$"; fi
-if [ "$MODE" = cpufree ]; then put1 "$CTL/cpufree.pid" "$$"; fi
 find_tools
 app_load || true
 a_write /sys/fs/cgroup/cgroup.procs "$$"
@@ -2244,10 +2323,6 @@ a_write "/proc/$$/oom_score_adj" -1000
 
 if [ "$MODE" = guard ]; then
   run_guard
-  exit 0
-fi
-if [ "$MODE" = cpufree ]; then
-  run_cpu_free
   exit 0
 fi
 
@@ -2319,5 +2394,4 @@ finished
 say "Android was restored in place (SELinux $(getenforce))"
 put1 "$CTL/state" returned
 tell_app
-arm_cpu_free
 exit 0
