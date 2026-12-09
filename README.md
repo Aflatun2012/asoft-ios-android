@@ -290,10 +290,12 @@ The app's code: MIT (LICENSE). The APK also carries:
   CREDITS.md, which the app shows as its Credits page). A few of its files are BSD-2-Clause-Patent by
   their own SPDX headers. Without root only the engine and the sound helper run. The two kits and the
   boot add-on iOS 27 downloads are built from the same tree and the projects CREDITS.md names for iOS 27.
+  Our copy of that tree is https://github.com/alpersamur3/asoft-hosted: the engine's source, and the patches
+  the kernel in the kernel kit is built with (Apple's XNU, Apple Public Source License 2.0).
 - In that boot add-on, the App Store's signing service: sapd (OneiOS's port of
   [ipatool](https://github.com/majd/ipatool)'s SAP code, both MIT; its Rust crates under their own
   licenses) with [Unicorn](https://github.com/unicorn-engine/unicorn) 2.1.4 linked in (GPL v2: the
-  complete source of that program is at https://github.com/alpersamur3/asoft-sapd-addon), and two
+  complete source of that program is in https://github.com/alpersamur3/asoft-hosted, `sapd/`), and two
   hook libraries from [hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-kernel) with our
   changes (MIT). The four Apple files sapd needs are never shipped: sapd fetches them from Apple on
   the phone.
