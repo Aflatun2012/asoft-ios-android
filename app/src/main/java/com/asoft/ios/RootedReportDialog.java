@@ -89,10 +89,11 @@ final class RootedReportDialog {
             RadioButton b = new RadioButton(a);
             b.setId(View.generateViewId());
             b.setText(PortStatusReport.CHOICES[i]);
-            b.setTextSize(11.5f);
+            b.setTextSize(11f);
             b.setPadding(dp(2), dp(4), dp(4), dp(4));
             ids[i] = b.getId();
-            g.addView(b, new RadioGroup.LayoutParams(0, -2, 1f));
+            // the two long choices get the room of the two short ones, so that none breaks into three lines
+            g.addView(b, new RadioGroup.LayoutParams(0, -2, PortStatusReport.CHOICES[i].length() > 8 ? 1.3f : 0.7f));
         }
         g.check(ids[PortStatusReport.index(answers.get(row))]);
         g.setOnCheckedChangeListener((group, id) -> {

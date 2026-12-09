@@ -139,6 +139,18 @@ public class RootedCheckTest {
     }
 
     @Test
+    public void aSetChangedSinceRootListedItOwesSetUpAgain() {
+        RootedCheck c = good().withPreflight(false, "image: kernel.kc changed since the image was installed");
+        assertTrue(c.setUp());
+        RootedCheck owed = c.withListOwed();
+        assertFalse(owed.setUp());
+        assertFalse(owed.ready());
+        assertTrue(owed.toDo.contains(RootedCheck.LIST_THE_SET));
+        assertEquals(owed.toDo, owed.withListOwed().toDo);
+        assertFalse(RootedCheck.of(status("none", null, null, null), mine()).withListOwed().toDo.contains(RootedCheck.LIST_THE_SET));
+    }
+
+    @Test
     public void anOpenSessionIsNeitherReadyNorStartable() {
         RootedCheck c = RootedCheck.of(status("present", "open running", RUNTIME, IMAGE), mine()).withPreflight(true, null);
         assertTrue(c.status.sessionOpen);

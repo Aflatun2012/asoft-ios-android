@@ -96,7 +96,7 @@ final class RootedCheck {
                 toDo.add("copy this app's runtime");
             }
             if (status.imageListsSaid && !status.imageListsPresent) {
-                toDo.add("list the image set");
+                toDo.add(LIST_THE_SET);
             }
             if (status.storeOwed()) {
                 toDo.add("give the Data store back");
@@ -117,6 +117,22 @@ final class RootedCheck {
         return new RootedCheck(status, runtime, image, setProblem, toPut, toDo, buildProblem, true, passed,
                 passed ? null : says);
     }
+
+    /**
+     * The same check when the image set changed since root last listed it (an update of the kernel files after Set up):
+     * listing it again is owed, so the page offers Set up instead of only the preflight's refusal.
+     */
+    RootedCheck withListOwed() {
+        if (!status.stagePresent || toDo.contains(LIST_THE_SET)) {
+            return this;
+        }
+        List<String> owed = new java.util.ArrayList<>(toDo);
+        owed.add(LIST_THE_SET);
+        return new RootedCheck(status, runtime, image, setProblem, toPut, Collections.unmodifiableList(owed), buildProblem,
+                preflightAsked, preflightPassed, preflightSays);
+    }
+
+    static final String LIST_THE_SET = "list the image set";
 
     /** The stage exists, holds this build's scripts and this app's runtime, and has nothing else owed. */
     boolean setUp() {

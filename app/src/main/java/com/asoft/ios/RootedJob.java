@@ -427,6 +427,12 @@ final class RootedJob {
         if (mine.plan.problem != null) {
             c = c.withBuildProblem(mine.plan.problem);
         }
+        // the set changed since root listed it (the kernel files were updated after Set up): Set up is owed again
+        File manifest = new File(HostedRun.image(HostedRun.root(app)), HostedImage.MANIFEST);
+        if (manifest.isFile() && RootedRuntime.listImage(st.imageListsSaid, st.imageListsPresent, new RootedPrefs(app).imageStamp(),
+                RootedRuntime.imageStamp(manifest.length(), manifest.lastModified(), HostedAddon.stampPart(HostedRun.image(HostedRun.root(app)))))) {
+            c = c.withListOwed();
+        }
         if (c.setUp() && c.setProblem == null && !st.sessionOpen && c.runtime != null) {
             List<String> args = Arrays.asList(c.runtime.xnuhost, Integer.toString(c.runtime.sessionAbi),
                     new RootedPrefs(app).render());
