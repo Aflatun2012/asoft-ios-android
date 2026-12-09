@@ -240,7 +240,7 @@ final class OnboardingView extends LinearLayout {
 
     /** A delay scaled by the system's animation scale (0 = at once). */
     private long scaled(long ms) {
-        return Math.round(ms * ValueAnimator.getDurationScale());
+        return Math.round(ms * Onboarding.animationScale());
     }
 
     private void at(long ms, Runnable r) {

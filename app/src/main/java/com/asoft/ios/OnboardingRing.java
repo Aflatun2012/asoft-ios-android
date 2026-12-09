@@ -1,6 +1,5 @@
 package com.asoft.ios;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -69,7 +68,7 @@ final class OnboardingRing extends View {
                 return RootedBootMotion.CREEP_MAX * (1f - (float) Math.exp(-(double) ms / RootedBootMotion.CREEP_TAU_MS));
             case FILLING:
                 // the system's animation scale applies here too: at 0 the part is full at once
-                float scale = ValueAnimator.getDurationScale();
+                float scale = Onboarding.animationScale();
                 float q = scale <= 0f ? 1f : Math.min(1f, ms / (RootedBootMotion.PART_MS * scale));
                 return from[part] + (1f - from[part]) * q;
             case FULL:

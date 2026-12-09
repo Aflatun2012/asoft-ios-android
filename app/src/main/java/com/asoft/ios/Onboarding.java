@@ -67,4 +67,12 @@ final class Onboarding {
         }
         a.startActivity(i);
     }
+
+    /**
+     * The system's animation scale (0 = animations off). ValueAnimator.getDurationScale came with Android 13; before it
+     * the scale is 1 here (the animators themselves still follow the system's setting).
+     */
+    static float animationScale() {
+        return android.os.Build.VERSION.SDK_INT >= 33 ? android.animation.ValueAnimator.getDurationScale() : 1f;
+    }
 }
