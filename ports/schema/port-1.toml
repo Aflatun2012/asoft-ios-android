@@ -542,6 +542,15 @@ role     = "write-switch"
 default  = ""
 pattern  = "([a-z][a-z0-9_]{1,31})?"
 
+# 1: a double tap on the dark screen wakes iOS. The touch controller named by ic_name reports it itself (KEY_WAKEUP) while it
+# sleeps with the screen, and the engine presses the side key for iOS; 0 where the controller does not do that
+[touch.wake_gesture]
+type     = "int"
+role     = "number"
+default  = 0
+min      = 0
+max      = 1
+
 # ---- [haptics] ----
 
 # the force-feedback input device to use first; empty = any device that can play a periodic effect

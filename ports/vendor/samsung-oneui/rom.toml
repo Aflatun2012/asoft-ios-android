@@ -31,6 +31,8 @@ wake_dir    = "/sys/class/sec"
 wake_prefix = "tsp"
 ic_name     = "sec_touchscreen"
 wake_node   = "enabled"
+# asleep, it still reports a double tap (seen on the S25 Ultra): that wakes iOS
+wake_gesture = 1
 
 [haptics]
 device_name = "sec_vibrator_inputff"
