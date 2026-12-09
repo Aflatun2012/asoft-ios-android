@@ -53,6 +53,14 @@
             </intent-filter>
         </activity>
 
+        <!-- the first-run screen (OnboardingView): portrait, kept through rotation so a check is never restarted; exported
+             in the debug build only: adb plays its demo (extra "demo": strong or weak) -->
+        <activity
+            android:name=".OnboardingActivity"
+            android:exported="${testExported}"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:screenOrientation="portrait" />
+
         <!-- the rooted mode (iOS 27 on the phone's own kernel); exported in the debug build only: adb opens it in tests -->
         <activity
             android:name=".RootedActivity"

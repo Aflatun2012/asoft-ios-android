@@ -101,6 +101,16 @@ final class WorksReport {
         }
     }
 
+    /** The kept list, null when there is none (the first-run screen reads it: OnboardingProbe). */
+    static List<TestedPhones.Entry> keptList(Context c) {
+        return list(c);
+    }
+
+    /** When the kept list was fetched (wall clock ms), 0 = never. */
+    static long listFetchedAt(Context c) {
+        return prefs(c).getLong("listAt", 0);
+    }
+
     private static List<TestedPhones.Entry> list(Context c) {
         try {
             return TestedPhones.parse(new String(Files.readAllBytes(listFile(c).toPath()), StandardCharsets.UTF_8));

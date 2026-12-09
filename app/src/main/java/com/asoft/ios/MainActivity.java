@@ -384,6 +384,9 @@ public class MainActivity extends Activity {
         box.setPadding(dp(16), dp(20), dp(16), dp(28));
         scroll.addView(box);
         setContentView(scroll);
+        if (Onboarding.shouldShow(this)) {
+            startActivity(new Intent(this, OnboardingActivity.class));
+        }
 
         // the logo's iPhone and the name
         LinearLayout brand = new LinearLayout(this);

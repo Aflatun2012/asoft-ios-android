@@ -126,4 +126,26 @@ final class TestedPhones {
         }
         return v;
     }
+
+    /**
+     * The row behind {@link #lookup}: the first "works" row that matches, else the first "fails" one, null when none does.
+     * The first-run screen quotes its note (OnboardingPick).
+     */
+    static Entry find(List<Entry> list, String soc, String gpu, String guest) {
+        Entry fails = null;
+        if (list == null) {
+            return null;
+        }
+        for (Entry e : list) {
+            if (matches(e, soc, gpu, guest)) {
+                if (e.works) {
+                    return e;
+                }
+                if (fails == null) {
+                    fails = e;
+                }
+            }
+        }
+        return fails;
+    }
 }
