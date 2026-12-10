@@ -1,15 +1,27 @@
-# Builds a Galaxy A56 variant of alpersamur3/asoft-ios-android in GitHub's cloud: no PC needed.
-# Put this file in your fork as .github/workflows/build-a56.yml, then Actions > "Build A56 APK" > Run workflow.
-# UNTESTED: the first run may fail; paste the red error line from the Actions log and it gets fixed.
+# Galaxy A56 build of alpersamur3/asoft-ios-android in GitHub's cloud: no PC needed.
+# File: .github/workflows/build-a56.yml in your fork. Actions > "Build A56 APK" > Run workflow.
 #
-# What it does:
-#  1. takes QEMU, its libraries and the setup assets from the official release APK (the repo does not
-#     contain them: the author builds them in Termux), skipping every lib Gradle builds itself
-#  2. applies the A56 change: pin the 4 vCPUs to the fast cores (an untested guess)
-#  3. builds a debug APK with -PasoftDev: package com.asoft.ios.dev, installed BESIDE the original app.
-#     It has its own data, so iOS must be set up again in it (hours, ~26 GB free during setup).
+#  1. QEMU libraries and setup assets come from the official release APK (the repo has none)
+#  2. A56 change: the 4 vCPUs are pinned to the 4 fast cores
+#  3. optional speed tests: the two spin times of the native engine (empty = the engine's default)
+#  4. FIXED signing key: made on the first run and saved in your fork (debug-keystore.b64), so every
+#     later build installs OVER the previous one and keeps the iOS setup. Only the first build with
+#     this key needs the old .dev app to be uninstalled once.
+#  The APK is com.asoft.ios.dev: it installs beside the original app, with its own data.
 name: Build A56 APK
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      spin_us:
+        description: "vCPU thread spin, microseconds (empty = default 100)"
+        required: false
+        default: ""
+      stub_spin_us:
+        description: "stub thread spin, microseconds (empty = default 300)"
+        required: false
+        default: ""
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,6 +32,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Fixed signing key
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f debug-keystore.b64 ]; then
+            keytool -genkeypair -keystore /tmp/debug.keystore -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Android Debug,O=Android,C=US"
+            base64 -w0 /tmp/debug.keystore > debug-keystore.b64
+            git config user.name github-actions
+            git config user.email actions@github.com
+            git add debug-keystore.b64
+            git commit -m "Fixed debug signing key"
+            git push
+            echo "NEW KEY MADE: uninstall the old com.asoft.ios.dev app once before installing this APK"
+          fi
+          base64 -d debug-keystore.b64 > ~/.android/debug.keystore
+          keytool -list -keystore ~/.android/debug.keystore -storepass android | head -5
 
       - name: Native libraries and assets from the official release APK
         env:
@@ -32,7 +60,6 @@ jobs:
           unzip -q -o "$APK" -d /tmp/x
           mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets
           cp /tmp/x/lib/arm64-v8a/*.so app/src/main/jniLibs/arm64-v8a/
-          # libs that Gradle (CMake) builds from source must not come twice: read their names from CMakeLists
           for n in $(grep -oE 'add_library\( *[A-Za-z0-9_]+' app/src/main/cpp/CMakeLists.txt | sed -E 's/add_library\( *//'); do
             echo "built from source, dropping the copy: lib$n.so"
             rm -f "app/src/main/jniLibs/arm64-v8a/lib$n.so"
@@ -47,7 +74,21 @@ jobs:
           grep -c 'return new CpuPlan(4, "", n + " of "' $F
           sed -i '/^import android.content.Context;/a import android.os.Build;' $F
           sed -i '/return new CpuPlan(4, "", n + " of "/i if (Build.MODEL != null && Build.MODEL.startsWith("SM-A566") && n >= 4 && n < cap.size()) { return new CpuPlan(4, fast.toString(), "Galaxy A56: 4 vCPUs pinned to the fast cores, fast: " + fast); }' $F
-          git diff
+
+      - name: Speed tests (spin times)
+        env:
+          SPIN: ${{ inputs.spin_us }}
+          STUB_SPIN: ${{ inputs.stub_spin_us }}
+        run: |
+          G=app/src/main/java/com/asoft/ios/Guest.java
+          grep -c 'ASOFT_EL_SAMPLER' $G
+          if echo "$SPIN" | grep -qE '^[0-9]+$'; then
+            sed -i '/ASOFT_EL_SAMPLER/a env.put("ASOFT_NATIVE_EL0_SPIN_US", "'"$SPIN"'");' $G
+          fi
+          if echo "$STUB_SPIN" | grep -qE '^[0-9]+$'; then
+            sed -i '/ASOFT_EL_SAMPLER/a env.put("ASOFT_NATIVE_EL0_STUB_SPIN_US", "'"$STUB_SPIN"'");' $G
+          fi
+          git diff -- app/src/main/java
 
       - name: Android SDK pieces
         run: |
@@ -56,7 +97,6 @@ jobs:
 
       - name: Build
         run: |
-          # the author's gradle.properties points at his Windows Java; use the runner's Java 17 instead
           sed -i '/org.gradle.java.home/d' gradle.properties
           chmod +x gradlew
           ./gradlew assembleDebug -PasoftDev --no-daemon
