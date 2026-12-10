@@ -67,7 +67,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;29.0.13846066" "cmake;3.22.1"
 
       - name: Build
-        run: ./gradlew assembleDebug -PasoftDev --no-daemon
+        run: chmod +x gradlew && ./gradlew assembleDebug -PasoftDev --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
