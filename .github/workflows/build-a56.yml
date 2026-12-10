@@ -67,7 +67,11 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;29.0.13846066" "cmake;3.22.1"
 
       - name: Build
-        run: chmod +x gradlew && ./gradlew assembleDebug -PasoftDev --no-daemon
+        run: |
+          # the author's gradle.properties points at his Windows Java; use the runner's Java 17 instead
+          sed -i '/org.gradle.java.home/d' gradle.properties
+          chmod +x gradlew
+          ./gradlew assembleDebug -PasoftDev --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
