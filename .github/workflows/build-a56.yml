@@ -4,7 +4,7 @@
 #
 # What it does:
 #  1. takes QEMU, its libraries and the setup assets from the official release APK (the repo does not
-#     contain them: the author builds them in Termux), skipping the three libs Gradle builds itself
+#     contain them: the author builds them in Termux), skipping every lib Gradle builds itself
 #  2. applies the A56 change: pin the 4 vCPUs to the fast cores (an untested guess, see CpuPlan below)
 #  3. builds a debug APK with -PasoftDev: package com.asoft.ios.dev, installed BESIDE the original app.
 #     It has its own data, so iOS must be set up again in it (hours, ~26 GB free during setup).
@@ -32,10 +32,11 @@ jobs:
           unzip -q -o "$APK" -d /tmp/x
           mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets
           cp /tmp/x/lib/arm64-v8a/*.so app/src/main/jniLibs/arm64-v8a/
-          # built from source by Gradle (CMake): must not come twice
-          rm -f app/src/main/jniLibs/arm64-v8a/librender.so \
-                app/src/main/jniLibs/arm64-v8a/libgpucheck.so \
-                app/src/main/jniLibs/arm64-v8a/libunpack.so
+          # libs that Gradle (CMake) builds from source must not come twice: read their names from CMakeLists
+          for n in $(grep -oE 'add_library\( *[A-Za-z0-9_]+' app/src/main/cpp/CMakeLists.txt | sed -E 's/add_library\( *//'); do
+            echo "built from source, dropping the copy: lib$n.so"
+            rm -f "app/src/main/jniLibs/arm64-v8a/lib$n.so"
+          done
           cp -rn /tmp/x/assets/. app/src/main/assets/
           ls app/src/main/jniLibs/arm64-v8a | head -50
           ls app/src/main/assets
@@ -52,28 +53,4 @@ jobs:
           new = ('        // Galaxy A56 (Exynos 1580: four Cortex-A720 + four A520). Untested guess: pin the four\n'
                  '        // vCPUs to the four fast cores. cpu.txt still overrides it ("pin=" turns it off).\n'
                  '        if (Build.MODEL != null && Build.MODEL.startsWith("SM-A566") && n >= 4 && n < cap.size()) {\n'
-                 '            return new CpuPlan(4, fast.toString(), "Galaxy A56: 4 vCPUs pinned to the fast cores'
-                 ' (capacity " + cap + "), fast: " + fast);\n'
-                 '        }\n') + old
-          assert old in s, 'CpuPlan.java changed upstream: the patch no longer fits'
-          s = s.replace(old, new, 1)
-          open(p, 'w').write(s)
-          PY
-          git diff --stat
-
-      - name: Android SDK pieces
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;29.0.13846066" "cmake;3.22.1"
-
-      - name: Build
-        run: |
-          # the author's gradle.properties points at his Windows Java; use the runner's Java 17 instead
-          sed -i '/org.gradle.java.home/d' gradle.properties
-          chmod +x gradlew
-          ./gradlew assembleDebug -PasoftDev --no-daemon
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: asoft-a56-dev-apk
-          path: app/build/outputs/apk/debug/*.apk
+                 '
