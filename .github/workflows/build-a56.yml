@@ -5,7 +5,7 @@
 # What it does:
 #  1. takes QEMU, its libraries and the setup assets from the official release APK (the repo does not
 #     contain them: the author builds them in Termux), skipping every lib Gradle builds itself
-#  2. applies the A56 change: pin the 4 vCPUs to the fast cores (an untested guess, see CpuPlan below)
+#  2. applies the A56 change: pin the 4 vCPUs to the fast cores (an untested guess)
 #  3. builds a debug APK with -PasoftDev: package com.asoft.ios.dev, installed BESIDE the original app.
 #     It has its own data, so iOS must be set up again in it (hours, ~26 GB free during setup).
 name: Build A56 APK
@@ -43,14 +43,25 @@ jobs:
 
       - name: A56 change in CpuPlan.java
         run: |
-          python3 - <<'PY'
-          p = 'app/src/main/java/com/asoft/ios/CpuPlan.java'
-          s = open(p).read()
-          s = s.replace('import android.content.Context;\n',
-                        'import android.content.Context;\nimport android.os.Build;\n', 1)
-          old = ('        return new CpuPlan(4, "", n + " of " + cap.size() + " cores fast (capacity " + cap'
-                 ' + "), fast: " + fast);')
-          new = ('        // Galaxy A56 (Exynos 1580: four Cortex-A720 + four A520). Untested guess: pin the four\n'
-                 '        // vCPUs to the four fast cores. cpu.txt still overrides it ("pin=" turns it off).\n'
-                 '        if (Build.MODEL != null && Build.MODEL.startsWith("SM-A566") && n >= 4 && n < cap.size()) {\n'
-                 '
+          F=app/src/main/java/com/asoft/ios/CpuPlan.java
+          grep -c 'return new CpuPlan(4, "", n + " of "' $F
+          sed -i '/^import android.content.Context;/a import android.os.Build;' $F
+          sed -i '/return new CpuPlan(4, "", n + " of "/i if (Build.MODEL != null && Build.MODEL.startsWith("SM-A566") && n >= 4 && n < cap.size()) { return new CpuPlan(4, fast.toString(), "Galaxy A56: 4 vCPUs pinned to the fast cores, fast: " + fast); }' $F
+          git diff
+
+      - name: Android SDK pieces
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;29.0.13846066" "cmake;3.22.1"
+
+      - name: Build
+        run: |
+          # the author's gradle.properties points at his Windows Java; use the runner's Java 17 instead
+          sed -i '/org.gradle.java.home/d' gradle.properties
+          chmod +x gradlew
+          ./gradlew assembleDebug -PasoftDev --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: asoft-a56-dev-apk
+          path: app/build/outputs/apk/debug/*.apk
